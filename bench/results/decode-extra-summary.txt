@@ -1,0 +1,7 @@
+=== decode extra summary 2026-12-09T17:38:46+05:30 ===
+keeper:  /var/home/fine/llama-swap/bench/direct/src/llama-keeper/build-keeper/bin/llama-server
+keeper2: /var/home/fine/llama-swap/bench/direct/src/llama-keeper2/build-keeper2/bin/llama-server (applied p33488)
+dec-keeper-4k      depth=  4096 pp=    5.7 tg= 22.93
+dec-keeper-64k     depth= 65536 pp=   44.1 tg= 18.57
+dec-keeper2-4k     depth=  4096 pp=    8.7 tg= 22.67
+dec-keeper2-64k    depth= 65536 pp=   43.0 tg= 18.89

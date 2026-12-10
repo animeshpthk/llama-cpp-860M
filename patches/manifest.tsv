@@ -1,0 +1,30 @@
+# role	file	ref	note
+# role: core (measured win, keep) | neutral (kept in keeper only) | quality (KLD stage)
+#       | hip (ROCm stack) | rejected (do not apply)
+core	sparse-prefill.patch	issue:33836	No PR yet; rebased on 3a4d30417. Host-side gate only. Env: GGML_VK_FA_SPARSE_PREFILL_DISABLE. +14.8% at 64K, +21.3% at 128K here; +27-56% on 890M per author.
+merged	p33651.diff	33651	MERGED 2026-12-09 9fb86cce2 ('disable cm1 MMQ magic bias on RDNA3 with RADV'); present in base 3a4d30417, do not carry
+core	p30738.diff	30738	q4_0 KV dequant+transpose; makes q4 == q8 speed
+neutral	p33976.diff	33976	PLE hot-row cache
+neutral	p34015.diff	34015	defer PLE gather
+neutral	p34092.diff	34092	RMS_NORM_MUL_ROPE write-over
+merged	p33170.diff	33170	MERGED before 5e01c729d; present in base, do not carry
+neutral	p34011.diff	34011	command buffer reuse
+neutral	p32585.diff	32585	SWA round-robin split-K
+neutral	p33288.diff	33288	MUL_MAT+RESHAPE+ADD fuse; does NOT apply to 3a4d30417 (context drift), neutral anyway
+merged	p33710.diff	33710	MERGED 2026-12-09 afb813765; present in base 3a4d30417 (dropped earlier as neutral)
+rejected	p34080.diff	34080	--fit collapses to 4096 ctx on UMA; local apply_fit_fix.py makes the clamp a hard error
+quality	p33472.diff	33472	q4u32 fitted-step KV writer; needs master (2 hunks fail on aa16847d7)
+quality	p33725.diff	33725	FA O accumulator in ACC_TYPE for GGML_PREC_F32
+hip	p31746.diff	31746	D256 MMA FA tuning on RDNA3/3.5
+hip	p33167.diff	33167	split-K F32 GEMM for untuned RDNA3
+hip	p33992.diff	33992	kv_rows FA on RDNA3/4
+hip	p31761.diff	31761	D256 FA staging for two-column RDNA tiles
+hip	p31751.diff	31751	avoid J=32 MMQ register spills on RDNA3
+hip	p32741.diff	32741	sparse tile FA mask kernel for RDNA3/4
+hip	p33482.diff	33482	staged uploads for mmapped weights
+hip	p33582.diff	33582	MMVQ K unroll for RDNA3_5/RDNA4_M
+hip	p31234.diff	31234	q4_0/q8_0 K/V in the tile kernel
+rejected	p33912.diff	33912	FP8 KV: aborts on Vulkan (SET_ROWS on f8_e4m3)
+rejected	p33745.diff	33745	fused MoE: unary.comp conflict + decode-side only
+rejected	p21029.diff	21029	already merged 2026-04-07; stale diff
+rejected	p34076.diff	34076	already merged into master; HIP-only GDN prolog

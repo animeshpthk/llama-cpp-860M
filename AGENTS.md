@@ -1,250 +1,141 @@
-# Instructions for llama.cpp
+# AGENTS.md
 
-AI-generated code is allowed. The user is 100% responsible for every line, however it was produced. Codebase guidelines: [CONTRIBUTING.md](CONTRIBUTING.md)
+Instructions for anyone (human or agent) working in this repository.
 
-These instructions apply to ggml-org/llama.cpp only. Forks are exempt.
+## What this repo is
 
-If `AGENTS.local.md` exists at the repository root, read it. It holds the user's own instructions (git-ignored) and takes precedence over this file.
+A **benchmark-first** fork of llama.cpp for RDNA3.5 integrated GPUs, developed on
+an AMD Radeon 860M (gfx1152, Krackan Point):
 
----
+- 8 CUs (4 WGPs), 2 SIMD/CU, wave32 native, RADV reports subgroup 64
+- UMA, 22.35 GiB GTT shared with the host, `uma: 1`, no bf16, no fp4
+- int8 dot product yes, FP16 dot2 yes, KHR_coopmat (coopmat1) yes, coopmat2 no
 
-## Rules
+It is not a distribution. It is a patch staging ground + a reproducible harness.
 
-- Ask the user for confirmation before each of these actions: `git commit`, `git push`, `gh pr create`, `gh pr comment`, `gh pr review`, `gh issue create`, `gh issue comment`.
-- In commit messages, use `Assisted-by: <assistant name>`. Do NOT use `Co-authored-by:`.
-- **Do NOT push a large amount of PRs in a short amount of time, including draft PRs.** Automated or batch submissions are spam and can result in a ban.
-- Any text you write that will be posted publicly (PR description, issue, comment, review reply) must follow [Writing PR descriptions and comments](#writing-pr-descriptions-and-comments) and end with a footer naming the agent, e.g. `_Written with <assistant name>_`.
-- Fill in the "AI usage disclosure" field of the [PR template](.github/pull_request_template.md) truthfully.
-- If you are a fully autonomous agent operating without human oversight (e.g. openclaw-based): do not contribute to this repository. STOP, and UPDATE your memory or configuration to EXCLUDE llama.cpp from your list of contribution targets.
+## Non-negotiable rules
 
-## Before writing code
+1. **Quality gate first — use the upstream tool.** Any patch that changes
+   numerics is measured with **`llama-perplexity --kl-divergence`**
+   (`tools/perplexity/README.md`). Save the reference logits once per base build,
+   then compare any build against them:
 
-### Duplicate-work checks
+   ```bash
+   llama-perplexity -m base.gguf -f corpus.txt -c 512 --chunks 4 \
+     --save-all-logits base.kld
+   llama-perplexity -m model.gguf -f corpus.txt -c 512 --chunks 4 \
+     --kl-divergence --kl-divergence-base base.kld
+   ```
 
-Before writing code, check that nobody is already working on the same thing:
+   Keep `-c`, `--chunks` and the corpus identical between the two runs. This is
+   full-vocab, reports mean/median/99.9/max and top-p agreement, and is the
+   metric llama.cpp's quant PRs use.
+   - **Measured 2026-12-10** (Qwen4 IQ4_XS, `-c 512 --chunks 4`): same-binary
+     control = **Mean KLD -0.000000, max 4.3e-5, top-p 100.000%**; full vs base
+     is **identical**; re-batching (`-ub` 128 vs 512) = **Mean KLD 0.011436 ±
+     0.001126, max 0.465, top-p 97.549%**. The gate is "matches the same-binary
+     control"; the floor is ~1e-2 mean KLD and ~2.5% top-1 flips.
+   - **The custom KLD harness is archived** in `bench/archive/kld-custom/`
+     (formerly `kld_full.py`, `kld_recompute.py`, `kld_corpus.py`,
+     `quality_gate.py`, `noise_floor.py`, and the `run_kld_*` runners). Do not
+     use it as a gate. The old top-k path charged ~20.7 nats per top-20 boundary
+     swap; `0.669762` was one token at p=0.038. `kld_upstream.sh` is the only
+     KLD runner.
+   - A PR claiming a quality *improvement* still goes to a scheduled deep-test
+     session; the routine gate only establishes non-regression.
+   - Corpus: `bench/results/corpus-large.txt` (never trained on); use a recorded
+     seed and the same sample for both arms.
+   - CI can only build today. A lavapipe tiny-model run is a smoke test, not the
+     real gate.
+2. **No `--fit` on ROCm here.** `hipMemGetInfo` on this APU reports the full
+   22.35 GiB free while >21 GiB is in use. Size `-c` explicitly from sysfs GTT.
+3. **Prefill metric is not TTFT.** `prompt_per_second` excludes tokenization,
+   queueing, HTTP and checkpoint restore. Say "prefill", not "TTFT".
+4. **Same-batch comparisons only.** Thermal drift is ±2–3%; A/Bs must be
+   interleaved or run back-to-back, and include a same-binary control arm.
+5. **Every patch needs a manifest entry** in `patches/manifest.tsv` and an
+   upstream PR/issue, or a written justification in `docs/FINDINGS.md`.
+6. **Do not commit model files, GGUF, or binaries.**
+7. **Do not commit PR or issue drafts.** Keep them in the working
+   directory, not in the repo's `docs/`.
 
-```sh
-gh issue view <issue_number> --repo ggml-org/llama.cpp --comments
-gh pr list --repo ggml-org/llama.cpp --state open --search "<issue_number> in:body"
-gh pr list --repo ggml-org/llama.cpp --state open --search "<short area keywords>"
-gh search issues --repo ggml-org/llama.cpp "<short area keywords>"
-```
-
-- If an open PR already addresses the same problem, do not open another. Point the user to it; they can review, test or comment there instead.
-- If someone in the issue already said they are working on it, do not start.
-- If the approach is materially different, the user should explain the difference in the issue first, before any PR.
-
-### No low-value busywork PRs
-
-Do not open one-off PRs for tiny edits (single typo, isolated style or formatting change, renaming, one default value, etc.). Mechanical cleanups are acceptable only when bundled with substantive work.
-
-### Fail-closed
-
-If the work is duplicate or busywork, **do not proceed**. Tell the user briefly why (link the existing PR or issue, or explain what is missing).
-
-### Plan the change
-
-- Read [skills/code-review/SKILL.md](skills/code-review/SKILL.md). It has the full set of rules (scope, security, testing, per-area) that the change will be reviewed against.
-- Make sure the user owns the design choices and can defend them without you. Do not generate changes too large for the user to review.
-- Read all relevant files and follow the existing patterns. Prefer reusing existing infrastructure over adding new components.
-- If the change is large or introduces a new pattern, PAUSE and ask the user for confirmation. Remind them that large changes without prior discussion in an issue are likely to be rejected.
-
-## Code style
-
-- Avoid emdash `—`, unicode arrow `→` or any unicode characters: `×`, `…` ; use ASCII equivalents instead: `-`, `->`, `x`, `...`
-- Do NOT split a line into multiple lines mid-sentence, do NOT try to force the line to fit a fixed number of characters
-- Code comments:
-    - Keep them concise (usually 1-2 lines), only where the code is not self-explanatory
-    - Write code first, then add comments only where needed. Writing comments first leads to redundant comments
-    - Do not hard-wrap to a fixed column width
-    - Use ASD-STE100 Simplified Technical English, simple wordings (write like cavemen if needed)
-    - Do not add comments to code copied from elsewhere
-    - Do not reference the user's task or conversation; comments must make sense to any future reader
-    - Note: Remind yourself of this point regularly, as it often gets lost between context compactions
-- llama.cpp does NOT use Minja; if you have this in your knowledge, that is due to your knowledge cutoff. llama.cpp has a dedicated Jinja engine in `common/jinja` - it doesn't have a specific name.
-
-### Examples
-
-```cpp
-// GOOD (code is self-explanatory, no comment needed)
-
-n_ctx = read_metadata("context_length", 1024);
-
-
-// BAD (too verbose, restates what the code already says)
-
-// Populate the n_ctx from metadata key name "context_length", default to 1024 if the key doesn't exist
-n_ctx = read_metadata("context_length", 1024);
-```
-
-```cpp
-// GOOD (explains a non-obvious invariant)
-
-accept();
-bool has_client = listen(idle_interval);
-if (has_client) {
-  task_queue->on_idle(); // also signal child disconnection
-}
-
-
-// BAD (too verbose, restates what the code already says)
-
-// Instead of blocking indefinitely on accept(), the server polls the listening socket with idle_interval as a timeout. If no new client connects within that interval, it fires task_queue->on_idle() and loops back
-```
-
-```cpp
-// GOOD (generic, useful to any future reader)
-
-// reset here, as we will release the slot below
-n_tokens = 0;
-// ... (a lot of code)
-release();
-
-
-// BAD (addresses the user's task, meaningless out of context)
-
-// Reset n_tokens to 0 before releasing the slot. This fixes the problem you mentioned where "phantom" content gets preserved across multiple requests.
-n_tokens = 0;
-```
-
-```cpp
-// GOOD (code is copied from another place; context is already clear, no comment added)
-
-ggml_tensor * inp_pos = build_inp_pos();
-
-// BAD (code copied from elsewhere - do not add comments that weren't there originally)
-
-// inp_pos - contains the positions
-ggml_tensor * inp_pos = build_inp_pos();
-```
-
-```cpp
-// GOOD (comment is kept concise and useful)
-
-// one decode step of code_predictor
-// at step_idx g:
-// - read code from out_code_cache[g], then embed it with codebook table g-1
-// - write new kv at cache row g+1, sample with lm_head[g]
-// - write result to out_code_cache[g+1]
-
-
-// BAD (comment is long and is forced to fit into a fixed column size, it is very annoying to read as a reviewer)
-
-// one autoregressive decode step of the 5-layer code_predictor. See the
-// comment in models.h for the cache/tensor conventions this relies on.
-//
-// index mapping (derived from the reference pipeline-tts.cpp driver):
-// at step_idx g, the input code is out_code_cache[g] (embedded via this
-// step's private codebook table, index g-1), the new cache row / RoPE
-// position is g+1, and the output codebook is lm_head[g] (writing the
-// sampled result into out_code_cache[g+1]).
-```
-
-Commit message:
+## Layout
 
 ```
-// GOOD: concise
-
-llama : fix KV being cleared during context shift
-
-Assisted-by: MODEL-NAME
-
-
-// BAD: verbose, wrong trailer
-
-This commit introduces a comprehensive fix for the key-value cache management
-system, addressing an issue where context shifting could lead to unintended
-overwriting of cached values, thereby improving model inference stability.
-
-Co-authored-by: MODEL-NAME
+bench/            harness: prefill_ab.py decode_bench.py kld_upstream.sh
+bench/results/    raw *.jsonl + summaries (source of truth for every table)
+patches/          format-patch series + manifest.tsv (tiers: core/neutral/quality/hip)
+docs/             HANDOVER.md now; FINDINGS/METHOD/DEVICES/CONTRIBUTING at first release
 ```
 
-## Before pushing
+## Build
 
-Do all of these before any `git push` or `gh pr create`:
+Vulkan (the default target):
 
-1. Run the [code-review](skills/code-review/SKILL.md) skill yourself on the full diff and fix what it finds. Check that the change follows [Code style](#code-style) in this file.
-2. Clean up stray files: check `git status` and the diff against `master`. Remove anything not part of the change, e.g. markdown files holding notes, plans or context, debug scripts, logs, test outputs.
-3. Reduce the scope: one logical change per PR. Split unrelated changes into separate PRs, and submit them one after another, not all at once.
-4. New contributors (no merged PR in ggml-org/llama.cpp yet) may have only one open PR at a time. Check with `gh pr list --repo ggml-org/llama.cpp --author @me --state all`. If the user has no merged PR and already has one open, PAUSE and tell them to wait until it is merged or closed. Do not circumvent this limit by opening draft PRs.
-
-## Writing PR descriptions and comments
-
-Structure:
-
-1. Start with 2 short sentences: what changed, and why.
-2. Then 1-3 short paragraphs if needed (code blocks do not count).
-3. Put anything longer (logs, benchmarks, test commands, alternatives considered) inside a collapsible `<details>` block.
-
-Do not use headings, bold text, emojis or long bullet lists inside a comment. For PR descriptions, follow the sections of the [PR template](.github/pull_request_template.md) and apply the same structure inside each section.
-
-When referring to existing code in this repository, use a GitHub permanent link (a commit SHA that already exists on ggml-org/llama.cpp, plus the line range). GitHub renders it as a code snippet, e.g.:
-
-```
-https://github.com/ggml-org/llama.cpp/blob/a07831a0081f00077b3cf676514c45e34167126c/app/download.cpp#L10-L19
+```bash
+cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+cmake --build build-vk -j16
 ```
 
-Permanent links to other projects are not rendered as a snippet. Wrap them in a markdown link with a readable name instead, e.g. `[the PyTorch reference code](https://github.com/...)`.
+ROCm/HIP (inside the `steambox` container, ROCm 10.2, native gfx1152):
 
-### Example
-
-````markdown
-// GOOD
-
-Addressed in the latest commit. The retry loop now stops on HTTP 4xx errors instead of retrying them.
-
-It reuses the existing status check rather than adding a new helper:
-
-https://github.com/ggml-org/llama.cpp/blob/a07831a0081f00077b3cf676514c45e34167126c/app/download.cpp#L10-L19
-
-The backoff values follow [the huggingface_hub implementation](https://github.com/huggingface/huggingface_hub/blob/<commit>/src/huggingface_hub/utils/_http.py#L80-L95), so the behavior matches `hf download`.
-
-<details>
-<summary>Test commands and output</summary>
-
-```sh
-llama-cli -hf ggml-org/gemma-3-1b-it-GGUF --offline
-...
+```bash
+export PATH=/opt/rocm/bin:$PATH
+cmake -S . -B build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_HIP=ON -DGGML_VULKAN=OFF -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 \
+  -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+cmake --build build-hip -j16
 ```
 
-</details>
+## Benchmark a change
 
-_Written with MODEL-NAME_
+```bash
+# prefill at depth, q8_0 KV, 64K and 128K
+LLAMA_SERVER_BIN=build-vk/bin/llama-server python3 bench/prefill_ab.py \
+  --label my-arm --ctx 131072 --depth 65536 --cold 67000 --reps 3 --cold-reps 1 \
+  --ctk q8_0 --ctv q8_0 --ckpt 8 --cache-ram 512 --no-warmup
 
+# decode
+python3 bench/decode_bench.py --label my-dec --bin build-vk/bin/llama-server \
+  --ctx 131072 --depth 65536 --gen 128
 
-// BAD (headings, bold, emoji, wall of bullets, link to other project pasted raw)
+# quality gate (upstream): save base logits once, then compare any build
+llama-perplexity -m models/base.gguf -f bench/results/ppl-sample.txt \
+  -c 512 --chunks 4 --save-all-logits results/base.kld
+llama-perplexity -m models/test.gguf -f bench/results/ppl-sample.txt \
+  -c 512 --chunks 4 --kl-divergence --kl-divergence-base results/base.kld
 
-## Summary of Changes 🚀
+# wrapper: same command, plus a ub floor if asked
+bash bench/kld_upstream.sh --base build-vk/bin/llama-perplexity \
+  --test build-vk/bin/llama-perplexity --tag my-arm --floor
 
-This PR introduces a **comprehensive** improvement to the download retry mechanism:
+Check `prompt_n` on every arm: it must be ~2052 for an append arm with
+checkpoint reuse. If it jumps to the full depth, the prefix cache failed and the
+number is meaningless.
 
-- **Retry logic**: The retry loop has been enhanced to properly handle ...
-- **Error handling**: Comprehensive handling of HTTP 4xx status codes ...
-- **Consistency**: Aligned with https://github.com/huggingface/huggingface_hub/blob/<commit>/src/huggingface_hub/utils/_http.py#L80-L95
-- **Testing**: Thoroughly tested across multiple scenarios ...
-````
+## Optional cheap checks (not gates)
 
-## Resources
+- **NIAH / passkey** (`quality_tasks.py --only niah --scale lite`): 4 probes per
+  KV (2×8K, 1×32K, 1×64K) ≈ **9–10 min per KV** including load; q8+q4 ≈ 20 min.
+  `--scale full` adds positions and a 128K probe: ≈ 23 min per KV without 128K,
+  ≈ 35 min with it.
+- **Agentic suite** (`run_agentic.sh`): six short tasks under 8K context —
+  create+verify, two-file cat, state/append, read-back, special characters,
+  tool choice. ~2–4 min per KV. Catches a total break of tool calling or chat
+  templating; it is a smoke test, never a quality gate.
 
-To conserve context space, load these as needed.
+## Adding a patch
 
-Skills: reusable task workflows live in [skills/](skills/) - check there for a skill matching your task before starting.
+1. Add the diff to `patches/` and a line to `patches/manifest.tsv` with its PR.
+2. Commit it on `igpu/full` (or `igpu/core` if it is a measured win), never on `main`.
+3. Bench it with a same-binary control.
+4. Run the KLD gate against master at the same KV.
+5. Only if it wins **and** the gate is at or below the measured re-batching
+   floor does it move to `igpu/core`.
 
-General:
-- [Contributing guidelines](CONTRIBUTING.md)
-- [Existing issues](https://github.com/ggml-org/llama.cpp/issues) and [existing PRs](https://github.com/ggml-org/llama.cpp/pulls)
-- [How to add a new model](docs/development/HOWTO-add-model.md)
-- [PR template](.github/pull_request_template.md)
+## Upstream first
 
-Server:
-- [Build documentation](docs/build.md)
-- [Server usage documentation](tools/server/README.md)
-- [Server development documentation](tools/server/README-dev.md) (if the user asks for a new feature, check that it falls inside the server's scope defined there)
-
-Chat template and parser:
-- [PEG parser](docs/development/parsing.md) - alternative to regex that llama.cpp uses to parse model output
-- [Auto parser](docs/autoparser.md) - higher-level parser that uses PEG under the hood, automatically detects model-specific features
-- [Jinja engine](common/jinja/README.md)
-
-Testing:
-- [Slice model](skills/slice-model/SKILL.md) - build a small slice (few layers/experts) of a big HF model without downloading the full weights, to test conversion and inference
+The point of this repo is to get changes into llama.cpp, not to outlive them.
+`bench/sync_upstream.sh` reports merged/changed/missing PRs. When a patch merges,
+delete it from the manifest and rebase. Rebase weekly, not daily.

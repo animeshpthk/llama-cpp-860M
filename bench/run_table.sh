@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# The compact table: master vs our patched build, prefill / decode / mean KLD / p99.9 KLD.
+#
+# p99.9 needs >=1000 positions, so the gate runs with top-32k probs (not the full
+# 248k vocab) to keep it to ~20 min instead of ~3 h. The tail is slightly biased
+# low; the mean is unaffected at this magnitude.
+set -u
+ROOT=/var/home/fine/llama-swap/bench/direct
+BASE=$ROOT/src/llama-base-new/build-base/bin/llama-server
+FULL=$ROOT/src/llama-keeper-new/build-keeper/bin/llama-server
+cd "$ROOT"
+
+cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 3; }
+
+pf() {
+  local label=$1 bin=$2 depth=$3 ctx=$4
+  echo; echo "### $label $(date -Is)"
+  cleanup
+  LLAMA_SERVER_BIN="$bin" python3 prefill_ab.py --label "$label" \
+    --ctx "$ctx" --ckpt 8 --cache-ram 512 --no-warmup \
+    --depth "$depth" --reps 2 --cold-reps 0 --ctk q8_0 --ctv q8_0 \
+    || echo "ARM FAIL: $label"
+  cleanup
+}
+
+dec() {
+  local label=$1 bin=$2
+  echo; echo "### $label $(date -Is)"
+  cleanup
+  python3 decode_bench.py --label "$label" --bin "$bin" \
+    --ctx 131072 --depth 65536 --gen 128 --ctk q8_0 --ctv q8_0 \
+    || echo "ARM FAIL: $label"
+  cleanup
+}
+
+echo "=== table start $(date -Is) ==="
+for pair in "master $BASE" "full $FULL"; do
+  set -- $pair
+  pf "table-$1-64k"  "$2" 65536  131072
+  pf "table-$1-128k" "$2" 131072 178688
+  dec "table-dec-$1" "$2"
+done
+
+echo; echo "### upstream KLD (c 512, 4 chunks) $(date -Is)"
+cleanup
+bash "$ROOT/kld_upstream.sh" --base "$BASE" --test "$FULL" --tag table \
+  --ctx 512 --chunks 4 --force || echo "KLD FAILED"
+cleanup
+
+{
+  echo
+  echo "=== compact table $(date -Is) ==="
+  python3 - <<'PY'
+import json, statistics as st
+rows = [json.loads(l) for l in open("/var/home/fine/llama-swap/bench/direct/results/runs.jsonl")]
+pf = [r for r in rows if str(r.get("label","")).startswith("table-") and r.get("kind","").startswith("append")]
+dec = [json.loads(l) for l in open("/var/home/fine/llama-swap/bench/direct/results/decode.jsonl")]
+dec = [r for r in dec if str(r.get("label","")).startswith("table-dec-")]
+for depth in (65536, 131072):
+    m = [r["pp"] for r in pf if "master" in r["label"] and r["depth"] == depth]
+    f = [r["pp"] for r in pf if "-full-" in r["label"] and r["depth"] == depth]
+    if m and f:
+        print(f"prefill {depth:6d}: master {st.median(m):6.1f}  full {st.median(f):6.1f}  "
+              f"{100*(st.median(f)/st.median(m)-1):+.1f}%")
+for r in dec:
+    print(f"decode 65536 : {r['label']:18s} tg={r.get('tg') or 0:.2f}")
+md = [r for r in dec if "master" in r["label"]]; fd = [r for r in dec if "full" in r["label"]]
+if md and fd:
+    a = md[0].get("tg") or 0; b = fd[0].get("tg") or 0
+    if a: print(f"decode delta: {100*(b/a-1):+.1f}%")
+PY
+  echo
+  tail -8 "$ROOT/results/kld-table-summary.txt" 2>/dev/null
+} | tee -a "$ROOT/results/compact-table.txt"
+
+echo "=== table done $(date -Is) ==="

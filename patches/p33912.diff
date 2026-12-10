@@ -1,0 +1,441 @@
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4485e4436c40..b5264b551ba5 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -4544,7 +4544,7 @@ llama_context * llama_init_from_model(
+         return nullptr;
+     }
+ 
+-    const bool fp8_cache = params.type_k == GGML_TYPE_F8_E4M3 || params.type_v == GGML_TYPE_F8_E4M3;
++    const bool fp8_cache = ggml_needs_scale(params.type_k) || ggml_needs_scale(params.type_v);
+     // Direct cache consumers do not use the shared attention scaling helpers.
+     if (fp8_cache && (model->hparams.is_mla() ||
+             model->arch == LLM_ARCH_DEEPSEEK32 ||
+@@ -4556,18 +4556,28 @@ llama_context * llama_init_from_model(
+             model->arch == LLM_ARCH_MISTRAL_LARGE4 ||
+             model->arch == LLM_ARCH_HY_V4 ||
+             model->arch == LLM_ARCH_MINIMAX_M3 ||
+-            model->arch == LLM_ARCH_QWEN4EXP ||
+             model->arch == LLM_ARCH_DFLASH)) {
+         LLAMA_LOG_ERROR("%s: FP8 cache is not supported for architecture '%s'\n", __func__, llm_arch_name(model->arch));
+         return nullptr;
+     }
+ 
+     if (fp8_cache) {
++        uint32_t n_missing_k = 0;
++        uint32_t n_missing_v = 0;
++
+         for (uint32_t il = 0; il < model->hparams.n_layer_all; ++il) {
+             if (!model->hparams.has_kv(il)) {
+                 continue;
+             }
+ 
++            if (ggml_needs_scale(params.type_k) && !model->layers[il].k_cache_s) {
++                n_missing_k++;
++            }
++
++            if (ggml_needs_scale(params.type_v) && !model->layers[il].v_cache_s) {
++                n_missing_v++;
++            }
++
+             for (ggml_tensor * scale : { model->layers[il].k_cache_s, model->layers[il].v_cache_s }) {
+                 if (!scale || !scale->data) {
+                     continue;
+@@ -4581,6 +4591,16 @@ llama_context * llama_init_from_model(
+                 }
+             }
+         }
++
++        if (n_missing_k > 0) {
++            LLAMA_LOG_WARN("%s: %u layer(s) use a scaled %s K cache without a calibrated scale; storing K unscaled (clipped)\n",
++                    __func__, n_missing_k, ggml_type_name(params.type_k));
++        }
++
++        if (n_missing_v > 0) {
++            LLAMA_LOG_WARN("%s: %u layer(s) use a scaled %s V cache without a calibrated scale; storing V unscaled (clipped)\n",
++                    __func__, n_missing_v, ggml_type_name(params.type_v));
++        }
+     }
+ 
+     if (ggml_is_quantized(params.type_v) && params.flash_attn_type != LLAMA_FLASH_ATTN_TYPE_ENABLED) {
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index e14fd2a8678b..935156de854a 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -3206,9 +3206,13 @@ ggml_tensor * llm_graph_context::build_attn_mha(
+          ggml_tensor * v_mla,
+              int64_t   n_kv_max,
+                float   kq_scale,
+-                 int   il,
+          ggml_tensor * k_scale,
+-         ggml_tensor * v_scale) const {
++         ggml_tensor * v_scale,
++                 int   il) const {
++    // a cache type that stores scaled values must always come with its scale, and an unscaled type must not
++    GGML_ASSERT(ggml_needs_scale(k->type) == (k_scale != nullptr));
++    GGML_ASSERT(ggml_needs_scale(v->type) == (v_scale != nullptr));
++
+     const bool v_trans = v->nb[1] > v->nb[2];
+ 
+     // split the batch into streams if needed
+@@ -3438,7 +3442,8 @@ ggml_tensor * llm_graph_context::build_attn(
+         kq_b = ggml_pad(ctx0, kq_b, n_kv_pad, 0, 0, 0);
+     }
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale,
++            nullptr, nullptr, il);
+     cb(cur, "kqv_out", il);
+ 
+     if (wo) {
+@@ -3488,25 +3493,6 @@ llm_graph_input_attn_kv * llm_graph_context::build_attn_inp_kv() const {
+     return (llm_graph_input_attn_kv *) res->add_input(std::move(inp));
+ }
+ 
+-static void build_attn_scale_kv_inputs(
+-        ggml_context * ctx,
+-        const llama_kv_cache_context * mctx,
+-        ggml_tensor * & k,
+-        ggml_tensor * & v,
+-        int32_t il) {
+-    if (k) {
+-        if (ggml_tensor * scale = mctx->get_k_scale(il)) {
+-            k = ggml_div(ctx, k, scale);
+-        }
+-    }
+-
+-    if (v) {
+-        if (ggml_tensor * scale = mctx->get_v_scale(il)) {
+-            v = ggml_div(ctx, v, scale);
+-        }
+-    }
+-}
+-
+ ggml_tensor * llm_graph_context::build_attn(
+         llm_graph_input_attn_kv * inp,
+         ggml_tensor * wo,
+@@ -3532,8 +3518,6 @@ ggml_tensor * llm_graph_context::build_attn(
+ 
+     const auto * mctx_cur = inp->mctx;
+ 
+-    build_attn_scale_kv_inputs(ctx0, mctx_cur, k_cur, v_cur, il);
+-
+     // these nodes are added to the graph together so that they are not reordered
+     // by doing so, the number of splits in the graph is reduced
+     // expand k later to enable rope fusion which directly writes into k-v cache
+@@ -3566,8 +3550,9 @@ ggml_tensor * llm_graph_context::build_attn(
+     const auto & kq_mask = inp->self_attn_mask.raw;
+     const auto & kv_rows = inp->self_attn_mask.rows;
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale, il,
+-            mctx_cur->get_k_scale(il), mctx_cur->get_v_scale(il));
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale,
++            cparams.training ? nullptr : mctx_cur->get_k_scale(il),
++            cparams.training ? nullptr : mctx_cur->get_v_scale(il), il);
+     cb(cur, "kqv_out", il);
+ 
+     if (inp->self_v_rot[il]) {
+@@ -3648,7 +3633,8 @@ ggml_tensor * llm_graph_context::build_attn(
+     ggml_tensor * k = mctx_cur->get_k(ctx0, il);
+     ggml_tensor * v = ggml_view_4d(ctx0, k, v_cur->ne[0], k->ne[1], k->ne[2], k->ne[3], k->nb[1], k->nb[2], k->nb[3], 0);
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale,
++            mctx_cur->get_k_scale(il), mctx_cur->get_k_scale(il), il);
+     cb(cur, "kqv_out", il);
+ 
+     if (wo) {
+@@ -3761,7 +3747,8 @@ ggml_tensor * llm_graph_context::build_attn(
+     const int64_t n_embd_v = v_cur ? v_cur->ne[0] : v_mla->ne[0];
+     ggml_tensor * v = ggml_view_4d(ctx0, k, n_embd_v, k->ne[1], k->ne[2], k->ne[3], k->nb[1], k->nb[2], k->nb[3], 0);
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask_top_k, nullptr, kq_b, nullptr, sinks, v_mla, top_k->ne[0], kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask_top_k, nullptr, kq_b, nullptr, sinks, v_mla, top_k->ne[0], kq_scale,
++            mctx_cur->get_k_scale(il), mctx_cur->get_k_scale(il), il);
+     cb(cur, "kqv_out", il);
+ 
+     if (wo) {
+@@ -3818,8 +3805,6 @@ static ggml_tensor * build_attn_iswa_impl(
+     const auto * mctx_iswa = inp->mctx;
+     const auto * mctx_cur = is_swa ? mctx_iswa->get_swa() : mctx_iswa->get_base();
+ 
+-    build_attn_scale_kv_inputs(ctx0, mctx_cur, k_cur, v_cur, il);
+-
+     // these nodes are added to the graph together so that they are not reordered
+     // by doing so, the number of splits in the graph is reduced
+     ggml_build_forward_expand(gf, q_cur);
+@@ -3857,8 +3842,9 @@ static ggml_tensor * build_attn_iswa_impl(
+     ggml_tensor * k = use_kv_cur ? k_cur : mctx_cur->get_k(ctx0, il);
+     ggml_tensor * v = use_kv_cur ? v_cur : mctx_cur->get_v(ctx0, il);
+ 
+-    ggml_tensor * cur = gctx.build_attn_mha(q, k, v, kq_mask, kv_rows, bias, bias_idxs, sinks, v_mla, 0, kq_scale, il,
+-            mctx_cur->get_k_scale(il), mctx_cur->get_v_scale(il));
++    ggml_tensor * cur = gctx.build_attn_mha(q, k, v, kq_mask, kv_rows, bias, bias_idxs, sinks, v_mla, 0, kq_scale,
++            use_kv_cur ? nullptr : mctx_cur->get_k_scale(il),
++            use_kv_cur ? nullptr : mctx_cur->get_v_scale(il), il);
+     gctx.cb(cur, "kqv_out", il);
+ 
+     if (v_rot) {
+@@ -3949,7 +3935,8 @@ ggml_tensor * llm_graph_context::build_attn(
+     ggml_tensor * k = mctx_cur->get_k(ctx0, il);
+     ggml_tensor * v = ggml_view_4d(ctx0, k, v_cur->ne[0], k->ne[1], k->ne[2], k->ne[3], k->nb[1], k->nb[2], k->nb[3], 0);
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale,
++            mctx_cur->get_k_scale(il), mctx_cur->get_k_scale(il), il);
+     cb(cur, "kqv_out", il);
+ 
+     if (k_rot) {
+@@ -4006,7 +3993,8 @@ ggml_tensor * llm_graph_context::build_attn(
+     ggml_tensor * k = k_cur;
+     ggml_tensor * v = v_cur;
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, kq_mask, kv_rows, kq_b, nullptr, sinks, v_mla, 0, kq_scale,
++            nullptr, nullptr, il);
+     cb(cur, "kqv_out", il);
+ 
+     if (wo) {
+diff --git a/src/llama-graph.h b/src/llama-graph.h
+index 4406399cc995..a55a7052a470 100644
+--- a/src/llama-graph.h
++++ b/src/llama-graph.h
+@@ -1372,9 +1372,9 @@ struct llm_graph_context {
+             ggml_tensor * v_mla,   // [n_embd_head_v_mla, n_embd_head_v, n_head_v]
+                 int64_t   n_kv_max,
+                   float   kq_scale,
+-                    int   il,
+-            ggml_tensor * k_scale = nullptr,
+-            ggml_tensor * v_scale = nullptr) const;
++            ggml_tensor * k_scale,
++            ggml_tensor * v_scale,
++                    int   il) const;
+ 
+     llm_graph_input_attn_no_cache * build_attn_inp_no_cache() const;
+ 
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index 80742ed2f1f1..e4b3df9910fe 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -114,7 +114,7 @@ llama_kv_cache::llama_kv_cache(
+         auto it = ctx_map.find(buft);
+         if (it == ctx_map.end()) {
+             ggml_init_params params = {
+-                /*.mem_size   =*/ size_t(2u*(1 + n_stream)*n_layer*ggml_tensor_overhead()),
++                /*.mem_size   =*/ size_t((2u*(1 + n_stream) + 2)*n_layer*ggml_tensor_overhead()),
+                 /*.mem_buffer =*/ NULL,
+                 /*.no_alloc   =*/ true,
+             };
+@@ -162,6 +162,9 @@ llama_kv_cache::llama_kv_cache(
+ 
+     const bool is_mla = hparams.is_mla();
+ 
++    // unit scales for the layers whose checkpoint has no calibrated cache scale
++    std::vector<ggml_tensor *> unit_scales;
++
+     for (uint32_t il = 0; il < n_layer; il++) {
+         if (!hparams.has_kv(il)) {
+             LLAMA_LOG_DEBUG("%s: layer %3d: does not have KV cache\n", __func__, il);
+@@ -244,9 +247,24 @@ llama_kv_cache::llama_kv_cache(
+             v_stream.push_back(has_v ? ggml_view_2d(ctx, v, n_embd_v_gqa, kv_size, v->nb[1], s*v->nb[2]) : nullptr);
+         }
+ 
++        ggml_tensor * k_scale = is_indexer ? nullptr : model.layers[il].k_cache_s;
++        ggml_tensor * v_scale = is_indexer ? nullptr : model.layers[il].v_cache_s;
++
++        if (!is_indexer && has_k && ggml_needs_scale(type_k) && k_scale == nullptr) {
++            k_scale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
++            ggml_format_name(k_scale, "cache_%sk_scale_l%d", name_tag, il);
++            unit_scales.push_back(k_scale);
++        }
++
++        if (!is_indexer && has_v && ggml_needs_scale(type_v) && v_scale == nullptr) {
++            v_scale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
++            ggml_format_name(v_scale, "cache_%sv_scale_l%d", name_tag, il);
++            unit_scales.push_back(v_scale);
++        }
++
+         map_layer_ids[il] = layers.size();
+ 
+-        layers.push_back({ il, k, v, model.layers[il].k_cache_s, model.layers[il].v_cache_s, k_stream, v_stream, });
++        layers.push_back({ il, k, v, k_scale, v_scale, k_stream, v_stream, });
+     }
+ 
+     if (reuse) {
+@@ -280,6 +298,13 @@ llama_kv_cache::llama_kv_cache(
+         LLAMA_LOG_INFO("%s: %10s KV buffer size = %8.2f MiB\n", __func__, ggml_backend_buffer_name(buf), ggml_backend_buffer_get_size(buf)/1024.0/1024.0);
+     }
+ 
++    if (!no_alloc) {
++        for (ggml_tensor * t : unit_scales) {
++            const float one = 1.0f;
++            ggml_backend_tensor_set(t, &one, 0, sizeof(one));
++        }
++    }
++
+     {
+         const size_t memory_size_k = size_k_bytes();
+         const size_t memory_size_v = size_v_bytes();
+@@ -1501,6 +1526,11 @@ ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggm
+ 
+     ggml_tensor * k = layers[ikv].k;
+ 
++    // a scaled cache stores x/scale, so the write side divides here and no caller can forget it
++    if (ggml_tensor * scale = get_k_scale(il)) {
++        k_cur = ggml_div(ctx, k_cur, scale);
++    }
++
+     const int64_t n_embd_head = k_cur->ne[0];
+     const int64_t n_head      = k_cur->ne[1];
+     const int64_t n_tokens    = k_cur->ne[2];
+@@ -1536,6 +1566,10 @@ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggm
+ 
+     auto * v = layers[ikv].v;
+ 
++    if (ggml_tensor * scale = get_v_scale(il)) {
++        v_cur = ggml_div(ctx, v_cur, scale);
++    }
++
+     const int64_t n_embd_head = v_cur->ne[0];
+     const int64_t n_head      = v_cur->ne[1];
+     const int64_t n_tokens    = v_cur->ne[2];
+diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
+index acff46e19c59..934731c06a90 100644
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -115,7 +115,8 @@ class llama_kv_cache : public llama_memory_i {
+         const  layer_share_cb & share,
+         // a model can hold more than one cache, so the tensor names have to stay unique
+                  const char *   name_tag = "",
+-        // lightning indexer keys are rotated with the indexer RoPE parameters
++        // lightning indexer keys are rotated with the indexer RoPE parameters,
++        // and the cache stores raw keys whose consumer normalizes away any scale
+                        bool   is_indexer = false);
+ 
+     ~llama_kv_cache() = default;
+diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
+index 3866d5980f37..131dc8d7f02e 100644
+--- a/src/llama-memory-hybrid-idx.cpp
++++ b/src/llama-memory-hybrid-idx.cpp
+@@ -68,7 +68,7 @@ llama_memory_hybrid_idx::llama_memory_hybrid_idx(
+         return new llama_kv_cache(
+             model, no_alloc, hparams_idx, type_k, type_v, v_trans, offload, unified,
+             kv_size, n_seq_max, n_swa, swa_type,
+-            nullptr, filter_idx, nullptr, nullptr, "idx_");
++            nullptr, filter_idx, nullptr, nullptr, "idx_", true);
+     }()) {}
+ 
+ llama_memory_context_ptr llama_memory_hybrid_idx::init_batch(llama_batch_allocr & balloc, uint32_t n_ubatch, bool embd_all) {
+diff --git a/src/models/deepseek4.cpp b/src/models/deepseek4.cpp
+index 00cb596c1e09..ac0da4096e9c 100644
+--- a/src/models/deepseek4.cpp
++++ b/src/models/deepseek4.cpp
+@@ -740,7 +740,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_csa_lid_attention(
+     cb(kq_mask, "csa_lid_kq_mask", il);
+ 
+     const int64_t n_kv_max = std::min<int64_t>(raw_mask->ne[0], hparams.n_swa) + top_k->ne[0];
+-    ggml_tensor * out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, n_kv_max, kq_scale, il);
++    ggml_tensor * out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, n_kv_max, kq_scale,
++            nullptr, nullptr, il);
+     if (k_rot) {
+         out = llama_mul_mat_hadamard(ctx0, out, k_rot);
+     }
+@@ -795,7 +796,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_hca_attention(
+     ggml_tensor * kq_mask = ggml_concat(ctx0, raw_mask, hca_mask, 0);
+     cb(kq_mask, "hca_kq_mask", il);
+ 
+-    ggml_tensor * out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, 0, kq_scale, il);
++    ggml_tensor * out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, 0, kq_scale,
++            nullptr, nullptr, il);
+     if (k_rot) {
+         out = llama_mul_mat_hadamard(ctx0, out, k_rot);
+     }
+@@ -831,7 +833,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_raw_attention(
+ 
+     ggml_tensor * k = mctx_cur->get_k(ctx0, il);
+ 
+-    ggml_tensor * out = build_attn_mha(q, k, k, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, 0, kq_scale, il);
++    ggml_tensor * out = build_attn_mha(q, k, k, kq_mask, nullptr, nullptr, nullptr, sinks, nullptr, 0, kq_scale,
++            nullptr, nullptr, il);
+     if (k_rot) {
+         out = llama_mul_mat_hadamard(ctx0, out, k_rot);
+     }
+diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
+index 31ca5accc898..b5391e6c6bdd 100644
+--- a/src/models/deepseek41.cpp
++++ b/src/models/deepseek41.cpp
+@@ -728,7 +728,8 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
+                 cb(kq_mask, "comp_kq_mask_sel", il);
+             }
+ 
+-            out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, layer.attn_sinks, nullptr, 0, kq_scale, il);
++            out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, layer.attn_sinks, nullptr, 0, kq_scale,
++                    nullptr, nullptr, il);
+         } else {
+             // dense attention over [window | all compressed rows], selection applied as a mask
+             ggml_tensor * comp_k = ggml_view_4d(ctx0, comp_all, n_embd_head, 1, n_comp, n_stream,
+@@ -755,7 +756,8 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
+ 
+             // at most window + top-k visible columns per query: lets CUDA FA gather only those
+             const int64_t n_kv_max = sparse ? std::min<int64_t>(raw_mask->ne[0], hparams.n_swa) + k_sel : 0;
+-            out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, layer.attn_sinks, nullptr, n_kv_max, kq_scale, il);
++            out = build_attn_mha(q, k_all, k_all, kq_mask, nullptr, nullptr, nullptr, layer.attn_sinks, nullptr, n_kv_max, kq_scale,
++                    nullptr, nullptr, il);
+         }
+         if (k_rot) {
+             out = llama_mul_mat_hadamard(ctx0, out, k_rot);
+diff --git a/src/models/glm5-next.cpp b/src/models/glm5-next.cpp
+index 1d8c8d7052e5..e83d50006c69 100644
+--- a/src/models/glm5-next.cpp
++++ b/src/models/glm5-next.cpp
+@@ -1065,7 +1065,8 @@ llama_model_glm5_next::graph::build_dsa_layer(
+ 
+     cb(sel, "kq_mask_dsa", il);
+ 
+-    ggml_tensor * out = build_attn_mha(q_absorbed, k, v, sel, nullptr, nullptr, nullptr, nullptr, layer.wv_b, inp_kpool->n_sel, kq_scale, il);
++    ggml_tensor * out = build_attn_mha(q_absorbed, k, v, sel, nullptr, nullptr, nullptr, nullptr, layer.wv_b, inp_kpool->n_sel, kq_scale,
++            nullptr, nullptr, il);
+     cb(out, "kqv_out", il);
+ 
+     out = build_lora_mm(layer.wo, out);
+diff --git a/src/models/hy-v4-flash.cpp b/src/models/hy-v4-flash.cpp
+index 76e950962fed..13394fa725cc 100644
+--- a/src/models/hy-v4-flash.cpp
++++ b/src/models/hy-v4-flash.cpp
+@@ -895,7 +895,8 @@ ggml_tensor * llama_model_hy_v4_flash::graph::build_attention(
+         ggml_tensor * k = mctx_mla->get_k(ctx0, il);
+         ggml_tensor * v = ggml_view_4d(ctx0, k, kv_lora_rank, k->ne[1], k->ne[2], k->ne[3], k->nb[1], k->nb[2], k->nb[3], 0);
+ 
+-        attn = build_attn_mha(Qcur, k, v, sel, nullptr, nullptr, nullptr, layer.attn_sinks, layer.wv_b, n_sel, kq_scale, il);
++        attn = build_attn_mha(Qcur, k, v, sel, nullptr, nullptr, nullptr, layer.attn_sinks, layer.wv_b, n_sel, kq_scale,
++                nullptr, nullptr, il);
+     }
+     cb(attn, "attn_kqv", il);
+ 
+diff --git a/src/models/kimi-k31.cpp b/src/models/kimi-k31.cpp
+index a37f37ef0b8a..7dfe5ed19d70 100644
+--- a/src/models/kimi-k31.cpp
++++ b/src/models/kimi-k31.cpp
+@@ -619,7 +619,7 @@ llama_model_kimi_k31::graph::build_dsa_layer(
+     // but the kq and kqv products still run over the whole cache, and the indexer is pure overhead
+     const int64_t n_sel = std::min<int64_t>(mctx_mla->get_n_kv(), hparams.indexer_top_k);
+     ggml_tensor * out = build_attn_mha(Q, k, v, sel, nullptr, nullptr, nullptr, nullptr, layer.wv_b,
+-                                       n_sel, kq_scale, il);
++                                       n_sel, kq_scale, nullptr, nullptr, il);
+     cb(out, "kqv_out", il);
+ 
+     // K3.1: attn_output *= sigmoid(g_proj(x)), then o_proj
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 215b78acb06a..8da155a2e611 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -1008,7 +1008,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_attn_qsa(
+     sel = ggml_reshape_4d(ctx0, sel, sel->ne[0], sel->ne[1]/n_stream, 1, n_stream);
+     cb(sel, "kq_mask_qsa", il);
+ 
+-    ggml_tensor * cur = build_attn_mha(q, k, v, sel, nullptr, nullptr, nullptr, nullptr, nullptr, n_sel, kq_scale, il);
++    ggml_tensor * cur = build_attn_mha(q, k, v, sel, nullptr, nullptr, nullptr, nullptr, nullptr, n_sel, kq_scale,
++            mctx_cur->get_k_scale(il), mctx_cur->get_v_scale(il), il);
+     cb(cur, "kqv_out", il);
+ 
+     // the rotation is its own inverse, so undo it on the value side of the output

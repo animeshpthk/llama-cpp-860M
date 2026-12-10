@@ -1,0 +1,14 @@
+sampled offset=153429 seed=1796821243
+corpus /var/home/fine/llama-swap/bench/direct/results/corpus-large.txt: 2504837 chars (~556630 tok)
+[control-stock-4k-A] pos=96 wall=4.7s gtt=19.32 mem=7720MiB
+[control-stock-4k-A] watchdog: {'peak_rss_mib': 512.1, 'peak_gtt_gib': 19.32, 'peak_vram_gib': 0.37, 'min_mem_avail_mib': 7720.2, 'peak_temp_c': 69.0, 'watchdog_abort': None}
+[control-stock-4k-B] pos=96 wall=4.7s gtt=19.32 mem=7723MiB
+[control-stock-4k-B] watchdog: {'peak_rss_mib': 513.7, 'peak_gtt_gib': 19.32, 'peak_vram_gib': 0.37, 'min_mem_avail_mib': 7711.3, 'peak_temp_c': 69.0, 'watchdog_abort': None}
+
+A=control-stock-4k-A B=control-stock-4k-B positions=96 top1_match=96/96
+approx KLD mean=0.000000 median=0.000000 max=0.000000
+sampled offset=429605 seed=1796821244
+corpus /var/home/fine/llama-swap/bench/direct/results/corpus-large.txt: 2504837 chars (~556630 tok)
+[gate-q8-16k-A] pos=96 wall=5.0s gtt=19.72 mem=7203MiB
+[gate-q8-16k-A] watchdog: {'peak_rss_mib': 1023.0, 'peak_gtt_gib': 19.72, 'peak_vram_gib': 0.47, 'min_mem_avail_mib': 7207.2, 'peak_temp_c': 70.0, 'watchdog_abort': None}
+[gate-q8-16k-B] pos=96 wall=5.5s gtt=19.94 mem=7043MiB

@@ -1,103 +1,96 @@
-# llama.cpp
+# llama-cpp-860M
 
-![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
+A **benchmark-first** llama.cpp fork for RDNA3.5 integrated GPUs, developed on an
+AMD Radeon 860M (gfx1152, Krackan Point): 8 CUs / 4 WGPs, wave32-native, UMA,
+22.35 GiB GTT shared with the host, no bf16, no fp4.
 
-<div align="center">
+This is not a distribution. It is a patch staging ground plus a reproducible
+measurement harness, and everything here is either measured or marked unmeasured.
 
-<b>LLM inference in C/C++</b>
+- Upstream base: **`3a4d30417`** (`master` tracks upstream)
+- Model used for every number: Qwen4-35B-A3B (IQ4_XS, hybrid GDN + QSA attention)
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Release](https://img.shields.io/github/v/release/ggml-org/llama.cpp?color=brightgreen)](https://github.com/ggml-org/llama.cpp/releases?q=tag:v1)
-[![Nightly](https://img.shields.io/github/v/release/ggml-org/llama.cpp?label=nightly&filter=b*&color=orange)](https://github.com/ggml-org/llama.cpp/releases?q=b)
-[![Server](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/server.yml?label=Server)](https://github.com/ggml-org/llama.cpp/actions/workflows/server.yml)
-[![Docker](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/docker.yml?label=Docker)](https://github.com/ggml-org/llama.cpp/actions/workflows/docker.yml)
-[![Winget](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/winget.yml?label=Winget)](https://github.com/ggml-org/llama.cpp/actions/workflows/winget.yml)
+## What is actually carried
 
-[v1.0.0](https://huggingface.co/blog/ggml-org/llama-cpp-v1) / [ggml](https://github.com/ggml-org/ggml) / [ops](https://github.com/ggml-org/llama.cpp/blob/master/docs/ops.md) / [maintainer PRs](https://github.com/ggml-org/llama.cpp/pulls?q=is%3Apr%20is%3Aopen%20draft%3AFalse%20(author%3Asanmai%20OR%20author%3Argerganov%20OR%20author%3AKitaitiMakoto%20OR%20author%3Adanbev%20OR%20author%3Aaldehir%20OR%20author%3Amax-krasnyansky%20OR%20author%3ACISC%20OR%20author%3Aggerganov%20OR%20author%3Aam17an%20OR%20author%3Ajhen0409%20OR%20author%3Abartowski1182%20OR%20author%3Anikwen%20OR%20author%3Ahipudding%20OR%20author%3Aravi9%20OR%20author%3AServeurpersoCom%20OR%20author%3Athelittlefireman%20OR%20author%3Apwilkin%20OR%20author%3Areeselevine%20OR%20author%3Angxson%20OR%20author%3Ajeffbolznv%20OR%20author%3Amarty1885%20OR%20author%3A0cc4m%20OR%20author%3ATitaniumtown%20OR%20author%3Aangt%20OR%20author%3AIMbackK%20OR%20author%3Aarthw%20OR%20author%3AJohannesGaessler%20OR%20author%3AORippler%20OR%20author%3Aruixiang63%20OR%20author%3Axctan%20OR%20author%3AmasterFoad%20OR%20author%3Aallozaur%20OR%20author%3AAndreas-Krebbel%20OR%20author%3Ayomaytk%20OR%20author%3Aaendk%20OR%20author%3Awine99%20OR%20author%3Agaugarg-nv%20OR%20author%3Ataronaeo%20OR%20author%3Aforforever73%20OR%20author%3Achaxu01%20OR%20author%3Alhez%20OR%20author%3AAlekseiNikiforovIBM%20OR%20author%3Anetrunnereve%20OR%20author%3Afairydreaming%20OR%20author%3Aynankani%20OR%20author%3Aanujj)%20sort%3Aupdated-desc) / [dev stats](https://github.com/ggml-org/llama.cpp-dev) / [lib llama API](https://github.com/ggml-org/llama.cpp/issues/9289) / [llama-server REST API](https://github.com/ggml-org/llama.cpp/issues/9291)
+On `3a4d30417`, seven patches apply cleanly:
 
-</div>
+| patch | what it does |
+|---|---|
+| `sparse-prefill` | selects the GQA layout for large prompt batches when a sparse-mask hint is present, so each token gathers only its own finite-mask KV positions (unlocks the upstream `flash_attn_sparse_compact` row-list path) |
+| `p30738` | q4_0 KV: fused dequant+transpose into an F16 scratch, so FA runs the F16 kernel instead of the slow direct-quant path |
+| `p33976`, `p34015` | PLE hot-row cache, deferred PLE gather |
+| `p34092` | RMS_NORM_MUL_ROPE write-over |
+| `p34011` | command-buffer reuse |
+| `p32585` | SWA round-robin split-K |
 
-## Description
+Three previously carried patches are **merged upstream** and no longer applied:
+`#33651` (cm1 MMQ magic bias on RDNA3+RADV), `#33710` (qwen4exp hc_post fuse),
+`#33170` (topk_moe). `#33288` no longer applies after the rebase and was neutral.
 
-The main goal of `llama.cpp` is to enable LLM (and MLLM) inference with minimal setup and state-of-the-art performance on a wide range of hardware - locally and in the cloud.
+## Measured
 
-The `llama.cpp` project is built on top of the [ggml](https://github.com/ggml-org/ggml) library.
+Vulkan, balanced profile, q8_0 KV unless noted:
 
-## Quick start
+| arm | 64K depth | 128K depth |
+|---|---:|---:|
+| prefill, sparse on (q8_0) | 236.6 | 200.2 |
+| prefill, sparse off (q8_0) | 210.5 | 165.0 |
+| decode (q8_0) | 18.9 | — |
 
-A few options to get `llama.cpp` installed on your machine:
+KV type at 64K with sparse on (keeper + transpose): q8_0 236.6, q4_0 238.3,
+iq4_nl 238.8, q5_1 238.7, q4_1 239.7, q5_0 240.2 — all within ~1.5%. At this
+depth the KV type is free; pick by quality/size (`iq4_nl` is q4_0-sized with
+better quality).
+
+Quality is gated with **`llama-perplexity --kl-divergence`** (full vocab,
+`-c 512 --chunks 4`). Control and full-vs-base are **identical**: Mean KLD
+-0.000000, max 4.3e-5, top-p 100.000%, PPL 1.992636. Re-batching (ub 128 vs
+512) alone gives Mean KLD 0.011436, max 0.465, top-p 97.549%, so the build is
+at the tool's control floor, ~10,000x below the noise. The custom KLD harness is archived in `bench/archive/kld-custom/`;
+`bench/kld_upstream.sh` is the only KLD runner.
+
+## Branches
+
+| branch | contents |
+|---|---|
+| `master` | pristine upstream at the pinned base — never modified |
+| `main` | **default**: pinned base + this harness, patches and docs |
+| `igpu/core` | pinned base + the two patches that carry the numbers (sparse, p30738) |
+| `igpu/full` | pinned base + all seven |
+
+## Layout
+
+```
+bench/          harness: prefill_ab, decode_bench, kld_upstream, archive/
+bench/results/  raw jsonl + summaries; source of truth for every number
+patches/        patch series + manifest.tsv (roles: core/neutral/merged/rejected)
+docs/           HANDOVER, FORK-PLAN, PR-SCAN
+```
+
+## Build
 
 ```bash
-# curl
-curl -LsSf https://llama.app/install.sh | sh
-
-# powershell
-irm https://llama.app/install.ps1 | iex
+cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+cmake --build build-vk -j16
 ```
 
-- Visit https://llama.app and follow the instructions
-- Run with Docker - see our [Docker documentation](docs/docker.md)
-- Download pre-built binaries from the [releases page](https://github.com/ggml-org/llama.cpp/releases)
-- Build from source by cloning this repository - check out [our build guide](docs/build.md)
+## Measurement rules
 
-Once installed:
+- prefill is `prompt_n/prompt_ms`, **not TTFT**; same-batch comparisons only,
+  thermal drift is ±2-3%;
+- decode at 64K reproduces to ~1.5%, at 4K it does not;
+- quality: `bench/kld_upstream.sh` (upstream KLD); below the control floor
+  a change is not measurable. Long-context behaviour needs NIAH, not a number;
+- never quote a divergence without its noise floor.
 
-```sh
-# Download and run a model directly from Hugging Face
-llama cli -hf ggml-org/Qwen3.5-0.8B-GGUF
+## Fork relationship
 
-# Launch OpenAI-compatible API server
-llama serve -hf ggml-org/Qwen3.5-0.8B-GGUF
-```
+This is a **public fork** of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+Upstream is tracked as a git remote, and the tree is rebased onto a pinned master
+SHA (`3a4d30417`) rather than tracking master continuously: llama.cpp lands
+several commits a day, and a benchmark record is only meaningful against a fixed
+base. Patch branches are kept separate from upstream history so they can be
+rebased or dropped without rewriting `main`.
 
-<table align="center">
-    <tr>
-        <td align="center" width=50%>
-            <img width="1310" height="888" alt="VLM session with `llama cli`" src="https://github.com/user-attachments/assets/88726b48-1713-48aa-a525-95a02e78afc4" />
-            <i>VLM session with <b>llama cli</b></i>
-        </td>
-        <td align="center">
-            <img width="1392" height="958" alt="Llama Chat, the built-in chat app, against `llama serve` running Qwen 3.6" src="https://github.com/user-attachments/assets/b402f972-2e32-4def-8771-8d849f08cf2e" />
-            <i>Llama Chat, the built-in chat app, against <b>llama serve</b></i>
-        </td>
-    </tr>
-<table>
-
-## Documentation
-
-#### Tools
-
-- [cli](tools/cli/README.md)
-- [completion](tools/completion/README.md)
-- [server](tools/server/README.md)
-- [Text-to-speech (TTS) models](docs/multimodal/tts.md)
-- [GBNF grammars](grammars/README.md)
-
-#### Development
-
-- [How to build](docs/build.md)
-- [Running on Docker](docs/docker.md)
-- [Build on Android](docs/android.md)
-- [Multi-GPU usage](docs/multi-gpu.md)
-- [Performance troubleshooting](docs/development/token_generation_performance_tips.md)
-- [GGML tips & tricks](https://github.com/ggml-org/llama.cpp/wiki/GGML-Tips-&-Tricks)
-- [XCFramework](docs/xcframework.md)
-- [Completions](docs/completions.md)
-- [Models](docs/models.md)
-- [Release process](docs/release.md)
-
-## Contributing
-
-- Contributors can open PRs
-- Collaborators will be invited based on contributions
-- Maintainers can push to branches in the `llama.cpp` repo and merge PRs into the `master` branch
-- Any help with managing issues, PRs and projects is very appreciated!
-- Read the [CONTRIBUTING.md](CONTRIBUTING.md) for more information
-
-## Acknowledgements
-
-- [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) - Single-header HTTP server, used by `llama-server` - MIT license
-- [nothings/stb](https://github.com/nothings/stb) - Single-header image format decoder, used by multimodal subsystem - Public domain
-- [nlohmann/json](https://github.com/nlohmann/json) - Single-header JSON library, used by various tools/examples - MIT License
-- [mackron/miniaudio](https://github.com/mackron/miniaudio) - Single-header audio format decoder, used by multimodal subsystem - Public domain
-- [sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) - Single-header process launching solution for C and C++ - Public domain
+General llama.cpp documentation lives upstream.

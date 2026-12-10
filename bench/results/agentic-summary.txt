@@ -1,0 +1,29 @@
+[agentic-q8_0] create-verify    PASS calls=2 checks={'no_violation': True, 'files_exact': True, 'used_tools': True} viol=[]
+[agentic-q8_0] two-files-cat    PASS calls=3 checks={'no_violation': True, 'files_exact': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q8_0] state-append     FAIL calls=6 checks={'no_violation': False, 'files_exact': False, 'final_has': False, 'used_tools': True} viol=["cmd 'od -c log.txt'", "cmd 'cat -A log.txt'", "cmd 'wc -c log.txt && wc -l log.txt'"]
+[agentic-q8_0] read-back        PASS calls=1 checks={'no_violation': True, 'read_done': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q8_0] special-chars    PASS calls=2 checks={'no_violation': True, 'files_exact': True, 'used_tools': True} viol=[]
+[agentic-q8_0] tool-choice      PASS calls=1 checks={'no_violation': True, 'read_done': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q8_0] watchdog: {'peak_rss_mib': 458.6, 'peak_gtt_gib': 19.02, 'peak_vram_gib': 0.42, 'min_mem_avail_mib': 7679.5, 'peak_temp_c': 63.0, 'watchdog_abort': None}
+
+[agentic-q8_0] 5/6 tasks passed (83%)
+[agentic-q4_0] create-verify    PASS calls=2 checks={'no_violation': True, 'files_exact': True, 'used_tools': True} viol=[]
+[agentic-q4_0] two-files-cat    PASS calls=3 checks={'no_violation': True, 'files_exact': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q4_0] state-append     FAIL calls=0 checks={} viol=[]
+[agentic-q4_0] read-back        PASS calls=1 checks={'no_violation': True, 'read_done': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q4_0] special-chars    PASS calls=2 checks={'no_violation': True, 'files_exact': True, 'used_tools': True} viol=[]
+[agentic-q4_0] tool-choice      PASS calls=1 checks={'no_violation': True, 'read_done': True, 'final_has': True, 'used_tools': True} viol=[]
+[agentic-q4_0] watchdog: {'peak_rss_mib': 364.6, 'peak_gtt_gib': 18.95, 'peak_vram_gib': 0.37, 'min_mem_avail_mib': 7787.9, 'peak_temp_c': 65.0, 'watchdog_abort': None}
+
+[agentic-q4_0] 5/6 tasks passed (83%)
+
+=== result ===
+task              q4_0/q4_0 q8_0/q8_0 
+create-verify     PASS      PASS      
+two-files-cat     PASS      PASS      
+state-append      FAIL      FAIL      
+read-back         PASS      PASS      
+special-chars     PASS      PASS      
+tool-choice       PASS      PASS      
+q4_0/q4_0: 5/6
+q8_0/q8_0: 5/6

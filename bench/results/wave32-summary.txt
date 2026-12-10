@@ -1,0 +1,9 @@
+=== wave32/exp2 summary 2026-12-09T17:56:04+05:30 ===
+dec-keeper-4k      depth=  4096 pp=    5.7 tg= 22.93
+dec-keeper-64k     depth= 65536 pp=   44.1 tg= 18.57
+dec-keeper2-4k     depth=  4096 pp=    8.7 tg= 22.67
+dec-keeper2-64k    depth= 65536 pp=   43.0 tg= 18.89
+dec-keeper-4k-b    depth=  4096 pp=   46.4 tg= 22.71
+dec-exp2-4k        depth=  4096 pp=   47.6 tg= 22.83
+dec-keeper-64k-b   depth= 65536 pp=   43.7 tg= 18.67
+dec-exp2-64k       depth= 65536 pp=   42.8 tg= 18.84
