@@ -1,0 +1,167 @@
+<!doctype html><meta charset='utf-8'><title>860M benchmark report</title>
+<style>body{font-family:system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#111}table{border-collapse:collapse;margin:12px 0;font-size:14px}th,td{border:1px solid #d1d5db;padding:4px 8px;text-align:right}th{background:#f3f4f6}td:first-child,th:first-child{text-align:left}svg{max-width:100%;height:auto;margin:16px 0;border:1px solid #e5e7eb;border-radius:6px}h2{margin-top:32px}small{color:#6b7280}</style>
+<h1>Radeon 860M (gfx1152) benchmark report</h1>
+<p><small>Generated from results/. Stock config, balanced profile.</small></p>
+<h2>Prefill vs depth</h2>
+<svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
+<text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">Prefill, q8_0, keeper</text>
+<line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
+<text x="62" y="369.0" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+<line x1="70" y1="285.0" x2="855" y2="285.0" stroke="#e5e7eb"/>
+<text x="62" y="289.0" text-anchor="end" font-size="11" fill="#6b7280">88</text>
+<line x1="70" y1="205.0" x2="855" y2="205.0" stroke="#e5e7eb"/>
+<text x="62" y="209.0" text-anchor="end" font-size="11" fill="#6b7280">176</text>
+<line x1="70" y1="125.0" x2="855" y2="125.0" stroke="#e5e7eb"/>
+<text x="62" y="129.0" text-anchor="end" font-size="11" fill="#6b7280">263</text>
+<line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
+<text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">351</text>
+<text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">tokens/s</text>
+<text x="70.0" y="385" text-anchor="middle" font-size="12">8k</text>
+<text x="331.7" y="385" text-anchor="middle" font-size="12">16k</text>
+<text x="593.3" y="385" text-anchor="middle" font-size="12">32k</text>
+<text x="855.0" y="385" text-anchor="middle" font-size="12">64k</text>
+<polyline points="70.0,80.7 331.7,121.5 593.3,138.4 855.0,173.6" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
+<circle cx="70.0" cy="80.7" r="4" fill="#3b82f6"/>
+<circle cx="331.7" cy="121.5" r="4" fill="#3b82f6"/>
+<circle cx="593.3" cy="138.4" r="4" fill="#3b82f6"/>
+<circle cx="855.0" cy="173.6" r="4" fill="#3b82f6"/>
+<text x="847" y="61" text-anchor="end" font-size="12" fill="#3b82f6">dense</text>
+<polyline points="70.0,79.3 331.7,107.8 593.3,124.6 855.0,147.4" fill="none" stroke="#ef4444" stroke-width="2.5"/>
+<circle cx="70.0" cy="79.3" r="4" fill="#ef4444"/>
+<circle cx="331.7" cy="107.8" r="4" fill="#ef4444"/>
+<circle cx="593.3" cy="124.6" r="4" fill="#ef4444"/>
+<circle cx="855.0" cy="147.4" r="4" fill="#ef4444"/>
+<text x="847" y="79" text-anchor="end" font-size="12" fill="#ef4444">sparse</text>
+</svg>
+<svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
+<text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">Energy per token</text>
+<line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
+<text x="62" y="369.0" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+<line x1="70" y1="285.0" x2="855" y2="285.0" stroke="#e5e7eb"/>
+<text x="62" y="289.0" text-anchor="end" font-size="11" fill="#6b7280">1</text>
+<line x1="70" y1="205.0" x2="855" y2="205.0" stroke="#e5e7eb"/>
+<text x="62" y="209.0" text-anchor="end" font-size="11" fill="#6b7280">2</text>
+<line x1="70" y1="125.0" x2="855" y2="125.0" stroke="#e5e7eb"/>
+<text x="62" y="129.0" text-anchor="end" font-size="11" fill="#6b7280">3</text>
+<line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
+<text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">4</text>
+<text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">J/token</text>
+<text x="70.0" y="385" text-anchor="middle" font-size="12">8k</text>
+<text x="331.7" y="385" text-anchor="middle" font-size="12">16k</text>
+<text x="593.3" y="385" text-anchor="middle" font-size="12">32k</text>
+<text x="855.0" y="385" text-anchor="middle" font-size="12">64k</text>
+<polyline points="70.0,247.8 331.7,216.6 593.3,228.4 855.0,79.3" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
+<circle cx="70.0" cy="247.8" r="4" fill="#3b82f6"/>
+<circle cx="331.7" cy="216.6" r="4" fill="#3b82f6"/>
+<circle cx="593.3" cy="228.4" r="4" fill="#3b82f6"/>
+<circle cx="855.0" cy="79.3" r="4" fill="#3b82f6"/>
+<text x="847" y="61" text-anchor="end" font-size="12" fill="#3b82f6">dense</text>
+<polyline points="70.0,248.6 331.7,216.9 593.3,230.2 855.0,93.8" fill="none" stroke="#ef4444" stroke-width="2.5"/>
+<circle cx="70.0" cy="248.6" r="4" fill="#ef4444"/>
+<circle cx="331.7" cy="216.9" r="4" fill="#ef4444"/>
+<circle cx="593.3" cy="230.2" r="4" fill="#ef4444"/>
+<circle cx="855.0" cy="93.8" r="4" fill="#ef4444"/>
+<text x="847" y="79" text-anchor="end" font-size="12" fill="#ef4444">sparse</text>
+</svg>
+<table><thead><tr><th>mode</th><th>depth</th><th>pp</th><th>ms/tok</th><th>J/tok</th></tr></thead><tbody><tr><td>dense</td><td>8192</td><td>312.0</td><td>50.8</td><td>1.619</td></tr><tr><td>dense</td><td>16384</td><td>267.2</td><td>65.7</td><td>2.050</td></tr><tr><td>dense</td><td>32768</td><td>248.6</td><td>59.8</td><td>1.886</td></tr><tr><td>dense</td><td>65536</td><td>210.0</td><td>128.2</td><td>3.947</td></tr><tr><td>sparse</td><td>8192</td><td>313.5</td><td>50.6</td><td>1.608</td></tr><tr><td>sparse</td><td>16384</td><td>282.2</td><td>64.3</td><td>2.046</td></tr><tr><td>sparse</td><td>32768</td><td>263.8</td><td>58.6</td><td>1.862</td></tr><tr><td>sparse</td><td>65536</td><td>238.8</td><td>121.1</td><td>3.746</td></tr></tbody></table>
+<h2>KV type at 64K, sparse on, 3 reps</h2>
+<svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
+<text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">KV type, 64K, sparse on</text>
+<line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
+<text x="62" y="369.0" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+<line x1="70" y1="285.0" x2="855" y2="285.0" stroke="#e5e7eb"/>
+<text x="62" y="289.0" text-anchor="end" font-size="11" fill="#6b7280">69</text>
+<line x1="70" y1="205.0" x2="855" y2="205.0" stroke="#e5e7eb"/>
+<text x="62" y="209.0" text-anchor="end" font-size="11" fill="#6b7280">139</text>
+<line x1="70" y1="125.0" x2="855" y2="125.0" stroke="#e5e7eb"/>
+<text x="62" y="129.0" text-anchor="end" font-size="11" fill="#6b7280">208</text>
+<line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
+<text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">277</text>
+<text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">tokens/s</text>
+<rect x="96.2" y="86.7" width="78.5" height="278.3" fill="#3b82f6" rx="3"/>
+<text x="135.4" y="80.7" text-anchor="middle" font-size="11">241.0</text>
+<text x="135.4" y="385" text-anchor="middle" font-size="12">q8_0</text>
+<rect x="227.0" y="87.3" width="78.5" height="277.7" fill="#ef4444" rx="3"/>
+<text x="266.2" y="81.3" text-anchor="middle" font-size="11">240.5</text>
+<text x="266.2" y="385" text-anchor="middle" font-size="12">q5_1</text>
+<rect x="357.8" y="87.4" width="78.5" height="277.6" fill="#10b981" rx="3"/>
+<text x="397.1" y="81.4" text-anchor="middle" font-size="11">240.4</text>
+<text x="397.1" y="385" text-anchor="middle" font-size="12">iq4_nl</text>
+<rect x="488.7" y="87.8" width="78.5" height="277.2" fill="#f59e0b" rx="3"/>
+<text x="527.9" y="81.8" text-anchor="middle" font-size="11">240.1</text>
+<text x="527.9" y="385" text-anchor="middle" font-size="12">q4_1</text>
+<rect x="619.5" y="88.0" width="78.5" height="277.0" fill="#8b5cf6" rx="3"/>
+<text x="658.8" y="82.0" text-anchor="middle" font-size="11">239.9</text>
+<text x="658.8" y="385" text-anchor="middle" font-size="12">q5_0</text>
+<rect x="750.3" y="90.1" width="78.5" height="274.9" fill="#06b6d4" rx="3"/>
+<text x="789.6" y="84.1" text-anchor="middle" font-size="11">238.1</text>
+<text x="789.6" y="385" text-anchor="middle" font-size="12">q4_0</text>
+</svg>
+<table><thead><tr><th>KV</th><th>pp @ 64K</th></tr></thead><tbody><tr><td>q8_0</td><td>241.0</td></tr><tr><td>q5_1</td><td>240.5</td></tr><tr><td>iq4_nl</td><td>240.4</td></tr><tr><td>q4_1</td><td>240.1</td></tr><tr><td>q5_0</td><td>239.9</td></tr><tr><td>q4_0</td><td>238.1</td></tr></tbody></table>
+<h2>Compact table, 2026-12-10T09:37:45+05:30</h2>
+<table><thead><tr><th>depth</th><th>master</th><th>full</th><th>delta</th></tr></thead><tbody><tr><td>65536</td><td>210.7</td><td>238.3</td><td>+13.1%</td></tr><tr><td>131072</td><td>171.0</td><td>201.0</td><td>+17.6%</td></tr></tbody></table>
+<table><thead><tr><th>arm</th><th>tg</th></tr></thead><tbody><tr><td>f7-dec-master</td><td>18.75</td></tr><tr><td>f7-dec-full</td><td>19.02</td></tr></tbody></table>
+<h2>Compact table, 2026-12-10T11:03:21+05:30</h2>
+<table><thead><tr><th>depth</th><th>master</th><th>full</th><th>delta</th></tr></thead><tbody><tr><td>65536</td><td>203.0</td><td>207.8</td><td>+2.4%</td></tr><tr><td>131072</td><td>171.5</td><td>170.7</td><td>-0.5%</td></tr></tbody></table>
+<table><thead><tr><th>arm</th><th>tg</th></tr></thead><tbody><tr><td>pr33412-dec-master</td><td>18.77</td></tr><tr><td>pr33412-dec-full</td><td>19.22</td></tr></tbody></table>
+<h2>Vulkan per-pipeline attribution</h2>
+<svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
+<text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">Vulkan time by pipeline</text>
+<line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
+<text x="62" y="369.0" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+<line x1="70" y1="285.0" x2="855" y2="285.0" stroke="#e5e7eb"/>
+<text x="62" y="289.0" text-anchor="end" font-size="11" fill="#6b7280">4</text>
+<line x1="70" y1="205.0" x2="855" y2="205.0" stroke="#e5e7eb"/>
+<text x="62" y="209.0" text-anchor="end" font-size="11" fill="#6b7280">9</text>
+<line x1="70" y1="125.0" x2="855" y2="125.0" stroke="#e5e7eb"/>
+<text x="62" y="129.0" text-anchor="end" font-size="11" fill="#6b7280">13</text>
+<line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
+<text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">18</text>
+<text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">% of GPU time</text>
+<rect x="80.5" y="86.7" width="31.4" height="278.3" fill="#3b82f6" rx="3"/>
+<text x="96.2" y="80.7" text-anchor="middle" font-size="11">15.6</text>
+<text x="96.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</text>
+<rect x="132.8" y="122.4" width="31.4" height="242.6" fill="#ef4444" rx="3"/>
+<text x="148.5" y="116.4" text-anchor="middle" font-size="11">13.6</text>
+<text x="148.5" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=8192 n=4 k=256</text>
+<rect x="185.1" y="154.5" width="31.4" height="210.5" fill="#10b981" rx="3"/>
+<text x="200.8" y="148.5" text-anchor="middle" font-size="11">11.8</text>
+<text x="200.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</text>
+<rect x="237.5" y="204.5" width="31.4" height="160.5" fill="#f59e0b" rx="3"/>
+<text x="253.2" y="198.5" text-anchor="middle" font-size="11">9.0</text>
+<text x="253.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q5_K m=12288 n=4 k=2048</text>
+<rect x="289.8" y="268.7" width="31.4" height="96.3" fill="#8b5cf6" rx="3"/>
+<text x="305.5" y="262.7" text-anchor="middle" font-size="11">5.4</text>
+<text x="305.5" y="385" text-anchor="middle" font-size="12">LIGHTNING_INDEXER</text>
+<rect x="342.1" y="274.0" width="31.4" height="91.0" fill="#06b6d4" rx="3"/>
+<text x="357.8" y="268.0" text-anchor="middle" font-size="11">5.1</text>
+<text x="357.8" y="385" text-anchor="middle" font-size="12">GET_ROWS</text>
+<rect x="394.5" y="277.6" width="31.4" height="87.4" fill="#3b82f6" rx="3"/>
+<text x="410.2" y="271.6" text-anchor="middle" font-size="11">4.9</text>
+<text x="410.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</text>
+<rect x="446.8" y="277.6" width="31.4" height="87.4" fill="#ef4444" rx="3"/>
+<text x="462.5" y="271.6" text-anchor="middle" font-size="11">4.9</text>
+<text x="462.5" y="385" text-anchor="middle" font-size="12">FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(256,67584,2,1),  m(67584,4,1,1)</text>
+<rect x="499.1" y="281.2" width="31.4" height="83.8" fill="#10b981" rx="3"/>
+<text x="514.8" y="275.2" text-anchor="middle" font-size="11">4.7</text>
+<text x="514.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=248320 n=1 k=2048</text>
+<rect x="551.5" y="300.8" width="31.4" height="64.2" fill="#f59e0b" rx="3"/>
+<text x="567.2" y="294.8" text-anchor="middle" font-size="11">3.6</text>
+<text x="567.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=260 n=4 k=8192</text>
+<rect x="603.8" y="322.2" width="31.4" height="42.8" fill="#8b5cf6" rx="3"/>
+<text x="619.5" y="316.2" text-anchor="middle" font-size="11">2.4</text>
+<text x="619.5" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=8192 n=4 k=2048</text>
+<rect x="656.1" y="329.3" width="31.4" height="35.7" fill="#06b6d4" rx="3"/>
+<text x="671.8" y="323.3" text-anchor="middle" font-size="11">2.0</text>
+<text x="671.8" y="385" text-anchor="middle" font-size="12">GATED_DELTA_NET</text>
+<rect x="708.5" y="329.3" width="31.4" height="35.7" fill="#3b82f6" rx="3"/>
+<text x="724.2" y="323.3" text-anchor="middle" font-size="11">2.0</text>
+<text x="724.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=512 n=4 k=2048</text>
+<rect x="760.8" y="332.9" width="31.4" height="32.1" fill="#ef4444" rx="3"/>
+<text x="776.5" y="326.9" text-anchor="middle" font-size="11">1.8</text>
+<text x="776.5" y="385" text-anchor="middle" font-size="12">CPY</text>
+<rect x="813.1" y="345.4" width="31.4" height="19.6" fill="#10b981" rx="3"/>
+<text x="828.8" y="339.4" text-anchor="middle" font-size="11">1.1</text>
+<text x="828.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC f32 m=256 n=4 k=2048</text>
+</svg>
+<table><thead><tr><th>pipeline</th><th>total us</th><th>%</th><th>GFLOPS/s</th></tr></thead><tbody><tr><td>MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</td><td>13282</td><td>15.6</td><td>394.0</td></tr><tr><td>MUL_MAT_VEC q6_K m=8192 n=4 k=256</td><td>11534</td><td>13.6</td><td>114.7</td></tr><tr><td>MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</td><td>10057</td><td>11.8</td><td>260.0</td></tr><tr><td>MUL_MAT_VEC q5_K m=12288 n=4 k=2048</td><td>7643</td><td>9.0</td><td>790.0</td></tr><tr><td>LIGHTNING_INDEXER</td><td>4548</td><td>5.4</td><td></td></tr><tr><td>GET_ROWS</td><td>4370</td><td>5.1</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</td><td>4175</td><td>4.9</td><td>642.9</td></tr><tr><td>FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(256,67584,2,1),  m(67584,4,1,1)</td><td>4133</td><td>4.9</td><td>10716.3</td></tr><tr><td>MUL_MAT_VEC q6_K m=248320 n=1 k=2048</td><td>3979</td><td>4.7</td><td>255.6</td></tr><tr><td>MUL_MAT_VEC q8_0 m=260 n=4 k=8192</td><td>3020</td><td>3.6</td><td>445.7</td></tr><tr><td>MUL_MAT_VEC q8_0 m=8192 n=4 k=2048</td><td>2059</td><td>2.4</td><td>651.6</td></tr><tr><td>GATED_DELTA_NET</td><td>1732</td><td>2.0</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=512 n=4 k=2048</td><td>1657</td><td>2.0</td><td>496.0</td></tr><tr><td>CPY</td><td>1528</td><td>1.8</td><td></td></tr><tr><td>MUL_MAT_VEC f32 m=256 n=4 k=2048</td><td>968</td><td>1.1</td><td>168.9</td></tr></tbody></table>
