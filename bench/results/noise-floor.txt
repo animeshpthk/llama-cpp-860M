@@ -1,0 +1,21 @@
+# Re-batching noise floor (same binary, same tokens, ub 128 vs 512)
+
+Measured 2026-12-10 07:05, base `3a4d30417`, llama-server, q8_0 KV, 64 positions
+from `results/dist/noise-ub-{A,B}.json.gz` (top-8k probs, chars 72000).
+
+  JSD          mean=0.001203  median=0.000071  p95=0.006754  max=0.012215
+  KLD(A||B)    mean=0.005105  median=0.000300  p95=0.028395  max=0.051182
+  KLD(B||A)    mean=0.004877  median=0.000304  p95=0.027380  max=0.049784
+
+Controls from the same batch (results/controls.log):
+
+  control-same  same binary, both ub 512   -> exactly 0 everywhere (determinism)
+  kvq4          q8_0 vs q4_0 KV, same bin  -> JSD 0.002746 mean, KLD 0.011534 mean
+  verify-full   master vs full, 200 fresh  -> JSD 0.000628 mean, p99 0.009910,
+                                             max 0.052017; KLD 0.002661 mean,
+                                             p99 0.034926, max 0.236911
+
+Verdict: the build difference is **below the re-batching floor on the mean and
+median**, but its p99/max tail is above the floor's p95. "Numerically inert" is
+too strong; "indistinguishable on the mean, with a heavier tail than re-batching"
+is accurate.

@@ -1,0 +1,34 @@
+=== upstream stats 2026-12-10T07:42:07+05:30 ===
+--- control
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)                   :   1.992636 ±   0.112849
+Mean PPL(base)                :   1.992634 ±   0.112848
+Mean PPL(Q)/PPL(base)         :   1.000001 ±   0.000004
+Mean PPL(Q)-PPL(base)         :   0.000002 ±   0.000009
+Mean    KLD:  -0.000000 ±   0.000000
+Maximum KLD:   0.000043
+99.9%   KLD:   0.000042
+Median  KLD:  -0.000000
+Same top p: 100.000 ± 0.000 %
+--- full
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)                   :   1.992636 ±   0.112849
+Mean PPL(base)                :   1.992634 ±   0.112848
+Mean PPL(Q)/PPL(base)         :   1.000001 ±   0.000004
+Mean PPL(Q)-PPL(base)         :   0.000002 ±   0.000009
+Mean    KLD:  -0.000000 ±   0.000000
+Maximum KLD:   0.000043
+99.9%   KLD:   0.000042
+Median  KLD:  -0.000000
+Same top p: 100.000 ± 0.000 %
+--- floor
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)                   :   1.992636 ±   0.112849
+Mean PPL(base)                :   1.971679 ±   0.110816
+Mean PPL(Q)/PPL(base)         :   1.010629 ±   0.006124
+Mean PPL(Q)-PPL(base)         :   0.020957 ±   0.012152
+Mean    KLD:   0.011436 ±   0.001126
+Maximum KLD:   0.465411
+99.9%   KLD:   0.434086
+Median  KLD:   0.000418
+Same top p: 97.549 ± 0.484 %

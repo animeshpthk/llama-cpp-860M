@@ -1,0 +1,1682 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 7b9db4263b73..28613700f57a 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -2455,6 +2455,14 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.cache_type_v = kv_cache_type_from_str(value);
+         }
+     ).set_env("LLAMA_ARG_CACHE_TYPE_V"));
++    add_opt(common_arg(
++        {"--kv-q4-ls"},
++        string_format("quantize q4_0 KV rows with the fitted-step writer, CPU and CUDA only (default: %s)",
++            params.cache_q4_ls ? "true" : "false"),
++        [](common_params & params) {
++            params.cache_q4_ls = true;
++        }
++    ).set_env("LLAMA_ARG_KV_Q4_LS"));
+     add_opt(common_arg(
+         {"--hellaswag"},
+         "compute HellaSwag score over random tasks from datafile supplied with -f",
+diff --git a/common/common.cpp b/common/common.cpp
+index b009d460d697..649597a9cbe0 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1776,6 +1776,8 @@ struct llama_context_params common_context_params_to_llama(const common_params &
+     cparams.type_k = params.cache_type_k;
+     cparams.type_v = params.cache_type_v;
+ 
++    cparams.kv_q4_ls = params.cache_q4_ls;
++
+     cparams.moe_cache_size      = params.moe_cache_size;
+     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+ 
+diff --git a/common/common.h b/common/common.h
+index aa454944c98b..d5702ac1f641 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -617,6 +617,8 @@ struct common_params {
+     ggml_type cache_type_k = GGML_TYPE_F16; // KV cache data type for the K
+     ggml_type cache_type_v = GGML_TYPE_F16; // KV cache data type for the V
+ 
++    bool cache_q4_ls = false; // quantize q4_0 KV rows with the fitted-step writer
++
+     size_t moe_cache_size      = 0;    // GPU cache size in bytes for the MoE experts kept in the CPU, split among the GPUs like the layers
+     float  moe_cache_cpu_share = 0.0f; // share of the MoE cache misses computed on the CPU instead of uploaded
+ 
+diff --git a/docs/kv-cache.md b/docs/kv-cache.md
+new file mode 100644
+index 000000000000..ea47f53a10aa
+--- /dev/null
++++ b/docs/kv-cache.md
+@@ -0,0 +1,158 @@
++# KV cache quantization
++
++The KV cache grows linearly with the context and can dominate memory at long
++contexts. `-ctk` / `-ctv` (`--cache-type-k` / `--cache-type-v`) choose the type
++of the K and V cache independently. Attention still runs in f16/f32: only the
++stored rows are quantized, and the attention kernel dequantizes them.
++
++## Types
++
++| type | bytes per element | block | note |
++| --- | ---: | ---: | --- |
++| `f32` | 4 | - | reference |
++| `f16` | 2 | - | default |
++| `bf16` | 2 | - | |
++| `f8_e4m3` | 1 | - | |
++| `q8_0` | 1.0625 | 34 B / 32 | close to f16 |
++| `q5_1` | 0.75 | 24 B / 32 | |
++| `q5_0` | 0.6875 | 22 B / 32 | |
++| `q4_1` | 0.625 | 20 B / 32 | zero point, asymmetric blocks |
++| `q4_0` | 0.5625 | 18 B / 32 | |
++| `iq4_nl` | 0.5625 | 18 B / 32 | non-uniform 16-entry grid |
++
++The cache size for one type is
++
++```
++bytes = n_ctx * n_layer * n_head_kv * n_embd_head * bytes_per_element
++```
++
++with one term for K and one for V. Layers with sliding-window attention only
++keep `n_swa` tokens, so they stop growing once the context passes the window,
++unless `--swa-full` keeps the full-size cache.
++
++Example, Qwen3.5-4B (8 KV layers, 4 KV heads, head dim 256): 8192 elements
++per token for K and for V, so 4.0 GiB at 128K in f16, 2.1 GiB in q8_0 and
++1.1 GiB in q4_0.
++
++## Quality and speed
++
++The trade-off depends on the model, but the ordering is stable. Example,
++Qwen3.5-4B on an RX 9060 XT (gfx1200), wikitext-2, KLD at 16K against f16 KV,
++speed at 4096 prefill and 128K decode, peak VRAM at 128K:
++
++| cache | bytes/elem | mean KLD | 99.9 % KLD | ES 99.9 % | pp4096 t/s | tg128 @128K | VRAM @128K |
++| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
++| f16 | 2 | 0 (base) | 0 | 0 | 4278 | 39.9 | 7448 MiB |
++| q8_0 | 1.0625 | 0.00058 | 0.016 | 0.096 | 4228 | 42.8 | 5588 MiB |
++| q4_1 | 0.625 | 0.00306 | 0.104 | 0.268 | 4225 | 47.4 | 4688 MiB |
++| q4_0 | 0.5625 | 0.00390 | 0.151 | 0.439 | 4225 | 43.3 | 4560 MiB |
++| q4u32 | 0.5625 | 0.00301 | 0.076 | 0.137 | 4206 | 43.6 | 4560 MiB |
++
++q8_0 is close enough to f16 that the difference is hard to see, at half the
++memory. q4_0/q4_1 are visibly lossy but usually fine for chat and retrieval;
++q4_1 spends one extra bit and a zero point and gets a better mean than q4_0 at
++long context, but its tail is heavier at 16K. Its kernel pair must be compiled
++as well, otherwise decode converts K/V to f16 on every call.
++
++`q4u32` (`--kv-q4-ls`) targets the tail. Stock q4_0 sizes the step for the largest value
++in the block, so one outlier coarsens the grid for the other 31 values, and
++the positions that suffer are the ones in the tail. The fitted writer keeps
++the q4_0 footprint and the same kernels, but at 16K it cuts the 99.9 %
++quantile by 49 % and `ES 99.9 %` by 69 % versus stock q4_0 (0.151 to 0.076 and
++0.439 to 0.137), with the mean down 23 %. At 128K the deltas are 11 % and 16 %,
++mean 10 %. The worst case is bounded by stock q4_0 because every block is
++scored and the max-magnitude scale competes.
++
++The advantage shrinks with context: at long context each position attends to
++many rows, so a single badly quantized block matters less.
++
++### Second model: Ministral 3 8B
++
++Dense attention, 34 layers, head dim 128, Q4_K_M. KLD at 32K against f16 KV,
++speed and peak VRAM at 32K:
++
++| cache | bytes/elem | mean KLD | 99.9 % KLD | ES 99.9 % | pp32768 t/s | tg128 @32768 | VRAM @32768 |
++| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
++| f16 | 2 | base | base | base | 1338 | 28.7 | 9618 MiB |
++| q8_0 | 1.0625 | 0.00057 | 0.0154 | 0.0506 | 1314 | 30.2 | 7558 MiB |
++| q4_1 | 0.625 | 0.00418 | 0.0916 | 0.204 | 1318 | 34.6 | 6596 MiB |
++| q4_0 | 0.5625 | 0.00515 | 0.1549 | 0.367 | 1316 | 31.3 | 6459 MiB |
++| q4u32 | 0.5625 | 0.00455 | 0.1082 | 0.248 | 1314 | 31.0 | 6459 MiB |
++
++q4u32 cuts the mean KLD by 12 % and the 99.9 % quantile by 30 % against q4_0
++at the same footprint. q4_1 is better at 16K and 32K, but its tail degrades
++with context: at 64K it gives mean 0.00545 and ES 99.9 % 0.4505, while q4u32
++stays at 0.00528 and 0.2259. At 64K the f16 cache peaks at 13.4 GiB and
++q4_0/q4u32 at 7.7 GiB.
++
++## Measuring the quality
++
++Quantized KV changes the model output even when perplexity barely moves. The
++supported way to measure it is `llama-perplexity --kl-divergence`: one run
++saves the log-probabilities of the reference (f16 KV), the other compares a
++candidate against them.
++
++```sh
++# reference, writes a large file (about 30 GiB for a 250k vocabulary at 128K)
++llama-perplexity -m model.gguf -f wiki.test.raw -c 131072 --chunks 1 \
++    -ctk f16 -ctv f16 --save-all-logits base.logits
++
++# candidate
++llama-perplexity -m model.gguf -f wiki.test.raw -c 131072 --chunks 1 \
++    -ctk q4_0 -ctv q4_0 --kl-divergence --kl-divergence-base base.logits
++```
++
++Both runs must use the same context, chunk count and tokenizer. The report
++contains the mean and median KLD, the percentiles, and the expected shortfall
++of the tail (`ES 99.0%`, `ES 99.9%`). The expected shortfall is the mean of the
++worst 1 % / 0.1 % token positions: a quantile only says where the tail starts,
++the ES says how bad it is.
++
++The values depend on the model, the corpus and the context, so measure your
++own setup. As a rough guide, mean KLD below 0.005 is hard to notice in
++generation, above 0.01 is usually visible.
++
++## Fitted-step q4_0 writer
++
++`--kv-q4-ls` (or `llama_context_params.kv_q4_ls`) writes q4_0 rows with a
++scale that is fitted to the block instead of the max-magnitude value:
++
++- the block stays the 18-byte `block_q4_0`, the reader and every attention
++  kernel are unchanged, so the cache size is identical to q4_0;
++- the fit is repeated on its own codes until the fp16 scale settles, and the
++  candidate with the smallest error wins, including the max-magnitude scale,
++  so with the default selection a block never gets worse than stock q4_0;
++- it is implemented for the CPU and CUDA/HIP writers. Other backends ignore
++  the flag and write stock q4_0, which is still valid because the layout and
++  the decoder are the same.
++
++The gain is mostly in the tail: at 16K the mean KLD drops by 23 %, the 99.9 %
++quantile by 49 % and `ES 99.9 %` by 69 % versus stock q4_0. At 128K the same
++comparison gives 10 %, 11 % and 16 %. The cost is a few extra passes over each
++written row: about 1.7 % of prefill time on the CPU, and on a GPU the op is
++about 1.8x slower (25 vs 45 microseconds for 4 MiB of rows on an RX 9060 XT),
++which stays below the run-to-run spread of prefill.
++
++On models with a k-pool indexer (glm5-next, qwen4exp) the pooled indexer keys
++are still written with stock q4_0; only the per-token rows use the fitted
++writer.
++
++`GGML_Q4_0_LS_STOCK=0` drops the max-magnitude candidate from the selection.
++It is meant for controlled comparisons, not for normal use.
++
++## Backends
++
++On CUDA/HIP the attention kernel must be compiled for the K/V type pair.
++`GGML_CUDA_FA_QUANTS` selects the pairs (default: `q4_0-q4_0`, `q8_0-q8_0`,
++`f16-f16`, `bf16-bf16`, `f8_e4m3-f8_e4m3`). A pair that is not compiled is
++converted to f16 on every attention call, which is correct but much slower at
++long context; for example `q4_1` decode at 128K drops from 47 to 23 tokens/s
++when `q4_1-q4_1` is missing. `iq4_nl` is always converted on CUDA/HIP; the CPU
++backend reads it directly.
++
++`--kv-q4-ls` does not need a new kernel, it produces ordinary q4_0 blocks.
++
++When the cache type is quantized and `n_embd_head` is a multiple of 64, the
++keys and values are rotated with a Hadamard matrix before the write. This
++spreads outliers and improves quantization. `LLAMA_ATTN_ROT_DISABLE=1` turns
++it off for experiments; there is rarely a reason to.
+diff --git a/ggml/include/ggml.h b/ggml/include/ggml.h
+index 80eb71f28b26..45b12ae9dd2c 100644
+--- a/ggml/include/ggml.h
++++ b/ggml/include/ggml.h
+@@ -499,6 +499,7 @@ extern "C" {
+         GGML_TENSOR_FLAG_PARAM   =  4, // ...contains trainable parameters
+         GGML_TENSOR_FLAG_LOSS    =  8, // ...defines loss for numerical optimization (multiple loss tensors add up)
+         GGML_TENSOR_FLAG_COMPUTE = 16, // ...must be computed
++        GGML_TENSOR_FLAG_Q4_0_LS = 32, // ...quantize the destination rows with the fitted-step q4_0 writer
+     };
+ 
+     enum ggml_tri_type {
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index 1c936b95dd32..73218d7b293e 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "ggml-cpu.h"
+ #include "ggml-impl.h"
++#include "ggml-quants.h"
+ #include "binary-ops.h"
+ #include "simd-gemm.h"
+ #include "ggml.h"
+@@ -266,6 +267,11 @@ static void ggml_compute_forward_dup_flt(
+ }
+ 
+ 
++// adapter for ggml_from_float_t
++static void quantize_row_q4_0_ls_from_float(const float * x, void * y, int64_t k) {
++    quantize_row_q4_0_ls(x, (block_q4_0 *) y, k);
++}
++
+ template<typename src_t>
+ static void ggml_compute_forward_dup_to_q(
+         const ggml_compute_params * params,
+@@ -293,7 +299,9 @@ static void ggml_compute_forward_dup_to_q(
+             nb00 == sizeof(src_t) &&
+             ggml_get_type_traits_cpu(dst->type)->from_float) {
+         // casting non-quantized types --> intermediate f32 --> quantized
+-        ggml_from_float_t const quantize_row_q = ggml_get_type_traits_cpu(dst->type)->from_float;
++        const bool q4_0_ls = dst->type == GGML_TYPE_Q4_0 && (dst->flags & GGML_TENSOR_FLAG_Q4_0_LS);
++        ggml_from_float_t const quantize_row_q =
++            q4_0_ls ? quantize_row_q4_0_ls_from_float : ggml_get_type_traits_cpu(dst->type)->from_float;
+         float * src0_f32 = (float *) params->wdata + (ne00 + CACHE_LINE_SIZE_F32) * ith;
+ 
+         size_t id = 0;
+@@ -5659,7 +5667,10 @@ static void ggml_compute_forward_set_rows_impl(
+ 
+     const size_t rs = ggml_row_size(src0->type, nc);
+ 
+-    ggml_from_float_t const from_float = ggml_get_type_traits_cpu(dst->type)->from_float;
++    ggml_from_float_t const from_float_ref = ggml_get_type_traits_cpu(dst->type)->from_float;
++    const bool q4_0_ls = dst->type == GGML_TYPE_Q4_0 && (dst->flags & GGML_TENSOR_FLAG_Q4_0_LS);
++    ggml_from_float_t const from_float =
++        q4_0_ls ? quantize_row_q4_0_ls_from_float : from_float_ref;
+ 
+     for (int64_t i03 = 0; i03 < ne03; ++i03) {
+         for (int64_t i02 = 0; i02 < ne02; ++i02) {
+diff --git a/ggml/src/ggml-cuda/cpy-utils.cuh b/ggml/src/ggml-cuda/cpy-utils.cuh
+index 7697c292dd6f..8dd2f64d7fd6 100644
+--- a/ggml/src/ggml-cuda/cpy-utils.cuh
++++ b/ggml/src/ggml-cuda/cpy-utils.cuh
+@@ -43,6 +43,102 @@ static __device__ void quantize_f32_q4_0_block(const float * __restrict__ x, blo
+     }
+ }
+ 
++// Refit the q4_0 scale on a block: quantize, fit the scale to the codes, and repeat until it settles.
++// Keep the candidate with the smallest error.
++static __device__ float quantize_block_f32_q4_0_ls(const float * __restrict__ x, float d, uint8_t * __restrict__ qc) {
++    const float id = d != 0.0f ? 1.0f/d : 0.0f;
++
++    float sse = 0.0f;
++
++    for (int j = 0; j < QK4_0; ++j) {
++        const float v = x[j]*id + 8.5f;
++        const int   q = v > 15.0f ? 15 : (v > 0.0f ? __float2int_rz(v) : 0);
++
++        qc[j] = (uint8_t) q;
++
++        const float e = d*((float) q - 8.0f) - x[j];
++        sse += e*e;
++    }
++
++    return sse;
++}
++
++// Same block layout as q4_0, with the scale fitted to the block.
++// The fit starts at the max-value scale and repeats on its own codes until it settles.
++// The candidate with the smallest error wins; with keep_stock the max-value scale competes too.
++template<bool keep_stock>
++static __device__ void quantize_f32_q4_0_ls_block(const float * __restrict__ x, block_q4_0 * __restrict__ y) {
++    float amax = 0.0f;
++    float mval = 0.0f;
++
++    for (int j = 0; j < QK4_0; ++j) {
++        const float v = x[j];
++        const float a = fabsf(v);
++        if (a > amax || (a == amax && v > mval)) {
++            amax = a;
++            mval = v;
++        }
++    }
++
++    // the reader uses the fp16 scale, so fit and compare at fp16 precision
++    float d = __half2float(__float2half_rn(mval / -8.0f));
++
++    uint8_t qc[QK4_0];
++    uint8_t qc_best[QK4_0];
++
++    float d_best   = d;
++    float sse_best = FLT_MAX;
++
++    for (int iter = 0; iter < 4; ++iter) {
++        const float sse = quantize_block_f32_q4_0_ls(x, d, qc);
++        if ((iter > 0 || keep_stock) && sse < sse_best) {
++            sse_best = sse;
++            d_best   = d;
++            for (int j = 0; j < QK4_0; ++j) {
++                qc_best[j] = qc[j];
++            }
++        }
++
++        float num = 0.0f;
++        float den = 0.0f;
++
++        for (int j = 0; j < QK4_0; ++j) {
++            const float l = (float) qc[j] - 8.0f;
++            num += l * x[j];
++            den += l * l;
++        }
++
++        if (den <= 0.0f) {
++            break;
++        }
++
++        const float d_ls = num / den;
++        // d_ls == d_ls rejects NaN blocks
++        if (d_ls == 0.0f || d_ls != d_ls || (d_ls < 0.0f) != (d < 0.0f)) {
++            break;
++        }
++
++        const float d_next = __half2float(__float2half_rn(d_ls));
++        if (d_next == d) {
++            break;
++        }
++
++        d = d_next;
++    }
++
++    // no candidate accepted, fall back to the last scale
++    if (sse_best == FLT_MAX) {
++        quantize_block_f32_q4_0_ls(x, d, qc_best);
++        d_best = d;
++    }
++
++    y->d = __float2half(d_best);
++
++    for (int j = 0; j < QK4_0/2; ++j) {
++        y->qs[j] = qc_best[j] | (qc_best[j + QK4_0/2] << 4);
++    }
++}
++
+ static __device__ void quantize_f32_q4_1_block(const float * __restrict__ x, block_q4_1 * __restrict__ y) {
+     float vmin = FLT_MAX;
+     float vmax = -FLT_MAX;
+@@ -191,6 +287,14 @@ static __device__ void cpy_blck_f32_q4_0(const char * cxi, char * cdsti) {
+     quantize_f32_q4_0_block((const float *)cxi, (block_q4_0 *)cdsti);
+ }
+ 
++static __device__ void cpy_blck_f32_q4_0_ls(const char * cxi, char * cdsti) {
++    quantize_f32_q4_0_ls_block<true>((const float *)cxi, (block_q4_0 *)cdsti);
++}
++
++static __device__ void cpy_blck_f32_q4_0_ls_nostock(const char * cxi, char * cdsti) {
++    quantize_f32_q4_0_ls_block<false>((const float *)cxi, (block_q4_0 *)cdsti);
++}
++
+ static __device__ void cpy_blck_f32_q4_1(const char * cxi, char * cdsti) {
+     quantize_f32_q4_1_block((const float *)cxi, (block_q4_1 *)cdsti);
+ }
+diff --git a/ggml/src/ggml-cuda/cpy.cu b/ggml/src/ggml-cuda/cpy.cu
+index f1f1bf2dabcc..e83b0eeb5ad3 100644
+--- a/ggml/src/ggml-cuda/cpy.cu
++++ b/ggml/src/ggml-cuda/cpy.cu
+@@ -1,10 +1,17 @@
+ #include "cpy.cuh"
+ #include "dequantize.cuh"
+ #include "cpy-utils.cuh"
++#include <cstdlib>
+ #if defined(GGML_USE_MUSA) && defined(GGML_MUSA_MUDNN_COPY)
+ #include "ggml-musa/mudnn.cuh"
+ #endif // GGML_USE_MUSA && GGML_MUSA_MUDNN_COPY
+ 
++// GGML_Q4_0_LS_STOCK=0 drops the max-value candidate
++static bool q4_0_ls_keep_stock(void) {
++    static const bool keep = getenv("GGML_Q4_0_LS_STOCK") == nullptr;
++    return keep;
++}
++
+ typedef void (*cpy_kernel_t)(const char * cx, char * cdst);
+ 
+ const int CUDA_CPY_TILE_DIM_2D = 32; // 2D tile dimension for transposed blocks
+@@ -282,6 +289,30 @@ static void ggml_cpy_f32_q4_0_cuda(
+         (cx, cdst, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13);
+ }
+ 
++static void ggml_cpy_f32_q4_0_ls_cuda(
++    const char * cx, char * cdst, const int64_t ne,
++    const int64_t ne00, const int64_t ne01, const int64_t ne02, const int64_t nb00, const int64_t nb01, const int64_t nb02,
++    const int64_t nb03, const int64_t ne10, const int64_t ne11, const int64_t ne12, const int64_t nb10, const int64_t nb11, const int64_t nb12, const int64_t nb13, cudaStream_t stream) {
++
++    GGML_ASSERT(ne % QK4_0 == 0);
++    const int64_t num_blocks = (ne/QK4_0 + CUDA_CPY_BLOCK_SIZE - 1) / CUDA_CPY_BLOCK_SIZE;
++    GGML_ASSERT(num_blocks <= INT_MAX);
++    cpy_f32_q<cpy_blck_f32_q4_0_ls, QK4_0><<<num_blocks, CUDA_CPY_BLOCK_SIZE, 0, stream>>>
++        (cx, cdst, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13);
++}
++
++static void ggml_cpy_f32_q4_0_ls_nostock_cuda(
++    const char * cx, char * cdst, const int64_t ne,
++    const int64_t ne00, const int64_t ne01, const int64_t ne02, const int64_t nb00, const int64_t nb01, const int64_t nb02,
++    const int64_t nb03, const int64_t ne10, const int64_t ne11, const int64_t ne12, const int64_t nb10, const int64_t nb11, const int64_t nb12, const int64_t nb13, cudaStream_t stream) {
++
++    GGML_ASSERT(ne % QK4_0 == 0);
++    const int64_t num_blocks = (ne/QK4_0 + CUDA_CPY_BLOCK_SIZE - 1) / CUDA_CPY_BLOCK_SIZE;
++    GGML_ASSERT(num_blocks <= INT_MAX);
++    cpy_f32_q<cpy_blck_f32_q4_0_ls_nostock, QK4_0><<<num_blocks, CUDA_CPY_BLOCK_SIZE, 0, stream>>>
++        (cx, cdst, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13);
++}
++
+ static void ggml_cpy_q4_0_f32_cuda(
+     const char * cx, char * cdst, const int64_t ne,
+     const int64_t ne00, const int64_t ne01, const int64_t ne02,
+@@ -426,7 +457,7 @@ static bool ggml_cuda_cpy_as_memcpy_2d(const ggml_tensor * src0, const ggml_tens
+     return spitch >= width && dpitch >= width;
+ }
+ 
+-void ggml_cuda_cpy(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, ggml_tensor * src1) {
++void ggml_cuda_cpy(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, ggml_tensor * src1, bool q4_0_ls) {
+     const int64_t ne = ggml_nelements(src0);
+     GGML_ASSERT(ne == ggml_nelements(src1));
+ 
+@@ -542,6 +573,14 @@ void ggml_cuda_cpy(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, gg
+     } else if (src0->type == GGML_TYPE_Q8_0 && src1->type == GGML_TYPE_F32) {
+         ggml_cpy_q8_0_f32_cuda
+                 (src0_ddc, src1_ddc, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13, main_stream);
++    } else if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_Q4_0 && q4_0_ls) {
++        if (q4_0_ls_keep_stock()) {
++            ggml_cpy_f32_q4_0_ls_cuda
++                    (src0_ddc, src1_ddc, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13, main_stream);
++        } else {
++            ggml_cpy_f32_q4_0_ls_nostock_cuda
++                    (src0_ddc, src1_ddc, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13, main_stream);
++        }
+     } else if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_Q4_0) {
+         ggml_cpy_f32_q4_0_cuda
+                 (src0_ddc, src1_ddc, ne, ne00, ne01, ne02, nb00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb13, main_stream);
+diff --git a/ggml/src/ggml-cuda/cpy.cuh b/ggml/src/ggml-cuda/cpy.cuh
+index a7a87d8fcfb7..f3508aaa6265 100644
+--- a/ggml/src/ggml-cuda/cpy.cuh
++++ b/ggml/src/ggml-cuda/cpy.cuh
+@@ -2,6 +2,6 @@
+ 
+ #define CUDA_CPY_BLOCK_SIZE 64
+ 
+-void ggml_cuda_cpy(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, ggml_tensor * src1);
++void ggml_cuda_cpy(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, ggml_tensor * src1, bool q4_0_ls = false);
+ 
+ void ggml_cuda_dup(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 8bae60133311..c7edc2b4ac52 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -2610,7 +2610,7 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_dup(ctx, dst);
+             break;
+         case GGML_OP_CPY:
+-            ggml_cuda_cpy(ctx, dst->src[0], dst->src[1]);
++            ggml_cuda_cpy(ctx, dst->src[0], dst->src[1], (dst->flags & GGML_TENSOR_FLAG_Q4_0_LS) != 0);
+             break;
+         case GGML_OP_CONT:
+             ggml_cuda_dup(ctx, dst);
+diff --git a/ggml/src/ggml-cuda/set-rows.cu b/ggml/src/ggml-cuda/set-rows.cu
+index e4fb51619e66..5fe1a2e682df 100644
+--- a/ggml/src/ggml-cuda/set-rows.cu
++++ b/ggml/src/ggml-cuda/set-rows.cu
+@@ -1,5 +1,12 @@
+ #include "set-rows.cuh"
+ #include "cpy-utils.cuh"
++#include <cstdlib>
++
++// GGML_Q4_0_LS_STOCK=0 drops the max-value candidate
++static bool q4_0_ls_keep_stock(void) {
++    static const bool keep = getenv("GGML_Q4_0_LS_STOCK") == nullptr;
++    return keep;
++}
+ 
+ typedef void (*set_rows_kernel_t)(const char * src, char * dst);
+ 
+@@ -277,6 +284,26 @@ static void set_rows_cuda(ggml_backend_cuda_context & ctx, const ggml_tensor * s
+             nb1, nb2, nb3,
+             stream
+         );
++    } else if (dst->type == GGML_TYPE_Q4_0 && (dst->flags & GGML_TENSOR_FLAG_Q4_0_LS) && q4_0_ls_keep_stock()) {
++        set_rows_cuda_quant<src_t, idx_t, block_q4_0, QK4_0, quantize_f32_q4_0_ls_block<true>>(
++            src0_d, src1_d, (block_q4_0*)dst->data,
++            ne00, ne01, ne02, ne03,
++            ne10, ne11, ne12, ne13,
++            nb01, nb02, nb03,
++            nb10, nb11, nb12,
++            nb1, nb2, nb3,
++            stream
++        );
++    } else if (dst->type == GGML_TYPE_Q4_0 && (dst->flags & GGML_TENSOR_FLAG_Q4_0_LS)) {
++        set_rows_cuda_quant<src_t, idx_t, block_q4_0, QK4_0, quantize_f32_q4_0_ls_block<false>>(
++            src0_d, src1_d, (block_q4_0*)dst->data,
++            ne00, ne01, ne02, ne03,
++            ne10, ne11, ne12, ne13,
++            nb01, nb02, nb03,
++            nb10, nb11, nb12,
++            nb1, nb2, nb3,
++            stream
++        );
+     } else if (dst->type == GGML_TYPE_Q4_0) {
+         set_rows_cuda_quant<src_t, idx_t, block_q4_0, QK4_0, quantize_f32_q4_0_block>(
+             src0_d, src1_d, (block_q4_0*)dst->data,
+diff --git a/ggml/src/ggml-quants.c b/ggml/src/ggml-quants.c
+index 40ffe1e6bfda..f908c128ce3c 100644
+--- a/ggml/src/ggml-quants.c
++++ b/ggml/src/ggml-quants.c
+@@ -144,6 +144,120 @@ void quantize_row_q4_0_ref(const float * GGML_RESTRICT x, block_q4_0 * GGML_REST
+     }
+ }
+ 
++// Refit the q4_0 scale on a block: quantize, fit the scale to the codes, and repeat until it settles.
++// Keep the candidate with the smallest error.
++static float quantize_block_q4_0_ls(const float * xb, float d, uint8_t * qc) {
++    const float id = d != 0.0f ? 1.0f/d : 0.0f;
++
++    float sse = 0.0f;
++
++    for (int j = 0; j < QK4_0; j++) {
++        const float v = xb[j]*id + 8.5f;
++        const int   q = v > 15.0f ? 15 : (v > 0.0f ? (int) v : 0);
++
++        qc[j] = (uint8_t) q;
++
++        const float e = d*((float) q - 8.0f) - xb[j];
++        sse += e*e;
++    }
++
++    return sse;
++}
++
++// Same block layout as q4_0, with the scale fitted to the block.
++// The fit starts at the max-value scale and repeats on its own codes until it settles.
++// The candidate with the smallest error wins; with keep_stock the max-value scale competes too.
++void quantize_row_q4_0_ls_ex(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k, bool keep_stock) {
++    static const int qk = QK4_0;
++
++    assert(k % qk == 0);
++
++    const int nb = k / qk;
++
++    for (int i = 0; i < nb; i++) {
++        const float * xb = x + i*qk;
++
++        // signed value with the largest magnitude, ties go to the larger value
++        float amax = 0.0f;
++        float mval = 0.0f;
++
++        for (int j = 0; j < qk; j++) {
++            const float v = xb[j];
++            const float a = fabsf(v);
++            if (a > amax || (a == amax && v > mval)) {
++                amax = a;
++                mval = v;
++            }
++        }
++
++        // the reader uses the fp16 scale, so fit and compare at fp16 precision
++        float d = GGML_FP16_TO_FP32(GGML_FP32_TO_FP16(mval / -8.0f));
++
++        uint8_t qc[QK4_0];
++        uint8_t qc_best[QK4_0];
++
++        float d_best   = d;
++        float sse_best = FLT_MAX;
++
++        for (int iter = 0; iter < 4; iter++) {
++            const float sse = quantize_block_q4_0_ls(xb, d, qc);
++            if ((iter > 0 || keep_stock) && sse < sse_best) {
++                sse_best = sse;
++                d_best   = d;
++                memcpy(qc_best, qc, qk);
++            }
++
++            float num = 0.0f;
++            float den = 0.0f;
++
++            for (int j = 0; j < qk; j++) {
++                const float l = (float) qc[j] - 8.0f;
++                num += l * xb[j];
++                den += l * l;
++            }
++
++            if (den <= 0.0f) {
++                break;
++            }
++
++            const float d_ls = num / den;
++            // d_ls == d_ls rejects NaN blocks
++            if (d_ls == 0.0f || d_ls != d_ls || (d_ls < 0.0f) != (d < 0.0f)) {
++                break;
++            }
++
++            const float d_next = GGML_FP16_TO_FP32(GGML_FP32_TO_FP16(d_ls));
++            if (d_next == d) {
++                break;
++            }
++
++            d = d_next;
++        }
++
++        // no candidate accepted, fall back to the last scale
++        if (sse_best == FLT_MAX) {
++            quantize_block_q4_0_ls(xb, d, qc_best);
++            d_best = d;
++        }
++
++        y[i].d = GGML_FP32_TO_FP16(d_best);
++
++        for (int j = 0; j < qk/2; ++j) {
++            y[i].qs[j] = qc_best[j] | (qc_best[j + qk/2] << 4);
++        }
++    }
++}
++
++// GGML_Q4_0_LS_STOCK=0 drops the max-value candidate
++void quantize_row_q4_0_ls(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k) {
++    static int keep_stock = -1;
++    if (keep_stock < 0) {
++        keep_stock = getenv("GGML_Q4_0_LS_STOCK") == NULL;
++    }
++
++    quantize_row_q4_0_ls_ex(x, y, k, keep_stock != 0);
++}
++
+ void quantize_row_q4_1_ref(const float * GGML_RESTRICT x, block_q4_1 * GGML_RESTRICT y, int64_t k) {
+     const int qk = QK4_1;
+ 
+diff --git a/ggml/src/ggml-quants.h b/ggml/src/ggml-quants.h
+index ca36d13695c8..efa408890bbd 100644
+--- a/ggml/src/ggml-quants.h
++++ b/ggml/src/ggml-quants.h
+@@ -17,6 +17,8 @@ extern "C" {
+ GGML_API void quantize_row_q1_0_ref(const float * GGML_RESTRICT x, block_q1_0 * GGML_RESTRICT y, int64_t k);
+ GGML_API void quantize_row_q2_0_ref(const float * GGML_RESTRICT x, block_q2_0 * GGML_RESTRICT y, int64_t k);
+ GGML_API void quantize_row_q4_0_ref(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k);
++GGML_API void quantize_row_q4_0_ls(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k);
++GGML_API void quantize_row_q4_0_ls_ex(const float * GGML_RESTRICT x, block_q4_0 * GGML_RESTRICT y, int64_t k, bool keep_stock);
+ GGML_API void quantize_row_q4_1_ref(const float * GGML_RESTRICT x, block_q4_1 * GGML_RESTRICT y, int64_t k);
+ GGML_API void quantize_row_q5_0_ref(const float * GGML_RESTRICT x, block_q5_0 * GGML_RESTRICT y, int64_t k);
+ GGML_API void quantize_row_q5_1_ref(const float * GGML_RESTRICT x, block_q5_1 * GGML_RESTRICT y, int64_t k);
+diff --git a/include/llama.h b/include/llama.h
+index 9cc17a82b529..ff8e93a85c6c 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -406,6 +406,8 @@ extern "C" {
+         enum ggml_type type_k; // data type for K cache [EXPERIMENTAL]
+         enum ggml_type type_v; // data type for V cache [EXPERIMENTAL]
+ 
++        bool kv_q4_ls; // quantize q4_0 KV rows with the fitted-step writer (CPU and CUDA only) [EXPERIMENTAL]
++
+         size_t moe_cache_size;      // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
+         float  moe_cache_cpu_share; // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+ 
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 88cc05630092..a35c6f3659b8 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -346,6 +346,11 @@ llama_context::llama_context(
+     cparams.op_offload     = params.op_offload;
+     cparams.kv_unified     = params.kv_unified;
+     cparams.kv_quantized   = ggml_is_quantized(params.type_k) || ggml_is_quantized(params.type_v);
++    cparams.kv_q4_ls       = params.kv_q4_ls;
++
++    if (cparams.kv_q4_ls && params.type_k != GGML_TYPE_Q4_0 && params.type_v != GGML_TYPE_Q4_0) {
++        LLAMA_LOG_WARN("%s: the q4_0 KV writer is enabled, but neither cache is q4_0\n", __func__);
++    }
+ 
+     // the Hy4 flash pools gather their members from a single KV stream
+     if (model.arch == LLM_ARCH_HY_V4_FLASH && !cparams.kv_unified && cparams.n_seq_max > 1) {
+@@ -520,6 +525,7 @@ llama_context::llama_context(
+         llama_memory_params params_mem = {
+             /*.type_k    =*/ params.type_k,
+             /*.type_v    =*/ params.type_v,
++            /*.kv_q4_ls  =*/ params.kv_q4_ls,
+             /*.swa_full  =*/ params.swa_full,
+             /*.ctx_type  =*/ cparams.ctx_type,
+             /*.mem_other =*/ llama_get_memory(cparams.ctx_other),
+@@ -4411,6 +4417,7 @@ llama_context_params llama_context_default_params() {
+         /*.cb_eval_user_data           =*/ nullptr,
+         /*.type_k                      =*/ GGML_TYPE_F16,
+         /*.type_v                      =*/ GGML_TYPE_F16,
++        /*.kv_q4_ls                    =*/ false,
+         /*.moe_cache_size              =*/ 0,
+         /*.moe_cache_cpu_share         =*/ 0.0f,
+         /*.abort_callback              =*/ nullptr,
+diff --git a/src/llama-cparams.h b/src/llama-cparams.h
+index d1e7e1284452..22c3606cb1fa 100644
+--- a/src/llama-cparams.h
++++ b/src/llama-cparams.h
+@@ -52,6 +52,7 @@ struct llama_cparams {
+     bool op_offload;
+     bool kv_unified;
+     bool kv_quantized;       // quantized K or V cache: the cache may rotate Q/K/V and the attention output
++    bool kv_q4_ls;           // q4_0 KV rows are written with the fitted-step writer
+     bool pipeline_parallel;
+     bool training;           // set by llama_opt_init()
+     bool moe_random_routing; // benchmark only: random expert ids in the MoE GEMMs
+diff --git a/src/llama-kv-cache-dsa-iswa.cpp b/src/llama-kv-cache-dsa-iswa.cpp
+index 3d91228f3b7a..22e18e9604e4 100644
+--- a/src/llama-kv-cache-dsa-iswa.cpp
++++ b/src/llama-kv-cache-dsa-iswa.cpp
+@@ -233,6 +233,11 @@ bool llama_kv_cache_dsa_iswa::get_can_shift() const {
+            kv_dsa->get_mla()->get_size() == kv_swa->get_size();
+ }
+ 
++void llama_kv_cache_dsa_iswa::set_q4_ls(bool enable) {
++    kv_dsa->set_q4_ls(enable);
++    kv_swa->set_q4_ls(enable);
++}
++
+ void llama_kv_cache_dsa_iswa::state_write(llama_io_write_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) const {
+     kv_dsa->state_write(io, seq_id, flags);
+     kv_swa->state_write(io, seq_id, flags);
+diff --git a/src/llama-kv-cache-dsa-iswa.h b/src/llama-kv-cache-dsa-iswa.h
+index 73fbaa7dfa21..c4b0a0164648 100644
+--- a/src/llama-kv-cache-dsa-iswa.h
++++ b/src/llama-kv-cache-dsa-iswa.h
+@@ -45,6 +45,8 @@ class llama_kv_cache_dsa_iswa : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-kv-cache-dsa.cpp b/src/llama-kv-cache-dsa.cpp
+index 42d2ae2631af..4d3cf0a24c94 100644
+--- a/src/llama-kv-cache-dsa.cpp
++++ b/src/llama-kv-cache-dsa.cpp
+@@ -171,6 +171,11 @@ bool llama_kv_cache_dsa::get_can_shift() const {
+            kv_mla->get_size() == kv_lid->get_size();
+ }
+ 
++void llama_kv_cache_dsa::set_q4_ls(bool enable) {
++    kv_mla->set_q4_ls(enable);
++    kv_lid->set_q4_ls(enable);
++}
++
+ void llama_kv_cache_dsa::state_write(llama_io_write_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) const {
+     kv_mla->state_write(io, seq_id, flags);
+     kv_lid->state_write(io, seq_id, flags);
+diff --git a/src/llama-kv-cache-dsa.h b/src/llama-kv-cache-dsa.h
+index 13a59047cccd..deb61226f95a 100644
+--- a/src/llama-kv-cache-dsa.h
++++ b/src/llama-kv-cache-dsa.h
+@@ -47,6 +47,8 @@ class llama_kv_cache_dsa : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
+index 9c0a9b22dffc..b256c25de9bd 100644
+--- a/src/llama-kv-cache-dsv4.cpp
++++ b/src/llama-kv-cache-dsv4.cpp
+@@ -1575,6 +1575,13 @@ bool llama_kv_cache_dsv4::get_can_shift() const {
+     return false;
+ }
+ 
++void llama_kv_cache_dsv4::set_q4_ls(bool enable) {
++    kv_raw->set_q4_ls(enable);
++    kv_csa->set_q4_ls(enable);
++    kv_hca->set_q4_ls(enable);
++    kv_lid->set_q4_ls(enable);
++}
++
+ void llama_kv_cache_dsv4::clear(bool data) {
+     kv_raw->clear(data);
+     clear_compressed(-1, true); // DSV4 compressed buffers must never expose stale/uninit rows
+diff --git a/src/llama-kv-cache-dsv4.h b/src/llama-kv-cache-dsv4.h
+index 50cb11b626ad..72f7d3c71bcf 100644
+--- a/src/llama-kv-cache-dsv4.h
++++ b/src/llama-kv-cache-dsv4.h
+@@ -122,6 +122,8 @@ class llama_kv_cache_dsv4 : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-kv-cache-iswa.cpp b/src/llama-kv-cache-iswa.cpp
+index 8ce8e0165f4d..4d4885e9e62f 100644
+--- a/src/llama-kv-cache-iswa.cpp
++++ b/src/llama-kv-cache-iswa.cpp
+@@ -254,6 +254,11 @@ bool llama_kv_cache_iswa::get_can_shift() const {
+            kv_base->get_size() == kv_swa->get_size();
+ }
+ 
++void llama_kv_cache_iswa::set_q4_ls(bool enable) {
++    kv_base->set_q4_ls(enable);
++    kv_swa ->set_q4_ls(enable);
++}
++
+ void llama_kv_cache_iswa::state_write(llama_io_write_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) const {
+     kv_base->state_write(io, seq_id, flags);
+     kv_swa ->state_write(io, seq_id, flags);
+diff --git a/src/llama-kv-cache-iswa.h b/src/llama-kv-cache-iswa.h
+index 65aba2af7aa5..ad0689550bb9 100644
+--- a/src/llama-kv-cache-iswa.h
++++ b/src/llama-kv-cache-iswa.h
+@@ -65,6 +65,8 @@ class llama_kv_cache_iswa : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-kv-cache-msa.cpp b/src/llama-kv-cache-msa.cpp
+index 2d6bac0cb23c..9ec4291adc62 100644
+--- a/src/llama-kv-cache-msa.cpp
++++ b/src/llama-kv-cache-msa.cpp
+@@ -157,6 +157,11 @@ bool llama_kv_cache_msa::get_can_shift() const {
+            kv_base->get_size() == kv_idx->get_size();
+ }
+ 
++void llama_kv_cache_msa::set_q4_ls(bool enable) {
++    kv_base->set_q4_ls(enable);
++    kv_idx ->set_q4_ls(enable);
++}
++
+ void llama_kv_cache_msa::state_write(llama_io_write_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) const {
+     kv_base->state_write(io, seq_id, flags);
+     kv_idx ->state_write(io, seq_id, flags);
+diff --git a/src/llama-kv-cache-msa.h b/src/llama-kv-cache-msa.h
+index 81c6827f3ebb..227f75af3820 100644
+--- a/src/llama-kv-cache-msa.h
++++ b/src/llama-kv-cache-msa.h
+@@ -44,6 +44,8 @@ class llama_kv_cache_msa : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index 80742ed2f1f1..89fcc1e816f9 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -1252,6 +1252,10 @@ bool llama_kv_cache::get_can_shift() const {
+     return true;
+ }
+ 
++void llama_kv_cache::set_q4_ls(bool enable) {
++    q4_ls = enable;
++}
++
+ uint32_t llama_kv_cache::get_size() const {
+     const auto & cells = v_cells[seq_to_stream[0]];
+ 
+@@ -1494,6 +1498,13 @@ ggml_tensor * llama_kv_cache::get_v_scale(int32_t il) const {
+     return layers[ikv].v_scale;
+ }
+ 
++static ggml_tensor * mark_q4_ls(ggml_tensor * t, bool enable) {
++    if (enable && t->type == GGML_TYPE_Q4_0) {
++        t->flags |= GGML_TENSOR_FLAG_Q4_0_LS;
++    }
++    return t;
++}
++
+ ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il, const slot_info & sinfo) const {
+     GGML_UNUSED(sinfo);
+ 
+@@ -1526,7 +1537,7 @@ ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggm
+     }
+ 
+     // store the current K values into the cache
+-    return ggml_set_rows(ctx, k, k_cur, k_idxs);
++    return mark_q4_ls(ggml_set_rows(ctx, k, k_cur, k_idxs), q4_ls);
+ }
+ 
+ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs, int32_t il, const slot_info & sinfo) const {
+@@ -1561,7 +1572,7 @@ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggm
+             v = ggml_reshape_2d(ctx, v, n_embd_gqa, kv_size*n_stream);
+         }
+ 
+-        return ggml_set_rows(ctx, v, v_cur, v_idxs);
++        return mark_q4_ls(ggml_set_rows(ctx, v, v_cur, v_idxs), q4_ls);
+     }
+ 
+     if (ggml_row_size(v_cur->type, n_embd_gqa) == v_cur->nb[2]) {
+@@ -1582,7 +1593,7 @@ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggm
+ 
+     v_cur = ggml_reshape_2d(ctx, v_cur, 1, ggml_nelements(v_cur));
+ 
+-    return ggml_set_rows(ctx, v_view, v_cur, v_idxs);
++    return mark_q4_ls(ggml_set_rows(ctx, v_view, v_cur, v_idxs), q4_ls);
+ }
+ 
+ ggml_tensor * llama_kv_cache::build_input_k_idxs(ggml_context * ctx, const llama_ubatch & ubatch) const {
+@@ -2310,7 +2321,7 @@ ggml_tensor * llama_kv_cache::build_rope_shift(
+         tmp = llama_mul_mat_hadamard(ctx, tmp, rot);
+     }
+ 
+-    return ggml_cpy(ctx, tmp, k);
++    return mark_q4_ls(ggml_cpy(ctx, tmp, k), q4_ls);
+ }
+ 
+ class llm_graph_input_k_shift : public llm_graph_input_i {
+diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
+index acff46e19c59..0bb3b55bfbe1 100644
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -135,6 +135,8 @@ class llama_kv_cache : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+@@ -295,6 +297,8 @@ class llama_kv_cache : public llama_memory_i {
+ 
+     bool v_trans = true;  // the value tensor is transposed
+ 
++    bool q4_ls = false;   // write q4_0 KV rows with the fitted-step quantizer
++
+     const uint32_t n_seq_max = 1;
+     const uint32_t n_stream  = 1;
+ 
+diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
+index 3866d5980f37..2266220e3682 100644
+--- a/src/llama-memory-hybrid-idx.cpp
++++ b/src/llama-memory-hybrid-idx.cpp
+@@ -153,6 +153,14 @@ void llama_memory_hybrid_idx::clear(bool data) {
+     }
+ }
+ 
++void llama_memory_hybrid_idx::set_q4_ls(bool enable) {
++    llama_memory_hybrid::set_q4_ls(enable);
++
++    if (mem_idx) {
++        mem_idx->set_q4_ls(enable);
++    }
++}
++
+ // A pooled key is only valid while the grouping that produced it holds. Grouping is sequence relative,
+ // so an edit at p0 leaves every pool that ends before p0 alone.
+ void llama_memory_hybrid_idx::mem_idx_stale_set(llama_seq_id seq_id, llama_pos p0) {
+diff --git a/src/llama-memory-hybrid-idx.h b/src/llama-memory-hybrid-idx.h
+index ebd082ab5685..8b9ca43e7984 100644
+--- a/src/llama-memory-hybrid-idx.h
++++ b/src/llama-memory-hybrid-idx.h
+@@ -68,6 +68,8 @@ class llama_memory_hybrid_idx : public llama_memory_hybrid {
+ 
+     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     // state write/load
+ 
+     void state_write(llama_io_write_i & io, llama_seq_id seq_id = -1, llama_state_seq_flags flags = 0) const override;
+diff --git a/src/llama-memory-hybrid-iswa.cpp b/src/llama-memory-hybrid-iswa.cpp
+index 569a09ee2192..6a11e361c390 100644
+--- a/src/llama-memory-hybrid-iswa.cpp
++++ b/src/llama-memory-hybrid-iswa.cpp
+@@ -142,6 +142,10 @@ bool llama_memory_hybrid_iswa::get_can_shift() const {
+     return mem_attn->get_can_shift();
+ }
+ 
++void llama_memory_hybrid_iswa::set_q4_ls(bool enable) {
++    mem_attn->set_q4_ls(enable);
++}
++
+ void llama_memory_hybrid_iswa::clear(bool data) {
+     mem_attn->clear(data);
+     mem_recr->clear(data);
+diff --git a/src/llama-memory-hybrid-iswa.h b/src/llama-memory-hybrid-iswa.h
+index 52c885ac9367..03b469ef0e39 100644
+--- a/src/llama-memory-hybrid-iswa.h
++++ b/src/llama-memory-hybrid-iswa.h
+@@ -58,6 +58,8 @@ class llama_memory_hybrid_iswa : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-memory-hybrid.cpp b/src/llama-memory-hybrid.cpp
+index a93e256b05a7..c6eadc73a440 100644
+--- a/src/llama-memory-hybrid.cpp
++++ b/src/llama-memory-hybrid.cpp
+@@ -138,6 +138,10 @@ bool llama_memory_hybrid::get_can_shift() const {
+     return mem_attn->get_can_shift();
+ }
+ 
++void llama_memory_hybrid::set_q4_ls(bool enable) {
++    mem_attn->set_q4_ls(enable);
++}
++
+ void llama_memory_hybrid::clear(bool data) {
+     mem_attn->clear(data);
+     mem_recr->clear(data);
+diff --git a/src/llama-memory-hybrid.h b/src/llama-memory-hybrid.h
+index b4df21f15155..e532d2d04722 100644
+--- a/src/llama-memory-hybrid.h
++++ b/src/llama-memory-hybrid.h
+@@ -59,6 +59,8 @@ class llama_memory_hybrid : public llama_memory_i {
+ 
+     bool get_can_shift() const override;
+ 
++    void set_q4_ls(bool enable) override;
++
+     void clear(bool data) override;
+ 
+     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
+diff --git a/src/llama-memory.h b/src/llama-memory.h
+index 37d01ed116d2..88e33c724210 100644
+--- a/src/llama-memory.h
++++ b/src/llama-memory.h
+@@ -20,6 +20,9 @@ struct llama_memory_params {
+     ggml_type type_k;
+     ggml_type type_v;
+ 
++    // quantize the q4_0 KV rows with the fitted-step writer
++    bool kv_q4_ls;
++
+     // use full-size SWA cache
+     bool swa_full;
+ 
+@@ -132,6 +135,9 @@ struct llama_memory_i {
+     // getters
+     virtual bool get_can_shift() const = 0;
+ 
++    // select the fitted-step q4_0 writer for the q4_0 KV rows
++    virtual void set_q4_ls(bool /*enable*/) {}
++
+     //
+     // ops
+     //
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 225aeb6f978c..477601222949 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -3624,6 +3624,10 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params,
+             }
+     }
+ 
++    if (res) {
++        res->set_q4_ls(params.kv_q4_ls);
++    }
++
+     return res;
+ }
+ 
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 46fd38d5f585..d24c50fc5c33 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -398,6 +398,8 @@ if (NOT GGML_BACKEND_DL AND GGML_CPU)
+     # these tests use the backends directly and cannot be built with dynamic loading
+     llama_build_and_test(test-barrier.cpp  LABEL "main behavior"  LINK ggml)
+     llama_build_and_test(test-quantize-fns.cpp  LABEL "main behavior"  LINK ggml)
++    llama_build_and_test(test-quantize-q4-0-ls.cpp LABEL "main behavior" LINK ggml)
++    target_include_directories(test-quantize-q4-0-ls PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../ggml/src)
+     llama_build_and_test(test-quantize-perf.cpp  LABEL "main behavior backend"  LINK ggml)
+     llama_build_and_test(test-rope.cpp  LABEL "main behavior backend"  LINK ggml)
+     llama_build_and_test(test-col2im-1d.cpp  LABEL "main behavior backend"  LINK ggml)
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index d0f2bf49660b..47ee0ea3cfa0 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -2800,9 +2800,10 @@ struct test_set_rows : public test_case {
+     const std::array<int, 2> nr23; // broadcast only dims 2 and 3
+     const int r; // rows to set
+     const bool v; // view (non-contiguous src1)
++    const bool q4_0_ls; // select the fitted-step q4_0 writer
+ 
+     std::string vars() override {
+-        return VARS_TO_STR7(type_src, type_dst, type_idx, ne, nr23, r, v);
++        return VARS_TO_STR8(type_src, type_dst, type_idx, ne, nr23, r, v, q4_0_ls);
+     }
+ 
+     test_set_rows(ggml_type type_src,
+@@ -2810,8 +2811,8 @@ struct test_set_rows : public test_case {
+             ggml_type type_idx,
+             std::array<int64_t, 4> ne,
+             std::array<int, 2> nr23,
+-            int r, bool v = false)
+-        : type_src(type_src), type_dst(type_dst), type_idx(type_idx), ne(ne), nr23(nr23), r(r), v(v) {}
++            int r, bool v = false, bool q4_0_ls = false)
++        : type_src(type_src), type_dst(type_dst), type_idx(type_idx), ne(ne), nr23(nr23), r(r), v(v), q4_0_ls(q4_0_ls) {}
+ 
+     ggml_tensor * build_graph(ggml_context * ctx) override {
+         ggml_tensor * dst = ggml_new_tensor_4d(ctx, type_dst, ne[0], ne[1], ne[2]*nr23[0], ne[3]*nr23[1]);
+@@ -2832,6 +2833,11 @@ struct test_set_rows : public test_case {
+         ggml_tensor * out = ggml_set_rows(ctx, dst, src, row_idxs);
+         ggml_set_name(out, "out");
+ 
++        if (q4_0_ls) {
++            GGML_ASSERT(type_dst == GGML_TYPE_Q4_0);
++            out->flags |= GGML_TENSOR_FLAG_Q4_0_LS;
++        }
++
+         return out;
+     }
+ 
+@@ -12369,6 +12375,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_set_rows(GGML_TYPE_F32, GGML_TYPE_F32, GGML_TYPE_I64, { 1, 8, 1, 3 }, { 1, 1 }, 2, false));
+     test_cases.emplace_back(new test_set_rows(GGML_TYPE_F32, GGML_TYPE_F32, GGML_TYPE_I32, { 1, 8, 1, 3 }, { 1, 1 }, 2, false));
+     test_cases.emplace_back(new test_set_rows(GGML_TYPE_F32, GGML_TYPE_Q8_0, GGML_TYPE_I32, { 256, 5, 1, 3 }, { 1, 1, }, 1, false));
++    // fitted-step q4_0 writer: same layout, must match the CPU reference on every backend
++    for (ggml_type src_type : {GGML_TYPE_F16, GGML_TYPE_F32}) {
++        for (bool v : {false, true}) {
++            test_cases.emplace_back(new test_set_rows(src_type, GGML_TYPE_Q4_0, GGML_TYPE_I64, { 256, 11, 1, 2 }, { 2, 3, }, 7, v, true));
++        }
++    }
+     for (ggml_type src_type : {GGML_TYPE_F16, GGML_TYPE_F32}) {
+         for (ggml_type type : all_types) {
+             for (int b : {1, 7}) {
+@@ -16404,6 +16416,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
+         test_cases.emplace_back(new test_l2_norm_batch(GGML_TYPE_F32, { n, 16, 16, 1 }, 4, 1e-12f, true));
+     }
+ 
++    // q4_0 KV row writes: stock max-value scale vs the fitted-step writer
++    for (bool q4_0_ls : {false, true}) {
++        test_cases.emplace_back(new test_set_rows(GGML_TYPE_F32, GGML_TYPE_Q4_0, GGML_TYPE_I64,
++            {4096, 256, 1, 1}, {1, 1}, 256, false, q4_0_ls));
++    }
++
+ 
+     return test_cases;
+ }
+diff --git a/tests/test-quantize-q4-0-ls.cpp b/tests/test-quantize-q4-0-ls.cpp
+new file mode 100644
+index 000000000000..0d065e8c991f
+--- /dev/null
++++ b/tests/test-quantize-q4-0-ls.cpp
+@@ -0,0 +1,287 @@
++// Tests for the fitted-step q4_0 row writer (KV cache quantization).
++//
++// The writer keeps the q4_0 block layout and refits the block scale until it settles.
++// It keeps the candidate with the smallest error.
++// The test checks the block layout, the determinism, and that no block loses accuracy against stock q4_0.
++
++#include "ggml.h"
++#include "ggml-cpu.h"
++#include "ggml-quants.h"
++
++#include <cmath>
++#include <cstdio>
++#include <cstdint>
++#include <cinttypes>
++#include <cstring>
++#include <vector>
++
++static uint32_t rng_state = 0x12345678u;
++
++static uint32_t rng_u32(void) {
++    rng_state ^= rng_state << 13;
++    rng_state ^= rng_state >> 17;
++    rng_state ^= rng_state << 5;
++    return rng_state;
++}
++
++static float rng_f32(void) {
++    return (float) (rng_u32() >> 8) / (float) (1u << 24);
++}
++
++// symmetric distribution with occasional outliers, closer to real KV rows
++static void fill_block(float * x, int kind) {
++    for (int j = 0; j < QK4_0; ++j) {
++        switch (kind) {
++            case 0: x[j] = 2.0f*rng_f32() - 1.0f; break;
++            case 1: x[j] = (rng_f32() + rng_f32() + rng_f32() + rng_f32() - 2.0f); break;
++            case 2: x[j] = ((rng_u32() & 15u) == 0u ? 8.0f : 0.25f)*(2.0f*rng_f32() - 1.0f); break;
++            case 3: x[j] = (j == 7) ? 4.0f : 0.05f*(2.0f*rng_f32() - 1.0f); break;
++            case 4: x[j] = 0.0f; break;
++            default: x[j] = 1.0f; break;
++        }
++    }
++}
++
++static double block_sse(const float * x, const block_q4_0 * y) {
++    float ref[QK4_0];
++    dequantize_row_q4_0(y, ref, QK4_0);
++
++    double sse = 0.0;
++    for (int j = 0; j < QK4_0; ++j) {
++        const double e = (double) x[j] - (double) ref[j];
++        sse += e*e;
++    }
++    return sse;
++}
++
++// Checks that the writer is selected through the graph.
++// ggml_set_rows with the flag must produce exactly the fitted-step blocks.
++// Without the flag it must stay bit-identical to the stock q4_0 writer.
++static bool test_set_rows_flag(void) {
++    const int64_t n_embd  = QK4_0*2;
++    const int64_t n_rows  = 8;
++
++    ggml_init_params ip = { 16*1024*1024, nullptr, false };
++    ggml_context * ctx = ggml_init(ip);
++    if (!ctx) {
++        printf("FAIL: ggml_init\n");
++        return false;
++    }
++
++    ggml_tensor * src = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, n_rows);
++    ggml_tensor * idx = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n_rows);
++    ggml_tensor * dst = ggml_new_tensor_2d(ctx, GGML_TYPE_Q4_0, n_embd, n_rows);
++
++    for (int64_t r = 0; r < n_rows; ++r) {
++        float * row = (float *) ((char *) src->data + r*src->nb[1]);
++        for (int64_t j = 0; j < n_embd; ++j) {
++            row[j] = (2.0f*rng_f32() - 1.0f)*(1.0f + 0.1f*(float) r);
++        }
++        ((int64_t *) idx->data)[r] = n_rows - 1 - r;
++    }
++
++    // reference blocks, one per source row
++    std::vector<block_q4_0> ref_ls (n_rows*n_embd/QK4_0);
++    std::vector<block_q4_0> ref_std(n_rows*n_embd/QK4_0);
++
++    for (int64_t r = 0; r < n_rows; ++r) {
++        const float * row = (const float *) ((const char *) src->data + r*src->nb[1]);
++        quantize_row_q4_0_ls_ex(row, &ref_ls [r*n_embd/QK4_0], n_embd, true);
++        quantize_row_q4_0_ref(row, &ref_std[r*n_embd/QK4_0], n_embd);
++    }
++
++    for (int pass = 0; pass < 2; ++pass) {
++        const bool use_ls = pass == 1;
++
++        ggml_tensor * out = ggml_set_rows(ctx, dst, src, idx);
++        if (use_ls) {
++            out->flags |= GGML_TENSOR_FLAG_Q4_0_LS;
++        }
++
++        ggml_cgraph * gf = ggml_new_graph(ctx);
++        ggml_build_forward_expand(gf, out);
++        if (ggml_graph_compute_with_ctx(ctx, gf, 2) != GGML_STATUS_SUCCESS) {
++            printf("FAIL: graph compute\n");
++            ggml_free(ctx);
++            return false;
++        }
++
++        for (int64_t r = 0; r < n_rows; ++r) {
++            const int64_t d = n_rows - 1 - r; // idx permutes the rows
++            const block_q4_0 * got = (const block_q4_0 *) ((const char *) dst->data + d*dst->nb[1]);
++            const block_q4_0 * exp = use_ls ? &ref_ls[r*n_embd/QK4_0] : &ref_std[r*n_embd/QK4_0];
++
++            if (memcmp(got, exp, ggml_row_size(GGML_TYPE_Q4_0, n_embd)) != 0) {
++                printf("FAIL: set_rows %s does not match the %s writer (row %" PRId64 ")\n",
++                    use_ls ? "ls" : "std", use_ls ? "ls" : "stock", r);
++                ggml_free(ctx);
++                return false;
++            }
++        }
++
++        // the flag must change the stored blocks on this data
++        if (use_ls) {
++            bool any_diff = false;
++            for (int64_t r = 0; r < n_rows; ++r) {
++                const int64_t d = n_rows - 1 - r;
++                const block_q4_0 * got = (const block_q4_0 *) ((const char *) dst->data + d*dst->nb[1]);
++                if (memcmp(got, &ref_std[r*n_embd/QK4_0], ggml_row_size(GGML_TYPE_Q4_0, n_embd)) != 0) {
++                    any_diff = true;
++                    break;
++                }
++            }
++            if (!any_diff) {
++                printf("FAIL: the q4_0 flag did not change the keys\n");
++                ggml_free(ctx);
++                return false;
++            }
++        }
++    }
++
++    printf("set_rows: flag selects the fitted-step writer\n");
++
++    ggml_free(ctx);
++    return true;
++}
++
++// The K-shift writes the cache with ggml_cpy; the flag must select the same writer there.
++static bool test_cpy_flag(void) {
++    const int64_t n_embd = QK4_0*2;
++    const int64_t n_rows = 8;
++
++    ggml_init_params ip = { 16*1024*1024, nullptr, false };
++    ggml_context * ctx = ggml_init(ip);
++    if (!ctx) {
++        printf("FAIL: ggml_init\n");
++        return false;
++    }
++
++    ggml_tensor * src = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, n_rows);
++    ggml_tensor * dst = ggml_new_tensor_2d(ctx, GGML_TYPE_Q4_0, n_embd, n_rows);
++
++    for (int64_t r = 0; r < n_rows; ++r) {
++        float * row = (float *) ((char *) src->data + r*src->nb[1]);
++        for (int64_t j = 0; j < n_embd; ++j) {
++            row[j] = (2.0f*rng_f32() - 1.0f)*(1.0f + 0.2f*(float) r);
++        }
++    }
++
++    std::vector<block_q4_0> ref(n_rows*n_embd/QK4_0);
++    for (int64_t r = 0; r < n_rows; ++r) {
++        const float * row = (const float *) ((const char *) src->data + r*src->nb[1]);
++        quantize_row_q4_0_ls_ex(row, &ref[r*n_embd/QK4_0], n_embd, true);
++    }
++
++    ggml_tensor * out = ggml_cpy(ctx, src, dst);
++    out->flags |= GGML_TENSOR_FLAG_Q4_0_LS;
++
++    ggml_cgraph * gf = ggml_new_graph(ctx);
++    ggml_build_forward_expand(gf, out);
++    if (ggml_graph_compute_with_ctx(ctx, gf, 2) != GGML_STATUS_SUCCESS) {
++        printf("FAIL: graph compute (cpy)\n");
++        ggml_free(ctx);
++        return false;
++    }
++
++    for (int64_t r = 0; r < n_rows; ++r) {
++        const block_q4_0 * got = (const block_q4_0 *) ((const char *) dst->data + r*dst->nb[1]);
++        if (memcmp(got, &ref[r*n_embd/QK4_0], ggml_row_size(GGML_TYPE_Q4_0, n_embd)) != 0) {
++            printf("FAIL: cpy does not match the fitted writer (row %" PRId64 ")\n", r);
++            ggml_free(ctx);
++            return false;
++        }
++    }
++
++    printf("cpy: flag selects the fitted-step writer\n");
++
++    ggml_free(ctx);
++    return true;
++}
++
++int main(void) {
++    const int n_blocks_per_kind = 4096;
++
++    double sse_ref = 0.0;
++    double sse_ls  = 0.0;
++    double sse_ref_kind[6] = {0};
++    double sse_ls_kind[6]  = {0};
++
++    // how often the max-value candidate beats the fit only, i.e. whether it is worth keeping
++    int64_t n_nostock_worse = 0;
++    int64_t n_blocks        = 0;
++    double  sse_nostock_extra = 0.0;
++
++    for (int kind = 0; kind < 6; ++kind) {
++        for (int i = 0; i < n_blocks_per_kind; ++i) {
++            float x[QK4_0];
++            fill_block(x, kind);
++
++            block_q4_0 y_ref;
++            block_q4_0 y_ls;
++            block_q4_0 y_ls2;
++            block_q4_0 y_ns;
++
++            quantize_row_q4_0_ref(x, &y_ref, QK4_0);
++            quantize_row_q4_0_ls_ex(x, &y_ls,  QK4_0, true);
++            quantize_row_q4_0_ls_ex(x, &y_ls2, QK4_0, true);
++            quantize_row_q4_0_ls_ex(x, &y_ns, QK4_0, false);
++
++            // deterministic and layout-identical to q4_0
++            if (y_ls.d != y_ls2.d || memcmp(y_ls.qs, y_ls2.qs, sizeof(y_ls.qs)) != 0) {
++                printf("FAIL: writer is not deterministic (kind %d, block %d)\n", kind, i);
++                return 1;
++            }
++            if (sizeof(block_q4_0) != 18) {
++                printf("FAIL: block_q4_0 is not 18 bytes\n");
++                return 1;
++            }
++
++            const double e_ref = block_sse(x, &y_ref);
++            const double e_ls  = block_sse(x, &y_ls);
++
++            // the writer keeps the max-value scale as a candidate and picks the smallest error, so a block can never get worse than stock
++            if (e_ls > 1.000001*e_ref + 1e-12) {
++                printf("FAIL: ls sse %.9f > ref sse %.9f (kind %d, block %d)\n", e_ls, e_ref, kind, i);
++                return 1;
++            }
++
++            sse_ref += e_ref;
++            sse_ls  += e_ls;
++            sse_ref_kind[kind] += e_ref;
++            sse_ls_kind[kind]  += e_ls;
++
++            const double e_ns = block_sse(x, &y_ns);
++            n_blocks++;
++            if (e_ns > e_ref) {
++                n_nostock_worse++;
++                sse_nostock_extra += e_ns - e_ref;
++            }
++        }
++
++        const double g = sse_ref_kind[kind] > 0.0 ? 100.0*(sse_ref_kind[kind] - sse_ls_kind[kind])/sse_ref_kind[kind] : 0.0;
++        printf("kind %d: q4_0 %.6f -> ls %.6f (%.2f%% lower)\n", kind, sse_ref_kind[kind], sse_ls_kind[kind], g);
++    }
++
++    const double gain = sse_ref > 0.0 ? 100.0*(sse_ref - sse_ls)/sse_ref : 0.0;
++    printf("q4_0      sse = %.6f\n", sse_ref);
++    printf("q4_0 ls   sse = %.6f (%.2f%% lower)\n", sse_ls, gain);
++    printf("no stock candidate: %" PRId64 " of %" PRId64 " blocks worse than q4_0, extra sse %.6f\n",
++        n_nostock_worse, n_blocks, sse_nostock_extra);
++
++    // the refit must be a real improvement over large block counts
++    if (!(sse_ls < sse_ref)) {
++        printf("FAIL: no accuracy gain\n");
++        return 1;
++    }
++
++    if (!test_set_rows_flag()) {
++        return 1;
++    }
++
++    if (!test_cpy_flag()) {
++        return 1;
++    }
++
++    printf("OK\n");
++    return 0;
++}
+diff --git a/tools/perplexity/perplexity.cpp b/tools/perplexity/perplexity.cpp
+index 079c1625f826..aebc0fa1c8c6 100644
+--- a/tools/perplexity/perplexity.cpp
++++ b/tools/perplexity/perplexity.cpp
+@@ -252,7 +252,7 @@ static std::pair<double, float> log_softmax(int n_vocab, const float * logits, c
+ }
+ 
+ static void process_logits(int n_vocab, const float * logits, const int * tokens, int n_token,
+-        std::vector<std::thread> & workers, const std::vector<uint16_t> & base_log_probs, kl_divergence_result & kld,
++        std::vector<std::thread> & workers, const uint16_t * base_log_probs, kl_divergence_result & kld,
+         float * kld_values, float * p_diff_values) {
+     std::mutex mutex;
+     const int nv = 2*((n_vocab + 1)/2) + 4;
+@@ -279,7 +279,7 @@ static void process_logits(int n_vocab, const float * logits, const int * tokens
+                 break;
+             }
+             lock.unlock();
+-            std::pair<double, float> v = log_softmax(n_vocab, logits + size_t(i)*n_vocab, base_log_probs.data() + size_t(i)*nv, tokens[i+1], local_kld);
++            std::pair<double, float> v = log_softmax(n_vocab, logits + size_t(i)*n_vocab, base_log_probs + size_t(i)*nv, tokens[i+1], local_kld);
+             kld_values[i]    = (float)v.first;
+             p_diff_values[i] = v.second;
+         }
+@@ -507,9 +507,13 @@ static results_perplexity perplexity(llama_context * ctx, const common_params &
+ 
+     common_batch batch(ctx);
+ 
++    // one sequence per chunk: process each batch right away instead of keeping the
++    // logits of the whole chunk in memory
++    const bool stream = n_seq == 1 && num_batches > 1;
++
+     std::vector<float> logits;
+-    if (num_batches > 1) {
+-        logits.reserve(size_t(n_ctx) * n_vocab);
++    if (!stream && num_batches > 1) {
++        logits.reserve(size_t(n_ctx/2) * n_seq * n_vocab);
+     }
+ 
+     LOG_INF("%s: calculating perplexity over %d chunks, n_ctx=%d, batch_size=%d, n_seq=%d\n", __func__, n_chunk, n_ctx, n_batch, n_seq);
+@@ -522,7 +526,7 @@ static results_perplexity perplexity(llama_context * ctx, const common_params &
+         logits_stream.write((const char *)&n_chunk, sizeof(n_chunk));
+         logits_stream.write((const char *)tokens.data(), n_chunk*n_ctx*sizeof(tokens[0]));
+         const int nv = 2*((n_vocab + 1)/2) + 4;
+-        log_probs.resize(size_t(n_ctx) * nv);
++        log_probs.resize(size_t(stream ? n_batch : n_ctx) * nv);
+     }
+ 
+     // We get the logits for all the tokens in the context window (params.n_ctx)
+@@ -586,7 +590,26 @@ static results_perplexity perplexity(llama_context * ctx, const common_params &
+ 
+             if (num_batches > 1 && n_outputs > 0) {
+                 const auto * batch_logits = llama_get_logits(ctx);
+-                logits.insert(logits.end(), batch_logits, batch_logits + size_t(n_outputs) * n_vocab);
++                if (stream) {
++                    const int slice_first = std::max(first, j*n_batch);
++                    const int slice_end   = std::min<int>(n_ctx - 1, j*n_batch + batch_size);
++                    const int n_token     = slice_end - slice_first;
++                    if (n_token > 0) {
++                        llama_token * tokens_data = tokens.data() + start + slice_first;
++                        if (!params.logits_file.empty()) {
++                            process_logits(logits_stream, n_vocab, batch_logits, tokens_data, n_token,
++                                    workers, log_probs, nll, nll2);
++                        } else {
++                            process_logits(n_vocab, batch_logits, tokens_data, n_token,
++                                    workers, nll, nll2,
++                                    logit_history.data() + start + slice_first,
++                                    prob_history.data()  + start + slice_first);
++                        }
++                        count += n_token;
++                    }
++                } else {
++                    logits.insert(logits.end(), batch_logits, batch_logits + size_t(n_outputs) * n_vocab);
++                }
+             }
+         }
+ 
+@@ -605,21 +628,23 @@ static results_perplexity perplexity(llama_context * ctx, const common_params &
+         }
+ 
+         for (int seq = 0; seq < n_seq_batch; seq++) {
+-            const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
+-
+-            llama_token * tokens_data = tokens.data() + start + seq*n_ctx + first;
+-            if (!params.logits_file.empty()) {
+-                process_logits(logits_stream, n_vocab, all_logits,
+-                        tokens_data, n_ctx - 1 - first,
+-                        workers, log_probs, nll, nll2);
+-            } else {
+-                process_logits(n_vocab, all_logits,
+-                        tokens_data, n_ctx - 1 - first,
+-                        workers, nll, nll2,
+-                        logit_history.data() + start + seq*n_ctx + first,
+-                        prob_history.data()  + start + seq*n_ctx + first);
++            if (!stream) {
++                const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
++
++                llama_token * tokens_data = tokens.data() + start + seq*n_ctx + first;
++                if (!params.logits_file.empty()) {
++                    process_logits(logits_stream, n_vocab, all_logits,
++                            tokens_data, n_ctx - 1 - first,
++                            workers, log_probs, nll, nll2);
++                } else {
++                    process_logits(n_vocab, all_logits,
++                            tokens_data, n_ctx - 1 - first,
++                            workers, nll, nll2,
++                            logit_history.data() + start + seq*n_ctx + first,
++                            prob_history.data()  + start + seq*n_ctx + first);
++                }
++                count += n_ctx - first - 1;
+             }
+-            count += n_ctx - first - 1;
+ 
+             // perplexity is e^(average negative log-likelihood)
+             if (params.ppl_output_type == 0) {
+@@ -1739,12 +1764,22 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
+ 
+     common_batch batch(ctx);
+ 
+-    std::vector<uint16_t> log_probs_uint16(size_t(n_ctx - 1 - n_ctx/2) * nv);
++    // one sequence per chunk: compare each batch right away and read only the log-probs
++    // of that batch, instead of keeping a whole chunk of both in memory
++    const bool stream = n_seq == 1 && num_batches > 1;
++
++    std::vector<uint16_t> log_probs_uint16;
++    std::vector<uint16_t> log_probs_batch;
++    if (stream) {
++        log_probs_batch.resize(size_t(n_batch) * nv);
++    } else {
++        log_probs_uint16.resize(size_t(n_ctx - 1 - n_ctx/2) * nv);
++    }
+     std::vector<float>    kld_values(size_t(n_ctx - 1 - n_ctx/2)*n_chunk);
+     std::vector<float> p_diff_values(size_t(n_ctx - 1 - n_ctx/2)*n_chunk);
+     std::vector<float> logits;
+-    if (num_batches > 1) {
+-        logits.reserve(size_t(n_ctx) * n_vocab);
++    if (num_batches > 1 && n_seq > 1) {
++        logits.reserve(size_t(n_ctx - 1 - n_ctx/2) * n_seq * n_vocab);
+     }
+ 
+     LOG_INF("%s: computing over %d chunks, n_ctx=%u, batch_size=%d, n_seq=%d\n", __func__, n_chunk, n_ctx, n_batch, n_seq);
+@@ -1822,7 +1857,24 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
+ 
+             if (num_batches > 1 && n_outputs > 0) {
+                 const auto * batch_logits = llama_get_logits(ctx);
+-                logits.insert(logits.end(), batch_logits, batch_logits + size_t(n_outputs) * n_vocab);
++                if (stream) {
++                    const int slice_first = std::max(first, j*n_batch);
++                    const int slice_end   = std::min<int>(n_ctx - 1, j*n_batch + batch_size);
++                    const int n_token     = slice_end - slice_first;
++                    if (n_token > 0) {
++                        const size_t n_bytes = size_t(n_token) * nv * sizeof(uint16_t);
++                        if (in.read((char *) log_probs_batch.data(), n_bytes).fail()) {
++                            LOG_ERR("%s: failed reading log-probs for chunk %d\n", __func__, i);
++                            return;
++                        }
++                        process_logits(n_vocab, batch_logits, tokens.data() + start + slice_first, n_token,
++                                workers, log_probs_batch.data(), kld, kld_ptr, p_diff_ptr);
++                        p_diff_ptr += n_token;
++                        kld_ptr    += n_token;
++                    }
++                } else {
++                    logits.insert(logits.end(), batch_logits, batch_logits + size_t(n_outputs) * n_vocab);
++                }
+             }
+         }
+ 
+@@ -1843,17 +1895,19 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
+ 
+         // Read log probs for each sequence in the batch
+         for (int seq = 0; seq < n_seq_batch; seq++) {
+-            if (in.read((char *)log_probs_uint16.data(), log_probs_uint16.size()*sizeof(uint16_t)).fail()) {
+-                LOG_ERR("%s: failed reading log-probs for chunk %d\n", __func__, i + seq);
+-                return;
+-            }
++            if (!stream) {
++                if (in.read((char *)log_probs_uint16.data(), log_probs_uint16.size()*sizeof(uint16_t)).fail()) {
++                    LOG_ERR("%s: failed reading log-probs for chunk %d\n", __func__, i + seq);
++                    return;
++                }
+ 
+-            const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
++                const float * all_logits = num_batches > 1 ? logits.data() : llama_get_logits_ith(ctx, seq*n_ctx + first);
+ 
+-            process_logits(n_vocab, all_logits, tokens.data() + start + seq*n_ctx + first, n_ctx - 1 - first,
+-                    workers, log_probs_uint16, kld, kld_ptr, p_diff_ptr);
+-            p_diff_ptr += n_ctx - 1 - first;
+-            kld_ptr    += n_ctx - 1 - first;
++                process_logits(n_vocab, all_logits, tokens.data() + start + seq*n_ctx + first, n_ctx - 1 - first,
++                        workers, log_probs_uint16.data(), kld, kld_ptr, p_diff_ptr);
++                p_diff_ptr += n_ctx - 1 - first;
++                kld_ptr    += n_ctx - 1 - first;
++            }
+ 
+             LOG("%4d", i + seq + 1);
+ 
+@@ -1938,6 +1992,15 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
+         size_t ip = size_t(p); p -= ip;
+         return (1 - p)*values[ip] + p*values[std::min(ip+1, values.size()-1)];
+     };
++    // mean of the worst (1 - fraction) share of the values, values sorted ascending
++    auto expected_shortfall = [] (const std::vector<float> & values, float fraction) {
++        const size_t n_tail = std::max<size_t>(1, (size_t) std::ceil((1.0f - fraction)*values.size()));
++        double sum = 0.0;
++        for (size_t i = values.size() - n_tail; i < values.size(); ++i) {
++            sum += values[i];
++        }
++        return (float) (sum/n_tail);
++    };
+ 
+     LOG("Maximum KLD: %10.6f\n", kld_values.back());
+     LOG("99.9%%   KLD: %10.6f\n", percentile(kld_values, 0.999f));
+@@ -1950,6 +2013,8 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
+     LOG(" 1.0%%   KLD: %10.6f\n", percentile(kld_values, 0.010f));
+     LOG(" 0.1%%   KLD: %10.6f\n", percentile(kld_values, 0.001f));
+     LOG("Minimum KLD: %10.6f\n", kld_values.front());
++    LOG("ES 99.9%% KLD: %10.6f\n", expected_shortfall(kld_values, 0.999f));
++    LOG("ES 99.0%% KLD: %10.6f\n", expected_shortfall(kld_values, 0.990f));
+ 
+     LOG("\n");
+ 

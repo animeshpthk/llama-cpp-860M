@@ -1,0 +1,40 @@
+name: sync-master
+
+# Keep this fork's `master` a 1:1 mirror of ggml-org/llama.cpp.
+#
+# `master` is the pristine upstream reference: never commit to it, never carry a
+# patch on it. `main` (the default branch) is where this fork's harness and docs
+# live, and the patch branches sit on top of a pinned base.
+#
+# GitHub's fork-sync is manual; this calls the same API on a schedule, on any
+# push to main (a fallback because fork schedules are quiet), and manually. If
+# the branch has diverged (someone committed to master), merge-upstream refuses
+# and the job fails loudly rather than rewriting history.
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"   # every 6 hours, off the hour to avoid the rush
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fast-forward master to upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          before=$(gh api "repos/${GITHUB_REPOSITORY}/branches/master" --jq .commit.sha)
+          out=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" \
+                  -f branch=master 2>&1) || {
+            echo "merge-upstream failed (diverged or no permission):"; echo "$out"; exit 1;
+          }
+          after=$(gh api "repos/${GITHUB_REPOSITORY}/branches/master" --jq .commit.sha)
+          echo "master: $before -> $after"
+          echo "upstream: $(gh api repos/ggml-org/llama.cpp/commits/master --jq .sha)"

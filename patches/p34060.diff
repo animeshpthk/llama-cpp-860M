@@ -1,0 +1,147 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 7b9db4263b73..a98613754b4f 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -2693,6 +2693,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             else { throw std::invalid_argument("invalid value"); }
+         }
+     ).set_env("LLAMA_ARG_LOAD_MODE"));
++    add_opt(common_arg(
++        {"--hugepages"},
++        "use 2 MB huge pages for CPU buffers incl. KV cache (Linux only; weights only with --load-mode none or dio)",
++        [](common_params & params) {
++            params.hugepages = true;
++        }
++    ).set_env("LLAMA_ARG_HUGEPAGES"));
+     add_opt(common_arg(
+         {"-lzm", "--lazy-mode"}, "MODE",
+         "on-demand reading of certain tensors, for example per-layer embeddings (default: auto)\n"
+diff --git a/common/common.cpp b/common/common.cpp
+index 89361c9f6b3b..134c851feed4 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1437,6 +1437,8 @@ static void common_batch_set_zero_state(common_batch & batch, const llama_model
+ }
+ 
+ common_init_result_ptr common_init_from_params(common_params & params, bool model_only) {
++    ggml_backend_cpu_set_hugepages(params.hugepages);
++
+     common_init_result_ptr res(new common_init_result(params, model_only));
+ 
+     llama_model * model = res->model();
+diff --git a/common/common.h b/common/common.h
+index 7e2741c91cd8..528d14132120 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -511,6 +511,7 @@ struct common_params {
+ 
+     enum llama_split_mode split_mode = LLAMA_SPLIT_MODE_LAYER; // how to split the model across GPUs
+     enum llama_load_mode  load_mode  = LLAMA_LOAD_MODE_AUTO; // how to load the model
++    bool hugepages = false; // 2 MB huge pages for CPU buffers (Linux only)
+ 
+     enum llama_lazy_mode lazy_mode = LLAMA_LAZY_MODE_AUTO; // on-demand reading of tensors marked by the arch
+ 
+diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
+index 4f63999009b9..7ca83721b66c 100644
+--- a/ggml/include/ggml-backend.h
++++ b/ggml/include/ggml-backend.h
+@@ -481,6 +481,7 @@ extern "C" {
+     // CPU buffer types are always available
+     GGML_API ggml_backend_buffer_t      ggml_backend_cpu_buffer_from_ptr(void * ptr, size_t size);
+     GGML_API ggml_backend_buffer_type_t ggml_backend_cpu_buffer_type(void);
++    GGML_API void                       ggml_backend_cpu_set_hugepages(bool enable); // Linux only
+ 
+ #ifdef  __cplusplus
+ }
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 91b63bc95794..e9b4b03657f0 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -29,6 +29,10 @@
+ #include <sys/sysctl.h>
+ #endif
+ 
++#ifdef __linux__
++#include <sys/mman.h>
++#endif
++
+ 
+ // backend buffer type
+ 
+@@ -3017,8 +3021,39 @@ static const char * ggml_backend_cpu_buffer_type_get_name(ggml_backend_buffer_ty
+     GGML_UNUSED(buft);
+ }
+ 
++static bool ggml_backend_cpu_hugepages = false;
++
++void ggml_backend_cpu_set_hugepages(bool enable) {
++    ggml_backend_cpu_hugepages = enable;
++}
++
++static void * ggml_backend_cpu_alloc_hugepages(size_t size) {
++#if defined(__linux__)
++    const size_t huge_size = (size_t) 2 << 20;
++    const size_t alloc_size = (size + huge_size - 1) & ~(huge_size - 1);
++
++    void * data = NULL;
++    if (posix_memalign(&data, huge_size, alloc_size) != 0) {
++        return NULL;
++    }
++    if (madvise(data, alloc_size, MADV_HUGEPAGE) != 0) {
++        GGML_LOG_WARN("%s: madvise(MADV_HUGEPAGE) failed, using normal pages\n", __func__);
++    }
++    return data;
++#else
++    GGML_UNUSED(size);
++    return NULL;
++#endif
++}
++
+ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
+-    void * data = ggml_aligned_malloc(size);
++    void * data = NULL;
++    if (ggml_backend_cpu_hugepages && size >= ((size_t) 2 << 20)) {
++        data = ggml_backend_cpu_alloc_hugepages(size);
++    }
++    if (data == NULL) {
++        data = ggml_aligned_malloc(size);
++    }
+ 
+     if (data == NULL) {
+         GGML_LOG_ERROR("%s: failed to allocate buffer of size %zu\n", __func__, size);
+diff --git a/tools/cli/README.md b/tools/cli/README.md
+index 1dc83ee81e2e..74d54d98214f 100644
+--- a/tools/cli/README.md
++++ b/tools/cli/README.md
+@@ -55,6 +55,7 @@
+ | `-np, --parallel N` | number of parallel sequences to decode (default: 1)<br/>(env: LLAMA_ARG_N_PARALLEL) |
+ | `--rpc SERVERS` | comma-separated list of RPC servers (host:port)<br/>(env: LLAMA_ARG_RPC) |
+ | `-lm, --load-mode MODE` | model loading mode (default: auto)<br/>- auto: mmap, unless a device does not support it<br/>- none: no special loading mode<br/>- mmap: memory-map model (if mmap disabled, slower load but may reduce pageouts if not using mlock)<br/>- mlock: force system to keep model in RAM rather than swapping or compressing<br/>- mmap+mlock: mmap + force system to keep model in RAM rather than swapping or compressing<br/>- dio: use DirectIO if available<br/><br/>(env: LLAMA_ARG_LOAD_MODE) |
++| `--hugepages` | use 2 MB huge pages for CPU buffers incl. KV cache (Linux only; weights only with --load-mode none or dio)<br/>(env: LLAMA_ARG_HUGEPAGES) |
+ | `-lzm, --lazy-mode MODE` | on-demand reading of certain tensors, for example per-layer embeddings (default: auto)<br/>- on: read the rows of such tensors from disk on demand instead of keeping them resident (requires mmap)<br/>- auto: on, but only for tensors larger than 4 GiB<br/>- off: always keep them resident<br/>(env: LLAMA_ARG_LAZY_MODE) |
+ | `--numa TYPE` | attempt optimizations that help on some NUMA systems<br/>- distribute: spread execution evenly over all nodes<br/>- isolate: only spawn threads on CPUs on the node that execution started on<br/>- numactl: use the CPU map provided by numactl<br/>if run without this previously, it is recommended to drop the system page cache before using this<br/>see https://github.com/ggml-org/llama.cpp/issues/1437<br/>(env: LLAMA_ARG_NUMA) |
+ | `-dev, --device <dev1,dev2,..>` | comma-separated list of devices to use for offloading (none = don't offload)<br/>use --list-devices to see a list of available devices<br/>(env: LLAMA_ARG_DEVICE) |
+diff --git a/tools/completion/README.md b/tools/completion/README.md
+index cc6aae3d04d9..0940c3e4eede 100644
+--- a/tools/completion/README.md
++++ b/tools/completion/README.md
+@@ -138,6 +138,7 @@ llama-completion.exe -m models\gemma-1.1-7b-it.Q4_K_M.gguf --ignore-eos -n -1
+ | `-np, --parallel N` | number of parallel sequences to decode (default: 1)<br/>(env: LLAMA_ARG_N_PARALLEL) |
+ | `--rpc SERVERS` | comma-separated list of RPC servers (host:port)<br/>(env: LLAMA_ARG_RPC) |
+ | `-lm, --load-mode MODE` | model loading mode (default: auto)<br/>- auto: mmap, unless a device does not support it<br/>- none: no special loading mode<br/>- mmap: memory-map model (if mmap disabled, slower load but may reduce pageouts if not using mlock)<br/>- mlock: force system to keep model in RAM rather than swapping or compressing<br/>- mmap+mlock: mmap + force system to keep model in RAM rather than swapping or compressing<br/>- dio: use DirectIO if available<br/><br/>(env: LLAMA_ARG_LOAD_MODE) |
++| `--hugepages` | use 2 MB huge pages for CPU buffers incl. KV cache (Linux only; weights only with --load-mode none or dio)<br/>(env: LLAMA_ARG_HUGEPAGES) |
+ | `-lzm, --lazy-mode MODE` | on-demand reading of certain tensors, for example per-layer embeddings (default: auto)<br/>- on: read the rows of such tensors from disk on demand instead of keeping them resident (requires mmap)<br/>- auto: on, but only for tensors larger than 4 GiB<br/>- off: always keep them resident<br/>(env: LLAMA_ARG_LAZY_MODE) |
+ | `--numa TYPE` | attempt optimizations that help on some NUMA systems<br/>- distribute: spread execution evenly over all nodes<br/>- isolate: only spawn threads on CPUs on the node that execution started on<br/>- numactl: use the CPU map provided by numactl<br/>if run without this previously, it is recommended to drop the system page cache before using this<br/>see https://github.com/ggml-org/llama.cpp/issues/1437<br/>(env: LLAMA_ARG_NUMA) |
+ | `-dev, --device <dev1,dev2,..>` | comma-separated list of devices to use for offloading (none = don't offload)<br/>use --list-devices to see a list of available devices<br/>(env: LLAMA_ARG_DEVICE) |
+diff --git a/tools/server/README.md b/tools/server/README.md
+index f43490ee25c8..e1108542c9a4 100644
+--- a/tools/server/README.md
++++ b/tools/server/README.md
+@@ -72,6 +72,7 @@ For the full list of features, please refer to [server's changelog](https://gith
+ | `-ctv, --cache-type-v TYPE` | KV cache data type for V<br/>allowed values: f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_V) |
+ | `--rpc SERVERS` | comma-separated list of RPC servers (host:port)<br/>(env: LLAMA_ARG_RPC) |
+ | `-lm, --load-mode MODE` | model loading mode (default: auto)<br/>- auto: mmap, unless a device does not support it<br/>- none: no special loading mode<br/>- mmap: memory-map model (if mmap disabled, slower load but may reduce pageouts if not using mlock)<br/>- mlock: force system to keep model in RAM rather than swapping or compressing<br/>- mmap+mlock: mmap + force system to keep model in RAM rather than swapping or compressing<br/>- dio: use DirectIO if available<br/><br/>(env: LLAMA_ARG_LOAD_MODE) |
++| `--hugepages` | use 2 MB huge pages for CPU buffers incl. KV cache (Linux only; weights only with --load-mode none or dio)<br/>(env: LLAMA_ARG_HUGEPAGES) |
+ | `-lzm, --lazy-mode MODE` | on-demand reading of certain tensors, for example per-layer embeddings (default: auto)<br/>- on: read the rows of such tensors from disk on demand instead of keeping them resident (requires mmap)<br/>- auto: on, but only for tensors larger than 4 GiB<br/>- off: always keep them resident<br/>(env: LLAMA_ARG_LAZY_MODE) |
+ | `--numa TYPE` | attempt optimizations that help on some NUMA systems<br/>- distribute: spread execution evenly over all nodes<br/>- isolate: only spawn threads on CPUs on the node that execution started on<br/>- numactl: use the CPU map provided by numactl<br/>if run without this previously, it is recommended to drop the system page cache before using this<br/>see https://github.com/ggml-org/llama.cpp/issues/1437<br/>(env: LLAMA_ARG_NUMA) |
+ | `-dev, --device <dev1,dev2,..>` | comma-separated list of devices to use for offloading (none = don't offload)<br/>use --list-devices to see a list of available devices<br/>(env: LLAMA_ARG_DEVICE) |

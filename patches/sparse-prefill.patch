@@ -1,0 +1,42 @@
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -9677,7 +9677,23 @@
+         }
+     }
+ 
+-    if (N <= 8 && gqa_group > 1 &&
++    // Sparse prefill: with a sparse mask hint, a large batch also takes the GQA layout (one token's
++    // heads per workgroup), so each token gathers only its own <= n_kv_max positions (the sparse path
++    // below) instead of the dense kernel scanning all KV for every row tile.
++    bool sparse_prefill = false;
++    {
++        static const bool disable =
++            getenv("GGML_VK_FA_SPARSE_PREFILL_DISABLE") != nullptr || getenv("GGML_VK_FA_SPARSE_DISABLE") != nullptr;
++        static const char *  ratio_env = getenv("GGML_VK_FA_SPARSE_PREFILL_RATIO");
++        static const int64_t ratio     = ratio_env ? atoll(ratio_env) : 6;
++        const int32_t        hint      = mask ? ggml_get_op_params_i32(dst, 4) : 0;
++        sparse_prefill = !disable && N > 8 && !kv_rows && hint > 0 && mask && nem0 == KV &&
++                         ggml_get_op_params_f32(dst, 1) == 0.0f && ggml_get_op_params_f32(dst, 2) == 0.0f &&
++                         tuning_params.path != FA_COOPMAT2 && k_type_eff == GGML_TYPE_F16 &&
++                         v_type_eff == GGML_TYPE_F16 && (int64_t) KV >= std::max<int64_t>(4096, ratio * (int64_t) hint);
++    }
++
++    if ((N <= 8 || sparse_prefill) && gqa_group > 1 &&
+         qk_ratio * nek2 == neq2 && nek2 == nev2 && nem2 <= 1) {
+         tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, gqa_group, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
+         // Retuning can shrink the tile to fit in shared memory.
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -15972,6 +15972,12 @@
+     test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 17, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
+     test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 113, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
+ 
++    // prompt-shaped sparse prefill: the existing sparse cases use nb = 64/67,
++    // which is decode-ish. N = 512 selects the prefill tile, and kv = 8192 with
++    // n_kv_max = 512 satisfies KV >= max(4096, 6*n_kv_max), so the compact
++    // row-list path is actually taken rather than silently falling back to dense.
++    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 512));
++
+     // mixed quant and Q1_0 test cases
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0));
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_F16));
