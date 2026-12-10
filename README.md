@@ -7,12 +7,12 @@ AMD Radeon 860M (gfx1152, Krackan Point): 8 CUs / 4 WGPs, wave32-native, UMA,
 This is not a distribution. It is a patch staging ground plus a reproducible
 measurement harness, and everything here is either measured or marked unmeasured.
 
-- Upstream base: **`3a4d30417`** (`master` tracks upstream)
+- Upstream base: **`f7c9e791e`** (`master` tracks upstream; night-2 numbers were measured at `3a4d30417`)
 - Model used for every number: Qwen4-35B-A3B (IQ4_XS, hybrid GDN + QSA attention)
 
 ## What is actually carried
 
-On `3a4d30417`, seven patches apply cleanly:
+On `f7c9e791e`, seven patches apply cleanly:
 
 | patch | what it does |
 |---|---|
@@ -88,7 +88,7 @@ cmake --build build-vk -j16
 
 This is a **public fork** of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
 Upstream is tracked as a git remote, and the tree is rebased onto a pinned master
-SHA (`3a4d30417`) rather than tracking master continuously: llama.cpp lands
+SHA (`f7c9e791e`) rather than tracking master continuously: llama.cpp lands
 several commits a day, and a benchmark record is only meaningful against a fixed
 base. Patch branches are kept separate from upstream history so they can be
 rebased or dropped without rewriting `main`.
