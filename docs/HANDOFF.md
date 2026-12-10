@@ -10,8 +10,8 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   fallback, because the fork schedule was not firing).
 - **Branches:** `main` (harness, corrected attribution, report, four-role
   runbook); `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5`
-  (7 patches); `vk-tune` `65bf24295` (tuning branch, iteration 1 at `66a923970`,
-  iteration 2 recorded as rejected, four-role docs).
+  (7 patches); `vk-tune` `7fa02a801` (tuning branch, iteration 1 at `66a923970`,
+  iteration 2 recorded as rejected, four-role docs and source links).
 - All seven patches apply to `f7c9e791e`; the sparse patch applies
   independently. No upstream PR opened.
 - **Comments posted, no replies yet:**
