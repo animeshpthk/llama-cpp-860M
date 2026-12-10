@@ -19,7 +19,7 @@ compaction. HANDOFF.md points here.
 - **#33170 MERGED** earlier — topk_moe. Free.
 - **#33286** still a **draft** (+3/-0, "keep a UNARY next to the MUL"). We measured
   it neutral; not carried.
-- **#33412** open, **+4125/-401**, "vulkan: generated epilogue fusion". New to us.
+- **#33412** open, **+4125/-401**, "vulkan: generated epilogue fusion". Tested 2026-12-10: +2.4% prefill at 64K and +2.4% decode, but -0.5% at 128K and **KLD mean 0.0125 / max 0.42 / top-p 97.94%**, above the 0.0114 re-batching floor. Not quality-neutral; rejected for the keeper.
   Fusing post-matmul ops into the matmul shader is exactly the kind of change
   that helps a bandwidth-starved iGPU, but 4k lines is a branch to test, never a
   patch to carry.

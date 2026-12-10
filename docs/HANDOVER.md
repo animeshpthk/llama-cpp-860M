@@ -239,9 +239,11 @@ Open, in order:
    the only real check for the +13-16%.
 3. **Upstream the sparse patch** on issue #33836, now with the JSD evidence and
    the mechanism explanation (it unlocks the existing compact row-list FA).
-4. Tuning candidates, in order: `0cc4m/vulkan-fa-flip-rdna4-ub-tune`,
-   `0cc4m/vulkan-mmq-bk-step-tuning`, #33412 epilogue fusion, then force
-   `cm1_magic_bias=1` (upstream merged the opposite direction), then Bc/split_k.
+4. Tuning candidates are exhausted for now: `fa-flip-rdna4-ub-tune` is already
+   in f7; `mmq-bk-step-tuning` is a 6k-commit port with no published numbers;
+   #33412 is rejected on KLD (0.0125 mean, above the 0.0114 floor) despite
+   +2.4% at 64K and in decode, because it loses 0.5% at 128K;
+   `cm1_magic_bias=1` reverses a merged fix.
 5. KV transpose for q4_1/q5_0/q5_1/iq4_nl — built and queued; depends on #30738,
    which is still open.
 6. HIP stays parked unless a specific question needs it.
