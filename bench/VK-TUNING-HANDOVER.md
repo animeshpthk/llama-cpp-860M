@@ -130,15 +130,42 @@ RDNA3 cannot share.
 ## Docs and references
 
 - **Khronos:** `VK_KHR_cooperative_matrix`, `VK_KHR_shader_integer_dot_product`,
-  `VK_EXT_subgroup_size_control`, the Vulkan memory model and synchronization
-  chapters, the Vulkan Guide and the best-practices layer.
-- **AMD:** the RDNA3 and RDNA3.5 ISA reference (GPUOpen), the RDNA performance
-  guide, the `amdgpu` kernel docs, the SMU `gpu_metrics` table that `amdgpu_top`
-  reads, and RGP / `umr` / `perf` for wave occupancy and cache counters.
+  `VK_EXT_subgroup_size_control`, the memory model and synchronization
+  chapters, the Vulkan Guide, and the validation best-practices layer.
+  - https://registry.khronos.org/vulkan/specs/latest/html/vkspec.html
+  - https://docs.vulkan.org/guide/latest/
+  - https://github.com/KhronosGroup/Vulkan-ValidationLayers/blob/main/docs/best_practices.md
+- **AMD, ISA:** RDNA3.5 (gfx1152) reference guide,
+  https://gpuopen.com/download/rdna35_instruction_set_architecture.pdf ;
+  RDNA3, https://gpuopen.com/download/rdna3-shader-instruction-set-architecture-feb-2023.pdf .
+- **AMD, performance:** RDNA performance guide,
+  https://gpuopen.com/learn/rdna-performance-guide/ ; occupancy explained,
+  https://gpuopen.com/learn/occupancy-explained/ ; large thread groups,
+  https://gpuopen.com/learn/optimizing-gpu-occupancy-resource-usage-large-thread-groups/ .
+- **AMD, platform:** RDNA3.5 system optimization (gfx1150/1151/1152, GTT/TTM),
+  https://rocm.docs.amd.com/en/latest/reference/system-optimization/rdna3-5.html ;
+  `amdgpu` kernel docs, https://docs.kernel.org/gpu/amdgpu/ ; the `gpu_metrics`
+  table `amdgpu_top` reads,
+  https://gitlab.freedesktop.org/drm/amd/-/blob/master/drivers/gpu/drm/amd/include/kgd_pp_interface.h .
+- **AMD, profilers:** RGP, https://gpuopen.com/rgp/ ; `umr`,
+  https://gitlab.freedesktop.org/tomstdenis/umr ; `perf`. These need host root
+  (debugfs / `perf_event_paranoid`), which we do not have yet.
 - **llama.cpp:** `docs/build.md` (Vulkan), `docs/ops/Vulkan.csv`, the
-  `ggml/src/ggml-vulkan/` source, and the MMQ / `MUL_MAT_ID` PRs (#25494,
-  #31045, #31764, #28415, #33172, plus the MMQ tuning PRs).
+  `ggml/src/ggml-vulkan/` source, the MMQ / `MUL_MAT_ID` PRs (#25494, #31045,
+  #31764, #28415, #33172), the rejected epilogue PR #33412, PR #30738 and
+  issue #33836.
+  - https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md
+  - https://github.com/ggml-org/llama.cpp/blob/master/docs/ops/Vulkan.csv
+  - https://github.com/ggml-org/llama.cpp/tree/master/ggml/src/ggml-vulkan
+- **Local:** the shaders and dispatch code in `src/llama-vk-tune/ggml/src/ggml-vulkan/`,
+  the local `docs/ops/Vulkan.csv`, and `results/vulkan-attribution*.txt`.
 - **Tools:** `spirv-dis` / `spirv-val`, `shaderc` / `glslc`, `amdgpu_top`.
+
+**gfx1152 hardware (Radeon 860M):** 8 CUs, wave32/64, 128 KiB LDS per WGP,
+128 KiB register file per SIMD (512 KiB VGPR per CU), 1 MiB L2, **no Infinity
+Cache**, GTT-backed memory. The 1 MiB L2 is the key fact for the indexer: a
+multi-MB K stream cannot be cached across the 10 calls per ubatch, so its
+roofline is the DRAM stream, not L2.
 
 The highest-value missing instrument is RGP or `umr`: `amdgpu_top` gives DRAM
 and queue occupancy, not per-CU wave stalls.
