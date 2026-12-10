@@ -8,9 +8,10 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
 
 - **Base `f7c9e791e`.** `master` tracks upstream 1:1 (schedule + a push-to-`main`
   fallback, because the fork schedule was not firing).
-- **Branches:** `main` `f5d12bb36` (harness, corrected attribution, report);
-  `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5` (7 patches);
-  `vk-tune` `e41f2db0e` (tuning branch, iteration 1 at `66a923970`).
+- **Branches:** `main` (harness, corrected attribution, report, four-role
+  runbook); `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5`
+  (7 patches); `vk-tune` `65bf24295` (tuning branch, iteration 1 at `66a923970`,
+  iteration 2 recorded as rejected, four-role docs).
 - All seven patches apply to `f7c9e791e`; the sparse patch applies
   independently. No upstream PR opened.
 - **Comments posted, no replies yet:**
@@ -28,14 +29,24 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
 
 ## Active tuning
 
-- **Writer subagent:** `ses_da172ba96ffe7JuihdUKPCeJoH`, iteration 2 running
-  (MoE DRAM measurement + narrow-BN expert tile).
+- **Writer subagent:** idle. Iteration 2 (MoE stream) is **rejected**; the tree
+  is clean at `66a923970`, the experiment diff is saved as
+  `results/vk-tune2-narrow-tile-rejected.diff`, and the record is
+  `results/vk-tune2-summary.txt`. The four-role loop starts at iteration 3.
 - Worktree: `src/llama-vk-tune` (detached at `origin/vk-tune`). Build flags in
   the handover. Baseline for A/B: `src/llama-keeper-f7/build-keeper/bin/llama-server`.
 - **Iteration 1** (`66a923970`): MMQ `MUL_MAT_ID` dead-row skip. MoE gate_up
   -11.2% per op (single-op -14.0%), q4_K down -2.4% (single-op -11.0%),
   end-to-end +0.5% (noise), GPU time -1.2%, KLD control-identical, 1518/1518
   tests. Generic, memory-only, no dispatch change.
+- **Iteration 2 (rejected, no code):** the 64-byte-burst hypothesis is
+  falsified — `amdgpu_top` shows the MoE op reads each weight byte exactly once
+  (~36 GB/s duty-corrected vs 29.8 GB/s required), and time tracks unpack cost,
+  not bytes. The narrow-BN tile (BM=128, BN=32/64, own `BK_STEP`) was built and
+  is numerically inert, but on the server BN=32 loses 12-14% and BN=64 is
+  -4.1% on gate_up / +6.6% on down: a wash below the ~1.5% resolution. MoE tile
+  tuning is **plateaued**; further gain needs K-parallel/persistent workgroups
+  or a matvec-style row streamer.
 - **Corrected attribution, 64K prefill, median block (36 blocks):**
 
 | op | share | achieved |
@@ -76,6 +87,12 @@ KLD and tests, writes `TUNING-EVIDENCE-<iter>.md`, and does no analysis. Loop:
 plan -> implement -> review -> test -> plan. Only the tester touches the GPU.
 An iteration is committed only after the reviewer accepts and the tester's
 evidence matches the plan's accept criteria.
+
+Transitions are a state machine, not a chain: **implement -> plan** when the
+work invalidates the plan (hypothesis falsified, mechanism unbuildable, win
+below resolution), **review -> implement** on revise, **review -> plan** on
+reject, **review -> test** only on accept, **test -> plan** always. Never skip
+a state; testing an unaccepted diff burns the one GPU owner.
 
 - Role prompts and artifact contract: `docs/TUNING-ROLES.md`.
 - Tester runbook: `run_tuning_evidence.sh` (refuses non-stock profile, port
@@ -134,11 +151,17 @@ Do not run 1-4 concurrently with the writer; the tester requires an idle GPU.
 
 ## Next actions
 
-1. Wait for the writer's iteration 2 background result; read
-   `results/vk-tune-*` and the worktree. Do not poll the subagent.
-2. Spawn the reviewer with the checklist; accept, revise or reject.
-3. Continue the target order: MoE narrow-BN, then indexer/TOP_K, then dense q5_K.
-4. If the writer's change wins, commit it to `vk-tune` after the review.
+1. Spawn the **planner** for iteration 3: `LIGHTNING_INDEXER` + `TOP_K` +
+   `TOP_K_MASK` (14% of 64K prefill and rising; no roofline model yet). Planner
+   writes `results/TUNING-PLAN-iter3.md`, no code/bench.
+2. Then implementer (high) -> reviewer (high). If the implementer's measurement
+   falsifies the plan, it returns to the planner; if the reviewer says revise,
+   back to the implementer; approve -> tester (`#low`) only.
+3. After the tester's evidence, planner re-ranks: indexer, then dense q5_K
+   (9.8%), then a structural MoE change (K-parallel/persistent workgroups) if it
+   is still worth it.
+4. Commit an iteration to `vk-tune` only after reviewer accept plus tester
+   evidence matching the accept criteria.
 5. RGP/umr only if host root becomes available; otherwise rely on the DRAM and
    op-level timings.
 6. Watch #33836 and #30738 for replies; no PR without the user's approval.
