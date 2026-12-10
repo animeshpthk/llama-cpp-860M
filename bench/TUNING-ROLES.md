@@ -16,6 +16,20 @@ Only the tester touches the GPU. The tester runs a script and records; the
 planner does the analysis. The reviewer checks the plan and the diff; the
 planner checks the verdict and the evidence.
 
+## Pre-PR gate: code-review skill
+
+Before opening any PR, run the target repository's own
+`skills/code-review/SKILL.md` against the **committed tip** of the PR branch,
+with the evidence measured on that same tip. It is a hard gate:
+
+- run it in self-review mode, fresh context, read-only;
+- fix every blocking and should-fix finding and rerun the skill;
+- the PR body may only cite evidence from the tip that was reviewed;
+- do not open while a same-file PR is in flight; port onto it first.
+
+This gate caught the #33937 merge and stopped the LIGHTNING_INDEXER tile PR,
+whose gain vanished after #33937's 1D k_tile. Never skip it.
+
 ## Loop transitions
 
 The loop is a state machine, not a one-way chain:

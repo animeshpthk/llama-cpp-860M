@@ -10,8 +10,8 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   fallback, because the fork schedule was not firing).
 - **Branches:** `main` (harness, corrected attribution, report, four-role
   runbook); `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5`
-  (7 patches); `vk-tune` `7fa02a801` (tuning branch, iteration 1 at `66a923970`,
-  iteration 2 recorded as rejected, four-role docs and source links).
+  (7 patches); `vk-tune` `c1b7e7377` (iteration 1 `66a923970`, iteration 2 rejected,
+  iteration 3 BT=32 indexer tile, four-role docs and source links).
 - All seven patches apply to `f7c9e791e`; the sparse patch applies
   independently. No upstream PR opened.
 - **Comments posted, no replies yet:**
@@ -57,12 +57,90 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   4x; bit-identical per-(key,token) accumulation, so KLD must be
   control-identical. Expected 50-70% op-level, +5-8% end-to-end at 64K.
   TOP_K (42 ms/block) and TOP_K_MASK (15 ms) are next, not this iteration.
-- **Iteration 3 status:** implementer built the BT=32 tile
-  (`results/vk-tune3-bt32.diff`, 264/264 LIGHTNING_INDEXER, 534/534 TOP_K,
-  38/38 TOP_K_MASK); reviewer **ACCEPT** (`results/TUNING-VERDICT-iter3.md`) with
-  one tester addition (BT=32 partial-token-tile KLD at `--ctx 2148`). Tester
-  `ses_da0cc03d2ffej6FINTQtyi9ujy` (`#low`) is running the runbook plus that
-  arm. Commit only after the evidence meets the accept criteria.
+- **Iteration 3 (committed `vk-tune` `c1b7e7377`):** BT=32 token tile for
+  LIGHTNING_INDEXER, BT=8 kept for `n_tokens < 32`. 64K prefill 240.4 -> 257.7
+  t/s (**+7.2%**), 128K 202.9 -> 225.1 (**+10.9%**), decode 18.91 -> 18.90
+  (flat; one base outlier). Isolated op at kv=1088: 3470 -> 1433 us
+  (**-58.7%**); server per-op total 18.79 -> 9.81 s (-47.8%), share 7.7 -> 4.0%.
+  KLD control-identical at ctx 512 (mean 0, max 4.3e-5, top-p 100%) and at the
+  partial-tile ctx 2148 (mean 0, max 5.7e-5 = same-binary control). Tests
+  LIGHTNING_INDEXER 264/264, TOP_K 534/534, TOP_K_MASK 38/38. Gemma4/Groot
+  regression: no change (they do not build the op; their small prefill gain is
+  the iteration-1 MMQ change). Reviewer ACCEPT (`results/TUNING-VERDICT-iter3.md`).
+- **Model facts for the PR (GGUF is the source of truth):** `gguf_meta.py` +
+  `results/model-inventory.txt`. Unsloth Qwen4-35B-A3B IQ4_XS backbone (dynamic mix) + a separate Q8_0 engram file: 19.11 GiB, 911 tensors,
+  35.896 G elems; mix IQ4_XS 10.62 GiB / Q4_K 5.62 / Q5_K 1.36 / Q8_0 0.82 /
+  Q6_K 0.52; `general.file_type=30` says BF16 and is NOT descriptive (dynamic
+  quant), the tensor mix is authoritative. 41 blocks, 256 experts/8 active,
+  indexer 4 heads x 128, top_k 2048. Engram file: Q8_0, 20.27 GiB, 1 tensor
+  (`--ple`). Unsloth Gemma4-26B-A4B QAT Q4_K_XL: 13.27 GiB, 658 tensors, Q4_0
+  13.21 GiB + F32; `general.file_type=2` (MOSTLY_Q4_0), header 'smart Q4_0,
+  QAT-lossless', arch gemma4. Groot is dropped from the
+  regression (one-off Qwen3.5-MoE reap, no indexer); Gemma is the regression
+  model. The regression runbook now dumps the tested model's GGUF metadata.
+- **Upstream merge:** #33937 merged as `88405c1af`; master is now `7de1119fa`.
+  The change is ported onto it: branch `b60c864df`, BT=8/32 emitted for both the
+  fp16 and fp32 shaders, per-element-size shmem gate, no `!device->fp16` reject.
+  Tests 456/456. The old evidence is stale; a fresh llama-bench + KLD pass is
+  running as tag `pr2` on `7de1119fa` vs `b60c864df`.
+- **DECISION: do not open the BT=32 PR.** After #33937's 1D k_tile, the
+  isolated op is 948.8 -> 924.4 us (median, **-2.6%**, inside the 884-958 us
+  run spread), 64K is +1.1%, the 128K base repeat is 144.88 vs 145.02
+  (**+0.1%**), decode -0.2%. The indexer share is 2.6% of the 64K block.
+  #33937 solved the bottleneck; the tile is no longer worth a PR. Keep
+  `b60c864df` as a record only; do not use the PR draft.
+- **Attribution after #33937 (base):** FA 24.4% at 5.79 TF, q8_0 12.5% at
+  3.04 TF, MoE gate_up 12.2%, dense q5_K 11.3% at 3.76 TF, MoE down 7.2%,
+  GDN 5.2%, indexer 2.6%. Next target is FA, then the dense q8_0/q5_K path
+  selection, then the MoE structural change.
+- **Post-#33937 evidence (`pr2`):** 64K 175.01 -> 176.96 (**+1.1%**),
+  128K 136.48 (base noisy ±9.26) -> 145.02 (+6.3% unconfirmed), decode
+  20.22 -> 20.18 (-0.2%). KLD 512 and 2148 control-identical (max 4.6e-5 /
+  5.6e-5). The BT=32 64K win collapsed after #33937's 1D k_tile. Attribution
+  on both arms, isolated-op check and a 128K base repeat are running; if the
+  indexer share is now small, the PR may not be worth opening.
+- **No direct competitor:** a file scan of 400 open PRs found no open PR touching
+  `vulkan-shaders/lightning_indexer.comp`; #33993 is CUDA, #33873 is model-level.
+- **PR branch:** `pr/indexer-bt32` at `34d59bc3f4` (based on master `758aae5ae`),
+  5 files +46/-12, `Assisted-by: DeepSeek V4.1 Flash 1017`, pushed to the fork.
+  Not opened.
+- **Code-review skill fixes:** shared-memory gate (`supports_op` requires the
+  8-token size, dispatch falls back to 8 if 32 does not fit), tests merged into
+  one loop with nb=9/31/32/33/63, explicit BT=8 in the generator, `BT <= WG_SIZE`
+  guard, comments de-wrapped. Tests 456/456, OP 534, MASK 38. Shape slice:
+  kv=4096 nb=33 -38.2%, nb=63 -59.1%, kv=1 nb=512 -54.7% (all q8_0).
+- **PR evidence on stock master (no sparse-prefill patch), all llama-bench:**
+  64K pp512@d65536 168.07 -> 180.02 (**+7.1%**), 128K pp512@d131072
+  129.97 -> 141.40 (**+8.8%**), decode tg128@d65536 18.77 -> 18.79 (+0.1%),
+  isolated op 3472 -> 1424 us (-59%). llama-bench loads the two-part GGUF when
+  the parts are named -0000N-of-0000M and `-lzm on` (never load it resident:
+  it OOMs the session; use a 26 GiB systemd scope). KLD -c 512 control-identical (mean 0, max 4.6e-5,
+  top-p 100%); backend suite 2/2 passed; indexer share 11.8 -> 3.7%.
+  Gemma4 regression: prefill 425.9 vs 419.9 (one test outlier; first pair
+  -0.7%), decode 32.67 vs 32.82 (+0.5%) -> no real change.
+- **PR remaining:** isolated op perf on both master binaries
+  (`results/pr-op-perf.txt`), rebuild `test-backend-ops` after the test reflow
+  and rerun the 3 op tests, then fill the bench table in
+  `/tmp/opencode/pr-body-draft.md`. No PR opened without approval.
+- **KV-extension decision pending a real baseline:** `run_kv_sweep.sh` is ready.
+  Run on the master base (has transpose for q8_0/q4_0 only):
+  `BIN=src/llama-pr-base/build/bin/llama-server TAG=kvbase bash run_kv_sweep.sh`
+  -> 64K prefill + decode for q8_0/q4_0/q5_1/iq4_nl/q4_1, same binary. If the
+  generic types are materially slower there, the non-Q4_0 fast path is a real
+  simple PR; if not, it is a GCN1-class win only. Do not reuse the older KV
+  matrices as a no-patch baseline (they were run with the patch set in).
+- **A/B builds (both 758aae5ae):** base `src/llama-pr-base/build/bin`
+  (`build 13169`, commit 758aae5ae), test `src/llama-pr-master/build/bin`
+  (`build 13170`, branch 60bc60b14). Tester
+  `ses_da06c7fe8ffem5QxnWqH0vIOKa` is running `TAG=pr-master DEEP=1` plus the
+  Gemma-only regression.
+- **Master moved between the build and the run:** d521ac526 -> 758aae5ae
+  (13 commits, including #30738 merged and #32585 FA round-robin split-K, plus
+  several Vulkan changes). The first A/B was stopped and discarded; the branch
+  rebased cleanly. BASE arm built (rc 0) in `src/llama-pr-base/build`; the
+  TEST arm is rebuilding in `src/llama-pr-master/build`, then the tester
+  (`TAG=pr-master DEEP=1`) and the Gemma-only regression. The PR numbers must
+  come from this pair.
 - **FA correction:** FA is **53-66%** of the 12.3 FP16 roofline time-weighted
   (median 59%/47%, deepest dense 67%), not 87%; the 87% was the old 4-token
   last block (10.7/12.3). FA is back in scope: the fork already has UMA/
@@ -98,6 +176,13 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   second-order 5-10% (MoE FFN, indexer/top_k memory-only; the `#33412` epilogue
   is rejected). The first iteration's op-level 11% is real; the end-to-end is
   small because the op is 11% of prefill.
+
+## Pre-PR gate
+
+Every PR must pass the target repo's `skills/code-review/SKILL.md` on the
+committed tip, with matching evidence, before opening. Fix all blocking and
+should-fix findings and rerun. This gate caught #33937 and killed the indexer
+tile PR; keep using it.
 
 ## Plan / implement / review / test loop
 
