@@ -44,9 +44,9 @@ Metric rules learned the hard way:
 
 ## TL;DR
 
-- Upstream base: **`3a4d30417`**; `master` on the fork tracks upstream 1:1. The
-  performance tables below were measured on the older `aa16847d7` base and are
-  labelled as such — do not mix them with the current numbers.
+- Upstream base: **`f7c9e791e`**; `master` tracks upstream 1:1 and all seven
+  patches apply. The night-2 tables were measured at `3a4d30417`, and the older
+  performance tables at `aa16847d7`; both are labelled.
 - **Carried set is 7 patches** (`igpu/full`): sparse prefill, #30738, p33976,
   p34015, p34092, p34011, p32585. `igpu/core` is **2**: sparse + #30738.
 - **#33651 and #33170 merged upstream** on 09 Dec and are no longer carried.
@@ -61,7 +61,7 @@ Metric rules learned the hard way:
 - Quality policy: full-vocab JSD/KLD against the measured re-batching floor.
   The old top-k KLD is deleted (it counted boundary swaps). top-1 is not a gate.
 
-### Night 2 addendum (base `3a4d30417`, 2026-12-10)
+### Night 2 addendum (measured at `3a4d30417`, 2026-12-10)
 
 - Attribution, keeper q8_0: dense 312.0 / 267.2 / 248.6 / 210.0 at 8K/16K/32K/64K;
   sparse 313.5 / 282.2 / 263.8 / 238.8. Sparse **+0.5/+5.6/+6.1/+13.7%**.

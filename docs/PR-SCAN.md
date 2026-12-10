@@ -2,13 +2,13 @@
 
 Last updated: 2026-12-09 12:50 IST
 Scope: 729 open llama.cpp PRs updated since 2026-11-15, keyword-bucketed;
-~25 read in full. Base for all Vulkan work: **`3a4d30417`** (moved `aa16847d7` -> `5e01c729d` -> `3a4d30417`).
+~25 read in full. Base for all Vulkan work: **`f7c9e791e`** (branches rebased 2026-12-10; the night-2 numbers were measured at `3a4d30417`).
 `master` on the fork tracks upstream 1:1 via the `sync-master` workflow. HIP is parked.
 
 This file exists so the applicable/deferred reasoning survives a context
 compaction. HANDOFF.md points here.
 
-## Status after the 2026-12-10 rebase (base `3a4d30417`; master tracks upstream)
+## Status after the 2026-12-10 rebase (base `f7c9e791e`; master tracks upstream)
 
 - **#33651 MERGED** (9fb86cce2) — and note it merged as *"disable cm1 MMQ magic
   bias on RDNA3 with RADV"*, i.e. the opposite direction from the patch we
