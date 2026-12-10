@@ -1,0 +1,78 @@
+# Tuning roles
+
+Four fresh contexts, file handoff, one GPU owner. Loop:
+**plan -> implement -> review -> test -> plan**.
+
+Artifacts (in `results/`):
+
+| artifact | owner | content |
+|---|---|---|
+| `TUNING-PLAN-<iter>.md` | planner | target, change, test matrix, accept criteria, risks |
+| the diff in `src/llama-vk-tune` | implementer | code + build + correctness |
+| `TUNING-VERDICT-<iter>.md` | reviewer | accept / revise / reject with evidence |
+| `TUNING-EVIDENCE-<iter>.md` + `tuning-evidence-<iter>.log` | tester | raw A/B, KLD, tests, per-op |
+
+Only the tester touches the GPU. The tester runs a script and records; the
+planner does the analysis. The reviewer checks the plan and the diff; the
+planner checks the verdict and the evidence.
+
+## Planner (high effort)
+
+Read, in order: `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,
+`results/vulkan-attribution*.txt`, `results/report.html`, and the latest
+`TUNING-EVIDENCE-*` / `TUNING-VERDICT-*` if present.
+
+Rank the ops by deficit against the correct roofline (compute vs bandwidth, not
+raw TOPS). Write `results/TUNING-PLAN-<iter>.md` with:
+
+- the target op and shape, and its current share / achieved / roofline;
+- the proposed change, with the files and the expected mechanism;
+- the expected end-to-end gain and the confidence;
+- the test matrix: 64K prefill, 128K, decode, KLD, `test-backend-ops`;
+- the accept criteria: op-level gain, end-to-end direction, KLD at the control
+  floor, tests pass, generic key (`uma`/CU/type);
+- the risks and the next target if this fails.
+
+Do not code, build or bench.
+
+## Implementer (high effort)
+
+Read the plan, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Work only in
+`src/llama-vk-tune`. Implement exactly the plan, no scope creep.
+
+- Build with the flags in the handover.
+- Run `test-backend-ops test -o <op>` for correctness.
+- Produce the diff and report the changed files, the build rc, the test rc, and
+  the binary path.
+- Do not benchmark, do not run the KLD, do not interpret the numbers.
+
+## Reviewer (high effort)
+
+Read the plan, the diff, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Check:
+
+1. The change matches the plan and is generic, not a model-shape hack.
+2. Bounds, synchronization/barriers, specialization constants, the new pipeline.
+3. The arithmetic is unchanged or the plan states the numerical risk.
+4. The test coverage is adequate for the changed shape.
+5. The accept criteria are measurable and the test matrix is sufficient.
+6. The next target in the plan is the largest deficit, not the easiest op.
+
+Write `results/TUNING-VERDICT-<iter>.md` with accept / revise / reject, each
+issue with the evidence, and the next target. Do not code or bench.
+
+## Tester (reasoning off/low)
+
+Read the plan only for `TEST_BIN`, `TAG`, `DEEP`, `OP`. Do not change code,
+do not analyse, do not interpret. Run exactly:
+
+```bash
+BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-keeper-f7/build-keeper/bin/llama-server \
+TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-vk-tune/build/bin/llama-server \
+TAG=<iter> [DEEP=1] [OP=MUL_MAT_ID] \
+bash /var/home/fine/llama-swap/bench/direct/run_tuning_evidence.sh
+```
+
+The script refuses to run unless the platform profile is `balanced` and the GPU
+DPM is `auto`, and refuses if a server is already on port 18080. It writes
+`results/TUNING-EVIDENCE-<iter>.md` and the log. Report the exit status and the
+artifact paths. If it aborts, report the abort and do not fix anything.

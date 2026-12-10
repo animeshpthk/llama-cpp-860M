@@ -1,0 +1,215 @@
+# Vulkan tuning handover
+
+## Goal
+
+Make the Vulkan matmul kernels faster for all models. Start with Qwen4-35B-A3B
+IQ4_XS on gfx1152 because that is what we can profile, but the change must be a
+generic tiling / occupancy / dispatch improvement, not a shape hack for one
+GGUF. If the ops get faster, every model using them gets faster.
+
+Quality is not negotiable. Every numeric change goes through
+`kld_upstream.sh`; the patched build must match the same-binary control
+(mean KLD 0, max 4.3e-5, top-p 100%) or stay at the 0.0114 re-batching floor.
+
+## Model
+
+Qwen4-35B-A3B IQ4_XS. `qwen4exp.block_count = 41`, but
+`nextn_predict_layers = 1`: block 40 is the MTP layer and is **not executed**
+(the loader warns about its unused `nextn`/`hc_*` tensors). The used model is
+**40 layers**: 10 full-attention (indices 3, 7, 11, 15, 19, 23, 27, 31, 35, 39)
+and 30 recurrent GDN, a 1:3 attention:GDN ratio. `full_attention_interval = 4`, `compress_ratios = 4` at
+the full-attention layers, `indexer_top_k = 2048`. The full attention has 16 q
+heads, 2 KV heads and head_dim 256; the GDN layers carry the recurrent state.
+
+Ignore block 40 in layer counts and kernel work. The MTP layer is out of scope
+for now.
+
+## Branch and tree
+
+- Branch: `vk-tune` on the fork, based on `igpu/full` (`f7c9e791e` + 7 patches).
+- Create a worktree, do not touch the keeper:
+  `git worktree add --detach src/llama-vk-tune origin/vk-tune`
+- Build:
+  ```
+  cmake -S src/llama-vk-tune -B src/llama-vk-tune/build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=ON \
+    -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF \
+    -DVulkan_INCLUDE_DIR=/home/linuxbrew/.linuxbrew/include \
+    -DVulkan_LIBRARY=/usr/lib64/libvulkan.so.1 \
+    -DVulkan_GLSLC_EXECUTABLE=/home/linuxbrew/.linuxbrew/bin/glslc
+  cmake --build src/llama-vk-tune/build -j16
+  ```
+- Stock config only: balanced profile, `power_dpm_force_performance_level=auto`.
+  Do not touch the power profile; that is personal tuning and out of scope.
+- Never let a build run during a benchmark arm; wait for the previous run.
+
+## Where the time goes now
+
+64K prefill, keeper, stock, `GGML_VK_PERF_LOGGER=1`, median block over 36
+blocks. The last block is the final 4-token step, not the prefill; the parser
+now groups by op type and uses the median block.
+
+| op | time | achieved | roofline | fraction |
+|---|---:|---:|---:|---:|
+| `FLASH_ATTN_EXT` | 20.3% | 13.3 TFLOPS | 12.3 TFLOPS FP16 | 87% (out of scope) |
+| `LIGHTNING_INDEXER` | 11.8% | | | |
+| `MUL_MAT_ID iq4_xs` (MoE gate_up) | 11.1% | 3.04 TFLOPS | 128 GB/s stream | ~45% of achievable |
+| `MUL_MAT q5_K` (dense FFN) | 9.8% | 3.5 TFLOPS | 24.6 TOPS int8 | 14% |
+| `MUL_MAT_ID q4_K` (MoE down) | 6.6% | 2.57 TFLOPS | stream | |
+| `GATED_DELTA_NET` | 4.8% | | | |
+| `MUL_MAT q8_0` variants | ~8% | 3.3-5.0 TFLOPS | | |
+| `MUL_MAT q6_K` | 3.1% | 2.7 TFLOPS | | |
+| `MUL` / `TOP_K` / `RMS_NORM_MUL` / `HC_POST` | ~9% | | | |
+
+The MoE is **17.7%** of prefill and streams 142.6/151.0 MB per op at
+56.8/46.3 GB/s (128 peak). It is **bandwidth-bound**, not 1.5% of int8. The FA
+is at 87% of the FP16 peak and out of scope.
+
+Decode 64K is the matvec class: `MUL_MAT_VEC q8_0` 19.9%, `q6_K` 16.5%, `q5_K`
+10.7%, indexer 8.5%, get_rows 8.1%, MoE 13.7%, FA 2.9%. Sparse vs dense
+prefill: FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75; sparse reduces the FA cost,
+the matvec/MoE class stays the bottleneck.
+
+Iteration 1 (committed on `vk-tune`): MMQ ID dead-row skip; MoE gate_up
+-11.2% (single-op -14%), q4_K down -2.4% (single-op -11%), end-to-end +0.5%
+(noise), GPU time -1.2%, KLD control-identical, 1518/1518 tests.
+
+## Roofline rules
+
+- Compute-bound (GEMM, MMQ, FA): FP32 6.144 TFLOPS, FP16 12.3 TFLOPS,
+  int8 dot 24.6 TOPS. The FA is at 87% and is the reference.
+- Matvec (n small): bandwidth-bound. Achieved fraction must be computed against
+  `128 GB/s * intensity`, not against the int8 TOPS. A 4-column matvec has an
+  intensity of ~10 FLOP/byte, so its ceiling is ~1.25 TFLOPS.
+- Rank by deficit = `time * (roofline - achieved)`, using the correct roofline
+  for the shape. The MoE is the largest absolute deficit; the tall-skinny q6_K
+  matvec is the worst relative.
+
+## Target order
+
+1. **MoE stream efficiency** (17.7%, ~45% of achievable bandwidth). Measure the
+   actual DRAM read with `amdgpu_top` during the op. The prime suspect is the
+   32-byte-per-K-iteration row consumption against a 64-byte DRAM burst across
+   ~2000 row streams. Try a dedicated narrow-BN ID tile (`BM=128, BN=32,
+   BK_STEP=4`, 128 contiguous bytes per row per iteration) selected when
+   `rows_per_expert <= 32`; this needs its own pipeline because `BK_STEP` is
+   per-shader.
+2. **`LIGHTNING_INDEXER` + `TOP_K`** (14%, growing with depth). Never analysed;
+   bigger than the MoE residual.
+3. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8). Same MMQ family,
+   no ID complication.
+4. **FA** is 20.3% at 87% of the FP16 peak; out of scope.
+
+Decode's worst op is `MUL_MAT_VEC q6_K`/`q8_0` at 142-166 GFLOPS and
+`MUL_MAT_VEC f32` at 34.8; same bandwidth/latency story with n=1.
+
+## Files
+
+- `ggml/src/ggml-vulkan/ggml-vulkan.cpp`: `get_mmq_*`, `get_mmvq_*`,
+  `get_fa_tuning_params*`, the dispatch and the per-arch tables.
+- `ggml/src/ggml-vulkan/vulkan-shaders/`: `mul_mm*.comp`,
+  `mul_mat_vec*.comp`, `mul_mat_id*`, the dequant shaders.
+- `ggml/src/ggml-vulkan/ggml-vulkan-types.h`: pipeline state and context fields.
+- `tests/test-backend-ops.cpp`: the op test matrix; add a shape that covers
+  whatever you change.
+
+The two existing patches that touch the same area are `p32585` (FA split-K) and
+`p34011` (command buffer reuse); the keeper has them. Keep changes generic;
+`device->uma`, `num_cu`, `subgroup_size` and `coopmat` are better keys than a
+device name. A `RDNA3_5` enum is possible but only if the data shows values
+RDNA3 cannot share.
+
+## Docs and references
+
+- **Khronos:** `VK_KHR_cooperative_matrix`, `VK_KHR_shader_integer_dot_product`,
+  `VK_EXT_subgroup_size_control`, the Vulkan memory model and synchronization
+  chapters, the Vulkan Guide and the best-practices layer.
+- **AMD:** the RDNA3 and RDNA3.5 ISA reference (GPUOpen), the RDNA performance
+  guide, the `amdgpu` kernel docs, the SMU `gpu_metrics` table that `amdgpu_top`
+  reads, and RGP / `umr` / `perf` for wave occupancy and cache counters.
+- **llama.cpp:** `docs/build.md` (Vulkan), `docs/ops/Vulkan.csv`, the
+  `ggml/src/ggml-vulkan/` source, and the MMQ / `MUL_MAT_ID` PRs (#25494,
+  #31045, #31764, #28415, #33172, plus the MMQ tuning PRs).
+- **Tools:** `spirv-dis` / `spirv-val`, `shaderc` / `glslc`, `amdgpu_top`.
+
+The highest-value missing instrument is RGP or `umr`: `amdgpu_top` gives DRAM
+and queue occupancy, not per-CU wave stalls.
+
+## Harness
+
+Profile one 64K arm (stock, keeper or the tuning build):
+
+```
+GGML_VK_PERF_LOGGER=1 LLAMA_SERVER_BIN=<bin>/llama-server \
+  python3 prefill_ab.py --label vk-tune-64k --ctx 131072 --ckpt 8 \
+  --cache-ram 512 --no-warmup --depth 65536 --reps 1 --cold-reps 0 \
+  --ctk q8_0 --ctv q8_0
+```
+
+Parse the last block and regenerate the report:
+
+```
+python3 parse_vk_perf.py --glob 'server-vk-tune-64k-*.log' \
+  --out vulkan-attribution-vk-tune.txt --raw vulkan-timings-vk-tune.txt
+python3 plot_results.py        # results/report.html
+```
+
+Throughput A/B: `prefill_ab.py` (64K and 128K, reps 2), `decode_bench.py`.
+Quality: `kld_upstream.sh --base <base llama-perplexity> --test <tuning
+llama-perplexity> --tag vk-tune --ctx 512 --chunks 4 --force`.
+Full table: `BASE_BIN=... FULL_BIN=... TABLE_TAG=vk-tune run_table.sh`.
+
+## Plan / implement / review / test loop
+
+Four fresh contexts, file-based handoff, one GPU owner (the tester).
+
+| role | effort | reads | writes | does |
+|---|---|---|---|---|
+| **Planner** | high | handover, attribution, source/docs | `TUNING-PLAN.md` | target op, shapes, change, expected gain, test matrix, accept criteria |
+| **Implementer** | high | plan, handover | the diff, a build, `test-backend-ops` correctness | code only, no benchmarks |
+| **Reviewer** | high | plan, diff | `TUNING-VERDICT.md` | six-point checklist, accept / revise / reject |
+| **Tester** | **off/low** | plan, diff | `TUNING-EVIDENCE.md` | run the scripted A/B, KLD and tests; capture raw numbers; no analysis |
+
+Loop: **plan -> implement -> review -> test -> plan**. The reviewer checks the
+diff before GPU time; the tester only runs the runbook and records; the planner
+reads the evidence and picks the next target. Only the tester touches the GPU.
+
+Tester runbook (no interpretation, no code changes):
+
+- same-session A/B at 64K (and 128K when the plan asks), stock balanced;
+- `decode_bench.py` 64K;
+- `kld_upstream.sh` against the base;
+- `test-backend-ops` for the affected op;
+- `parse_vk_perf.py` for the target op;
+- record the exact commands, exit codes and raw logs in `TUNING-EVIDENCE.md`.
+
+The analysis stays with the planner. The reviewer checks the code and the plan;
+the planner checks the evidence and the verdict.
+
+## Iteration
+
+1. Profile the current build.
+2. Rank by deficit with the correct roofline.
+3. Read the dispatch and the shader for the top op.
+4. Make the smallest generic change that could move it.
+5. Build, bench the same arm (same batch, stock), confirm the op improved.
+6. KLD gate; reject anything above the control floor.
+7. Re-profile; the next op is the new top. Repeat until the top ops are at
+   70%+ of their rooflines, or the remaining gain is below noise.
+
+## Do not
+
+- Hardcode this model's shapes or expert counts.
+- Trade quality for speed; the KLD gate is the gate.
+- Touch the power profile or add tuning notes to the repo.
+- Commit PR/issue drafts (rule 7 in `AGENTS.md`).
+- Run a build while a benchmark arm is running.
+- Start from the `#33412` codegen branch: it was rejected (KLD 0.0125 above the
+  floor).
+
+## First tasks (iteration 2)
+
+1. Continue from the committed `vk-tune` tip; iteration 1 is in the branch.
+2. Measure the MoE DRAM read with `amdgpu_top` during the op.
+3. Implement the narrow-BN ID tile when `rows_per_expert <= 32`; bench and gate.
+4. If the MoE plateaus, profile `LIGHTNING_INDEXER`/`TOP_K`.
