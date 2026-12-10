@@ -63,7 +63,9 @@ issue with the evidence, and the next target. Do not code or bench.
 ## Tester (reasoning off/low)
 
 Read the plan only for `TEST_BIN`, `TAG`, `DEEP`, `OP`. Do not change code,
-do not analyse, do not interpret. Run exactly:
+do not analyse, do not interpret. Spawn this role with the lowest reasoning
+variant the provider offers (`#low` on the current provider); the prompt must
+also forbid analysis, because a low variant can still reason. Run exactly:
 
 ```bash
 BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-keeper-f7/build-keeper/bin/llama-server \
