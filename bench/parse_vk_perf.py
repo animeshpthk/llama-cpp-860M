@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Parse the last GGML_VK_PERF_LOGGER block into results/vulkan-attribution.txt."""
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -9,7 +10,12 @@ RES = ROOT / "results"
 LOGS = RES / "logs"
 
 def main():
-    logs = sorted(LOGS.glob("server-vk-perf-64k-*.log"), key=lambda p: p.stat().st_mtime)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glob", default="server-vk-perf-64k-*.log")
+    ap.add_argument("--out", default="vulkan-attribution.txt")
+    ap.add_argument("--raw", default="vulkan-timings-last.txt")
+    a = ap.parse_args()
+    logs = sorted(LOGS.glob(a.glob), key=lambda p: p.stat().st_mtime)
     if not logs:
         print("no server-vk-perf log")
         return 1
@@ -19,7 +25,7 @@ def main():
         print("no Vulkan Timings block")
         return 1
     block = blocks[-1]
-    (RES / "vulkan-timings-last.txt").write_text("Vulkan Timings:" + block)
+    (RES / a.raw).write_text("Vulkan Timings:" + block)
 
     rows = {}
     for line in block.splitlines():
@@ -41,7 +47,7 @@ def main():
         pct = 100.0 * r["us"] / grand if grand else 0
         gf = f"{r['gf']:.1f}" if r["gf"] is not None else ""
         out.append(f"{op} {r['us']:.0f} {pct:.1f}% {gf}")
-    (RES / "vulkan-attribution.txt").write_text("\n".join(out) + "\n")
+    (RES / a.out).write_text("\n".join(out) + "\n")
     print(f"parsed {len(rows)} pipelines, {grand/1e6:.1f}s total")
     for line in out[:12]:
         print(" ", line)

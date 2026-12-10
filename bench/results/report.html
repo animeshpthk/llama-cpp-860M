@@ -104,7 +104,7 @@
 <h2>Compact table, 2026-12-10T11:03:21+05:30</h2>
 <table><thead><tr><th>depth</th><th>master</th><th>full</th><th>delta</th></tr></thead><tbody><tr><td>65536</td><td>203.0</td><td>207.8</td><td>+2.4%</td></tr><tr><td>131072</td><td>171.5</td><td>170.7</td><td>-0.5%</td></tr></tbody></table>
 <table><thead><tr><th>arm</th><th>tg</th></tr></thead><tbody><tr><td>pr33412-dec-master</td><td>18.77</td></tr><tr><td>pr33412-dec-full</td><td>19.22</td></tr></tbody></table>
-<h2>Vulkan per-pipeline attribution</h2>
+<h2>Vulkan per-pipeline attribution, prefill 64K, sparse on</h2>
 <svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
 <text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">Vulkan time by pipeline</text>
 <line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
@@ -118,50 +118,83 @@
 <line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
 <text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">18</text>
 <text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">% of GPU time</text>
-<rect x="80.5" y="86.7" width="31.4" height="278.3" fill="#3b82f6" rx="3"/>
-<text x="96.2" y="80.7" text-anchor="middle" font-size="11">15.6</text>
-<text x="96.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</text>
-<rect x="132.8" y="122.4" width="31.4" height="242.6" fill="#ef4444" rx="3"/>
-<text x="148.5" y="116.4" text-anchor="middle" font-size="11">13.6</text>
-<text x="148.5" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=8192 n=4 k=256</text>
-<rect x="185.1" y="154.5" width="31.4" height="210.5" fill="#10b981" rx="3"/>
-<text x="200.8" y="148.5" text-anchor="middle" font-size="11">11.8</text>
-<text x="200.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</text>
-<rect x="237.5" y="204.5" width="31.4" height="160.5" fill="#f59e0b" rx="3"/>
-<text x="253.2" y="198.5" text-anchor="middle" font-size="11">9.0</text>
-<text x="253.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q5_K m=12288 n=4 k=2048</text>
-<rect x="289.8" y="268.7" width="31.4" height="96.3" fill="#8b5cf6" rx="3"/>
-<text x="305.5" y="262.7" text-anchor="middle" font-size="11">5.4</text>
-<text x="305.5" y="385" text-anchor="middle" font-size="12">LIGHTNING_INDEXER</text>
-<rect x="342.1" y="274.0" width="31.4" height="91.0" fill="#06b6d4" rx="3"/>
-<text x="357.8" y="268.0" text-anchor="middle" font-size="11">5.1</text>
-<text x="357.8" y="385" text-anchor="middle" font-size="12">GET_ROWS</text>
-<rect x="394.5" y="277.6" width="31.4" height="87.4" fill="#3b82f6" rx="3"/>
-<text x="410.2" y="271.6" text-anchor="middle" font-size="11">4.9</text>
-<text x="410.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</text>
-<rect x="446.8" y="277.6" width="31.4" height="87.4" fill="#ef4444" rx="3"/>
-<text x="462.5" y="271.6" text-anchor="middle" font-size="11">4.9</text>
-<text x="462.5" y="385" text-anchor="middle" font-size="12">FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(256,67584,2,1),  m(67584,4,1,1)</text>
-<rect x="499.1" y="281.2" width="31.4" height="83.8" fill="#10b981" rx="3"/>
-<text x="514.8" y="275.2" text-anchor="middle" font-size="11">4.7</text>
-<text x="514.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=248320 n=1 k=2048</text>
-<rect x="551.5" y="300.8" width="31.4" height="64.2" fill="#f59e0b" rx="3"/>
-<text x="567.2" y="294.8" text-anchor="middle" font-size="11">3.6</text>
-<text x="567.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=260 n=4 k=8192</text>
-<rect x="603.8" y="322.2" width="31.4" height="42.8" fill="#8b5cf6" rx="3"/>
-<text x="619.5" y="316.2" text-anchor="middle" font-size="11">2.4</text>
-<text x="619.5" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=8192 n=4 k=2048</text>
-<rect x="656.1" y="329.3" width="31.4" height="35.7" fill="#06b6d4" rx="3"/>
-<text x="671.8" y="323.3" text-anchor="middle" font-size="11">2.0</text>
-<text x="671.8" y="385" text-anchor="middle" font-size="12">GATED_DELTA_NET</text>
-<rect x="708.5" y="329.3" width="31.4" height="35.7" fill="#3b82f6" rx="3"/>
-<text x="724.2" y="323.3" text-anchor="middle" font-size="11">2.0</text>
-<text x="724.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=512 n=4 k=2048</text>
-<rect x="760.8" y="332.9" width="31.4" height="32.1" fill="#ef4444" rx="3"/>
-<text x="776.5" y="326.9" text-anchor="middle" font-size="11">1.8</text>
-<text x="776.5" y="385" text-anchor="middle" font-size="12">CPY</text>
-<rect x="813.1" y="345.4" width="31.4" height="19.6" fill="#10b981" rx="3"/>
-<text x="828.8" y="339.4" text-anchor="middle" font-size="11">1.1</text>
-<text x="828.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC f32 m=256 n=4 k=2048</text>
+<rect x="85.7" y="86.7" width="47.1" height="278.3" fill="#3b82f6" rx="3"/>
+<text x="109.2" y="80.7" text-anchor="middle" font-size="11">15.6</text>
+<text x="109.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID iq4_xs m=512 n=8 </text>
+<rect x="164.2" y="122.4" width="47.1" height="242.6" fill="#ef4444" rx="3"/>
+<text x="187.8" y="116.4" text-anchor="middle" font-size="11">13.6</text>
+<text x="187.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=8192 n=4 </text>
+<rect x="242.7" y="154.5" width="47.1" height="210.5" fill="#10b981" rx="3"/>
+<text x="266.2" y="148.5" text-anchor="middle" font-size="11">11.8</text>
+<text x="266.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID q4_K m=2048 n=8 k</text>
+<rect x="321.2" y="204.5" width="47.1" height="160.5" fill="#f59e0b" rx="3"/>
+<text x="344.8" y="198.5" text-anchor="middle" font-size="11">9.0</text>
+<text x="344.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q5_K m=12288 n=4</text>
+<rect x="399.7" y="268.7" width="47.1" height="96.3" fill="#8b5cf6" rx="3"/>
+<text x="423.2" y="262.7" text-anchor="middle" font-size="11">5.4</text>
+<text x="423.2" y="385" text-anchor="middle" font-size="12">LIGHTNING_INDEXER</text>
+<rect x="478.2" y="274.0" width="47.1" height="91.0" fill="#06b6d4" rx="3"/>
+<text x="501.8" y="268.0" text-anchor="middle" font-size="11">5.1</text>
+<text x="501.8" y="385" text-anchor="middle" font-size="12">GET_ROWS</text>
+<rect x="556.7" y="277.6" width="47.1" height="87.4" fill="#3b82f6" rx="3"/>
+<text x="580.2" y="271.6" text-anchor="middle" font-size="11">4.9</text>
+<text x="580.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=2048 n=4 </text>
+<rect x="635.2" y="277.6" width="47.1" height="87.4" fill="#ef4444" rx="3"/>
+<text x="658.8" y="271.6" text-anchor="middle" font-size="11">4.9</text>
+<text x="658.8" y="385" text-anchor="middle" font-size="12">FLASH_ATTN_EXT dst(256,16,4,</text>
+<rect x="713.7" y="281.2" width="47.1" height="83.8" fill="#10b981" rx="3"/>
+<text x="737.2" y="275.2" text-anchor="middle" font-size="11">4.7</text>
+<text x="737.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=248320 n=</text>
+<rect x="792.2" y="300.8" width="47.1" height="64.2" fill="#f59e0b" rx="3"/>
+<text x="815.8" y="294.8" text-anchor="middle" font-size="11">3.6</text>
+<text x="815.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=260 n=4 k</text>
 </svg>
-<table><thead><tr><th>pipeline</th><th>total us</th><th>%</th><th>GFLOPS/s</th></tr></thead><tbody><tr><td>MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</td><td>13282</td><td>15.6</td><td>394.0</td></tr><tr><td>MUL_MAT_VEC q6_K m=8192 n=4 k=256</td><td>11534</td><td>13.6</td><td>114.7</td></tr><tr><td>MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</td><td>10057</td><td>11.8</td><td>260.0</td></tr><tr><td>MUL_MAT_VEC q5_K m=12288 n=4 k=2048</td><td>7643</td><td>9.0</td><td>790.0</td></tr><tr><td>LIGHTNING_INDEXER</td><td>4548</td><td>5.4</td><td></td></tr><tr><td>GET_ROWS</td><td>4370</td><td>5.1</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</td><td>4175</td><td>4.9</td><td>642.9</td></tr><tr><td>FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(256,67584,2,1),  m(67584,4,1,1)</td><td>4133</td><td>4.9</td><td>10716.3</td></tr><tr><td>MUL_MAT_VEC q6_K m=248320 n=1 k=2048</td><td>3979</td><td>4.7</td><td>255.6</td></tr><tr><td>MUL_MAT_VEC q8_0 m=260 n=4 k=8192</td><td>3020</td><td>3.6</td><td>445.7</td></tr><tr><td>MUL_MAT_VEC q8_0 m=8192 n=4 k=2048</td><td>2059</td><td>2.4</td><td>651.6</td></tr><tr><td>GATED_DELTA_NET</td><td>1732</td><td>2.0</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=512 n=4 k=2048</td><td>1657</td><td>2.0</td><td>496.0</td></tr><tr><td>CPY</td><td>1528</td><td>1.8</td><td></td></tr><tr><td>MUL_MAT_VEC f32 m=256 n=4 k=2048</td><td>968</td><td>1.1</td><td>168.9</td></tr></tbody></table>
+<table><thead><tr><th>pipeline</th><th>total us</th><th>%</th><th>GFLOPS/s</th></tr></thead><tbody><tr><td>MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</td><td>13282</td><td>15.6</td><td>394.0</td></tr><tr><td>MUL_MAT_VEC q6_K m=8192 n=4 k=256</td><td>11534</td><td>13.6</td><td>114.7</td></tr><tr><td>MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</td><td>10057</td><td>11.8</td><td>260.0</td></tr><tr><td>MUL_MAT_VEC q5_K m=12288 n=4 k=2048</td><td>7643</td><td>9.0</td><td>790.0</td></tr><tr><td>LIGHTNING_INDEXER</td><td>4548</td><td>5.4</td><td></td></tr><tr><td>GET_ROWS</td><td>4370</td><td>5.1</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</td><td>4175</td><td>4.9</td><td>642.9</td></tr><tr><td>FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(</td><td>4133</td><td>4.9</td><td>10716.3</td></tr><tr><td>MUL_MAT_VEC q6_K m=248320 n=1 k=2048</td><td>3979</td><td>4.7</td><td>255.6</td></tr><tr><td>MUL_MAT_VEC q8_0 m=260 n=4 k=8192</td><td>3020</td><td>3.6</td><td>445.7</td></tr><tr><td>MUL_MAT_VEC q8_0 m=8192 n=4 k=2048</td><td>2059</td><td>2.4</td><td>651.6</td></tr><tr><td>GATED_DELTA_NET</td><td>1732</td><td>2.0</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=512 n=4 k=2048</td><td>1657</td><td>2.0</td><td>496.0</td></tr><tr><td>CPY</td><td>1528</td><td>1.8</td><td></td></tr><tr><td>MUL_MAT_VEC f32 m=256 n=4 k=2048</td><td>968</td><td>1.1</td><td>168.9</td></tr></tbody></table>
+<h2>Prefill 64K: sparse on vs off</h2>
+<table><thead><tr><th>pipeline</th><th>sparse %</th><th>dense %</th><th>sparse GFLOPS/s</th><th>dense GFLOPS/s</th></tr></thead><tbody><tr><td>MUL_MAT_ID iq4_xs m=512 n=8 k=2048 n_expert=256 batch=4</td><td>15.6</td><td>15.7</td><td>394.0</td><td>394.9</td></tr><tr><td>MUL_MAT_VEC q6_K m=8192 n=4 k=256</td><td>13.6</td><td>13.6</td><td>114.7</td><td>115.0</td></tr><tr><td>MUL_MAT_ID q4_K m=2048 n=8 k=512 n_expert=256 batch=4</td><td>11.8</td><td>11.8</td><td>260.0</td><td>261.6</td></tr><tr><td>MUL_MAT_VEC q5_K m=12288 n=4 k=2048</td><td>9.0</td><td>8.9</td><td>790.0</td><td>797.7</td></tr><tr><td>LIGHTNING_INDEXER</td><td>5.4</td><td>5.3</td><td></td><td></td></tr><tr><td>GET_ROWS</td><td>5.1</td><td>5.2</td><td></td><td></td></tr><tr><td>FLASH_ATTN_EXT dst(256,16,4,1),  q(256,4,16,1),  k(256,67584,2,1),  v(</td><td>4.9</td><td>5.0</td><td>10716.3</td><td>10552.0</td></tr><tr><td>MUL_MAT_VEC q8_0 m=2048 n=4 k=4096</td><td>4.9</td><td>4.9</td><td>642.9</td><td>648.3</td></tr><tr><td>MUL_MAT_VEC q6_K m=248320 n=1 k=2048</td><td>4.7</td><td>4.6</td><td>255.6</td><td>261.4</td></tr><tr><td>MUL_MAT_VEC q8_0 m=260 n=4 k=8192</td><td>3.6</td><td>3.6</td><td>445.7</td><td>445.7</td></tr></tbody></table>
+<h2>Vulkan per-pipeline attribution, decode 64K</h2>
+<svg viewBox="0 0 880 420" xmlns="http://www.w3.org/2000/svg">
+<text x="440.0" y="24" text-anchor="middle" font-size="17" font-weight="600">Decode time by pipeline</text>
+<line x1="70" y1="365.0" x2="855" y2="365.0" stroke="#e5e7eb"/>
+<text x="62" y="369.0" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+<line x1="70" y1="285.0" x2="855" y2="285.0" stroke="#e5e7eb"/>
+<text x="62" y="289.0" text-anchor="end" font-size="11" fill="#6b7280">3</text>
+<line x1="70" y1="205.0" x2="855" y2="205.0" stroke="#e5e7eb"/>
+<text x="62" y="209.0" text-anchor="end" font-size="11" fill="#6b7280">6</text>
+<line x1="70" y1="125.0" x2="855" y2="125.0" stroke="#e5e7eb"/>
+<text x="62" y="129.0" text-anchor="end" font-size="11" fill="#6b7280">9</text>
+<line x1="70" y1="45.0" x2="855" y2="45.0" stroke="#e5e7eb"/>
+<text x="62" y="49.0" text-anchor="end" font-size="11" fill="#6b7280">12</text>
+<text x="16" y="210.0" transform="rotate(-90 16 210.0)" text-anchor="middle" font-size="12" fill="#6b7280">% of GPU time</text>
+<rect x="85.7" y="86.7" width="47.1" height="278.3" fill="#3b82f6" rx="3"/>
+<text x="109.2" y="80.7" text-anchor="middle" font-size="11">10.7</text>
+<text x="109.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q5_K m=12288 n=1</text>
+<rect x="164.2" y="128.3" width="47.1" height="236.7" fill="#ef4444" rx="3"/>
+<text x="187.8" y="122.3" text-anchor="middle" font-size="11">9.1</text>
+<text x="187.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=8192 n=1 </text>
+<rect x="242.7" y="144.0" width="47.1" height="221.0" fill="#10b981" rx="3"/>
+<text x="266.2" y="138.0" text-anchor="middle" font-size="11">8.5</text>
+<text x="266.2" y="385" text-anchor="middle" font-size="12">LIGHTNING_INDEXER</text>
+<rect x="321.2" y="154.4" width="47.1" height="210.6" fill="#f59e0b" rx="3"/>
+<text x="344.8" y="148.4" text-anchor="middle" font-size="11">8.1</text>
+<text x="344.8" y="385" text-anchor="middle" font-size="12">GET_ROWS</text>
+<rect x="399.7" y="167.4" width="47.1" height="197.6" fill="#8b5cf6" rx="3"/>
+<text x="423.2" y="161.4" text-anchor="middle" font-size="11">7.6</text>
+<text x="423.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID_VEC iq4_xs m=512 </text>
+<rect x="478.2" y="172.6" width="47.1" height="192.4" fill="#06b6d4" rx="3"/>
+<text x="501.8" y="166.6" text-anchor="middle" font-size="11">7.4</text>
+<text x="501.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=2048 n=1 </text>
+<rect x="556.7" y="172.6" width="47.1" height="192.4" fill="#3b82f6" rx="3"/>
+<text x="580.2" y="166.6" text-anchor="middle" font-size="11">7.4</text>
+<text x="580.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q6_K m=248320 n=</text>
+<rect x="635.2" y="206.4" width="47.1" height="158.6" fill="#ef4444" rx="3"/>
+<text x="658.8" y="200.4" text-anchor="middle" font-size="11">6.1</text>
+<text x="658.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_ID_MUL MUL_MAT_ID_VE</text>
+<rect x="713.7" y="248.0" width="47.1" height="117.0" fill="#10b981" rx="3"/>
+<text x="737.2" y="242.0" text-anchor="middle" font-size="11">4.5</text>
+<text x="737.2" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=260 n=1 k</text>
+<rect x="792.2" y="274.0" width="47.1" height="91.0" fill="#f59e0b" rx="3"/>
+<text x="815.8" y="268.0" text-anchor="middle" font-size="11">3.5</text>
+<text x="815.8" y="385" text-anchor="middle" font-size="12">MUL_MAT_VEC q8_0 m=8192 n=1 </text>
+</svg>
+<table><thead><tr><th>pipeline</th><th>total us</th><th>%</th><th>GFLOPS/s</th></tr></thead><tbody><tr><td>MUL_MAT_VEC q5_K m=12288 n=1 k=2048</td><td>5635</td><td>10.7</td><td>267.9</td></tr><tr><td>MUL_MAT_VEC q6_K m=8192 n=1 k=256</td><td>4767</td><td>9.1</td><td>70.2</td></tr><tr><td>LIGHTNING_INDEXER</td><td>4437</td><td>8.5</td><td></td></tr><tr><td>GET_ROWS</td><td>4256</td><td>8.1</td><td></td></tr><tr><td>MUL_MAT_ID_VEC iq4_xs m=512 n=8 k=2048 n_expert=256</td><td>4000</td><td>7.6</td><td>335.5</td></tr><tr><td>MUL_MAT_VEC q8_0 m=2048 n=1 k=4096</td><td>3903</td><td>7.4</td><td>171.9</td></tr><tr><td>MUL_MAT_VEC q6_K m=248320 n=1 k=2048</td><td>3885</td><td>7.4</td><td>261.8</td></tr><tr><td>MUL_MAT_ID_MUL MUL_MAT_ID_VEC q4_K m=2048 n=8 k=512 n_expert=256</td><td>3216</td><td>6.1</td><td>208.4</td></tr><tr><td>MUL_MAT_VEC q8_0 m=260 n=1 k=8192</td><td>2366</td><td>4.5</td><td>144.0</td></tr><tr><td>MUL_MAT_VEC q8_0 m=8192 n=1 k=2048</td><td>1854</td><td>3.5</td><td>180.9</td></tr><tr><td>GATED_DELTA_NET</td><td>1537</td><td>2.9</td><td></td></tr><tr><td>FLASH_ATTN_EXT dst(256,16,1,1),  q(256,1,16,1),  k(256,65792,2,1),  v(</td><td>1532</td><td>2.9</td><td>7037.7</td></tr><tr><td>CPY</td><td>1513</td><td>2.9</td><td></td></tr><tr><td>MUL_MAT_VEC q8_0 m=512 n=1 k=2048</td><td>1495</td><td>2.8</td><td>140.2</td></tr><tr><td>MUL_MAT_VEC f32 m=256 n=1 k=2048</td><td>907</td><td>1.7</td><td>46.2</td></tr></tbody></table>

@@ -131,8 +131,8 @@ def parse_tables():
     return out
 
 
-def parse_vk():
-    f = RES / "vulkan-attribution.txt"
+def parse_vk(fname="vulkan-attribution.txt"):
+    f = RES / fname
     if not f.exists():
         return []
     rows = []
@@ -154,6 +154,8 @@ def main():
     kv = parse_kv()
     tables = parse_tables()
     vk = parse_vk()
+    vkd = parse_vk("vulkan-attribution-dense.txt")
+    vkc = parse_vk("vulkan-attribution-dec.txt")
 
     parts = ["<!doctype html><meta charset='utf-8'><title>860M benchmark report</title>",
              "<style>body{font-family:system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#111}"
@@ -188,12 +190,35 @@ def main():
             parts.append(table(["arm", "tg"], [(a, f"{v:.2f}") for a, v in t["decode"]]))
 
     if vk:
-        parts.append("<h2>Vulkan per-pipeline attribution</h2>")
-        parts.append(chart_bar("Vulkan time by pipeline", [r[0] for r in vk], [r[2] for r in vk], "% of GPU time"))
+        parts.append("<h2>Vulkan per-pipeline attribution, prefill 64K, sparse on</h2>")
+        parts.append(chart_bar("Vulkan time by pipeline", [r[0][:28] for r in vk[:10]],
+                               [r[2] for r in vk[:10]], "% of GPU time"))
         parts.append(table(["pipeline", "total us", "%", "GFLOPS/s"],
-                           [(r[0], f"{r[1]:.0f}", f"{r[2]:.1f}", r[3]) for r in vk]))
+                           [(r[0][:70], f"{r[1]:.0f}", f"{r[2]:.1f}", r[3]) for r in vk]))
     else:
         parts.append("<h2>Vulkan per-pipeline attribution</h2><p><small>Run parse_vk_perf.py first.</small></p>")
+
+    if vkd:
+        sp = {r[0]: r for r in vk}
+        de = {r[0]: r for r in vkd}
+        names = sorted(set(sp) | set(de),
+                       key=lambda n: -(de[n][2] if n in de else 0))[:10]
+        rows = []
+        for n in names:
+            rows.append((n[:70],
+                         f"{sp[n][2]:.1f}" if n in sp else "-",
+                         f"{de[n][2]:.1f}" if n in de else "-",
+                         sp[n][3] if n in sp else "-",
+                         de[n][3] if n in de else "-"))
+        parts.append("<h2>Prefill 64K: sparse on vs off</h2>")
+        parts.append(table(["pipeline", "sparse %", "dense %", "sparse GFLOPS/s", "dense GFLOPS/s"], rows))
+
+    if vkc:
+        parts.append("<h2>Vulkan per-pipeline attribution, decode 64K</h2>")
+        parts.append(chart_bar("Decode time by pipeline", [r[0][:28] for r in vkc[:10]],
+                               [r[2] for r in vkc[:10]], "% of GPU time"))
+        parts.append(table(["pipeline", "total us", "%", "GFLOPS/s"],
+                           [(r[0][:70], f"{r[1]:.0f}", f"{r[2]:.1f}", r[3]) for r in vkc]))
 
     (RES / "report.html").write_text("\n".join(parts))
     print(f"wrote {RES / 'report.html'}")
