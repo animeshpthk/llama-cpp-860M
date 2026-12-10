@@ -1,0 +1,3 @@
+=== NIAH, fixed digits checker (re-scored from stored got) ===
+sparse-on: 4/4  niah-32k-50=P  niah-64k-50=P  niah-8k-10=P  niah-8k-90=P
+sparse-off: 3/4  niah-32k-50=P  niah-64k-50=F  niah-8k-10=P  niah-8k-90=P

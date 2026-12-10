@@ -7,6 +7,8 @@ SRC=$ROOT/src
 BASE=$SRC/llama-base-new/build-base/bin/llama-server
 NEW=$SRC/llama-keeper-new/build-keeper/bin/llama-server
 OLD=$SRC/llama-keeper/build-keeper/bin/llama-server
+BASE_PPL=$(dirname "$BASE")/llama-perplexity
+NEW_PPL=$(dirname "$NEW")/llama-perplexity
 cd "$ROOT"
 
 cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 3; }
@@ -15,7 +17,7 @@ echo "=== rebase check start $(date -Is) ==="
 cleanup
 
 echo; echo "--- 1. KLD gate: keeper-new vs base-new (32 pos, full vocab) $(date -Is)"
-bash "$ROOT/kld_upstream.sh" --base "$BASE" --test "$NEW" \
+bash "$ROOT/kld_upstream.sh" --base "$BASE_PPL" --test "$NEW_PPL" \
   --tag newbase-gate --ctx 512 --chunks 4 --force || echo "KLD FAILED"
 cleanup
 

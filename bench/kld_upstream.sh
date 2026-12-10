@@ -69,6 +69,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$BASE" ] && [ -n "$TEST" ] && [ -n "$TAG" ] || die "--base, --test and --tag are required"
+# accept llama-server paths too; the KLD tool is llama-perplexity
+if [ "$(basename "$BASE")" = "llama-server" ]; then
+  _cand="$(dirname "$BASE")/llama-perplexity"; [ -x "$_cand" ] && BASE=$_cand
+fi
+if [ "$(basename "$TEST")" = "llama-server" ]; then
+  _cand="$(dirname "$TEST")/llama-perplexity"; [ -x "$_cand" ] && TEST=$_cand
+fi
 [ -x "$BASE" ] || die "not executable: $BASE"
 [ -x "$TEST" ] || die "not executable: $TEST"
 [ -f "$CORPUS" ] || die "missing corpus: $CORPUS"

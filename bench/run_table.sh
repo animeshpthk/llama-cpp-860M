@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The compact table: master vs our patched build, prefill / decode / mean KLD / p99.9 KLD.
-#
-# p99.9 needs >=1000 positions, so the gate runs with top-32k probs (not the full
-# 248k vocab) to keep it to ~20 min instead of ~3 h. The tail is slightly biased
-# low; the mean is unaffected at this magnitude.
+# The compact table: master vs our patched build, prefill / decode / upstream KLD.
+# Set TABLE_TAG to keep sessions apart, e.g. TABLE_TAG=f7.
 set -u
 ROOT=/var/home/fine/llama-swap/bench/direct
-BASE=$ROOT/src/llama-base-new/build-base/bin/llama-server
-FULL=$ROOT/src/llama-keeper-new/build-keeper/bin/llama-server
+PREFIX=${TABLE_TAG:-table}
+BASE=${BASE_BIN:-$ROOT/src/llama-base-new/build-base/bin/llama-server}
+FULL=${FULL_BIN:-$ROOT/src/llama-keeper-new/build-keeper/bin/llama-server}
+BASE_PPL=$(dirname "$BASE")/llama-perplexity
+FULL_PPL=$(dirname "$FULL")/llama-perplexity
 cd "$ROOT"
 
 cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 3; }
@@ -36,14 +36,14 @@ dec() {
 echo "=== table start $(date -Is) ==="
 for pair in "master $BASE" "full $FULL"; do
   set -- $pair
-  pf "table-$1-64k"  "$2" 65536  131072
-  pf "table-$1-128k" "$2" 131072 178688
-  dec "table-dec-$1" "$2"
+  pf "$PREFIX-$1-64k"  "$2" 65536  131072
+  pf "$PREFIX-$1-128k" "$2" 131072 178688
+  dec "$PREFIX-dec-$1" "$2"
 done
 
 echo; echo "### upstream KLD (c 512, 4 chunks) $(date -Is)"
 cleanup
-bash "$ROOT/kld_upstream.sh" --base "$BASE" --test "$FULL" --tag table \
+bash "$ROOT/kld_upstream.sh" --base "$BASE_PPL" --test "$FULL_PPL" --tag "$PREFIX" \
   --ctx 512 --chunks 4 --force || echo "KLD FAILED"
 cleanup
 
@@ -51,11 +51,12 @@ cleanup
   echo
   echo "=== compact table $(date -Is) ==="
   python3 - <<'PY'
-import json, statistics as st
+import json, os, statistics as st
+prefix = os.environ.get("TABLE_TAG", "table")
 rows = [json.loads(l) for l in open("/var/home/fine/llama-swap/bench/direct/results/runs.jsonl")]
-pf = [r for r in rows if str(r.get("label","")).startswith("table-") and r.get("kind","").startswith("append")]
+pf = [r for r in rows if str(r.get("label","")).startswith(prefix+"-") and r.get("kind","").startswith("append")]
 dec = [json.loads(l) for l in open("/var/home/fine/llama-swap/bench/direct/results/decode.jsonl")]
-dec = [r for r in dec if str(r.get("label","")).startswith("table-dec-")]
+dec = [r for r in dec if str(r.get("label","")).startswith(prefix+"-dec-")]
 for depth in (65536, 131072):
     m = [r["pp"] for r in pf if "master" in r["label"] and r["depth"] == depth]
     f = [r["pp"] for r in pf if "-full-" in r["label"] and r["depth"] == depth]
@@ -70,7 +71,7 @@ if md and fd:
     if a: print(f"decode delta: {100*(b/a-1):+.1f}%")
 PY
   echo
-  tail -8 "$ROOT/results/kld-table-summary.txt" 2>/dev/null
+  tail -8 "$ROOT/results/kld-$PREFIX-summary.txt" 2>/dev/null
 } | tee -a "$ROOT/results/compact-table.txt"
 
 echo "=== table done $(date -Is) ==="

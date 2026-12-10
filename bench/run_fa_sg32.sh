@@ -14,6 +14,7 @@ SRC=$ROOT/src
 NEW=$SRC/llama-keeper-new/build-keeper/bin/llama-server
 FA=$SRC/llama-fasg
 BIN=$FA/build-fasg/bin/llama-server
+BIN_PPL=$(dirname "$BIN")/llama-perplexity
 cd "$ROOT"
 
 export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"
@@ -81,7 +82,7 @@ unset GGML_VK_FA_SG32
 # --- quality: same binary, env off vs on ------------------------------------
 echo; echo "### kld gate sg32 $(date -Is)"
 cleanup
-bash "$ROOT/kld_upstream.sh" --base "$BIN" --test "$BIN" \
+bash "$ROOT/kld_upstream.sh" --base "$BIN_PPL" --test "$BIN_PPL" \
   --env-test "GGML_VK_FA_SG32=1" --tag sg32 --ctx 512 --chunks 4 --force \
   || echo "KLD FAILED"
 cleanup
