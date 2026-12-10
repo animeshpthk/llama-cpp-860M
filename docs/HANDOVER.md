@@ -84,14 +84,19 @@ Metric rules learned the hard way:
   q4_0 238.3, iq4_nl 238.8, q5_1 238.7, q4_1 239.7, q5_0 240.2 — all within
   ~1.5%, ~12% above the dense q8_0 (210.5). KV type is free at this depth.
 - **Vulkan attribution, 64K prefill, median block (36 blocks):** FA 20.3% at
-  13.3 TFLOPS (87% FP16); LIGHTNING_INDEXER 11.8%; MoE gate_up 11.1%; dense
+  13.3 TFLOPS dense-equivalent (time-weighted 66% sparse / 53% dense of the
+  12.3 FP16 roofline; 67% at the deepest dense block; the old 87% was the
+  last 4-token block, 10.7/12.3); LIGHTNING_INDEXER 11.8%; MoE gate_up 11.1%; dense
   MUL_MAT q5_K 9.8%; MoE down 6.6%; GDN 4.8%. MoE is 17.7%, bandwidth-bound
   (142.6/151.0 MB at 56.8/46.3 GB/s), not 1.5% of int8. The earlier 27.4%/FA
   4.9% was the final 4-token block.
 - **Decode 64K:** MUL_MAT_VEC q8_0 19.9%, q6_K 16.5%, q5_K 10.7%; indexer 8.5%,
   get_rows 8.1%, MoE 13.7%, FA 2.9%. Same matvec class.
-- **Sparse vs dense prefill:** FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75; sparse
-  reduces the FA cost, the matvec/MoE class stays the bottleneck.
+- **Sparse vs dense prefill:** FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75 (median
+  block = 59%/47% of 12.3; time-weighted 66%/53%). Sparse cuts FA time 20%
+  overall and 39% at the deepest block; its reported TFLOPS is dense-equivalent
+  (skipped blocks counted), so it is not a literal utilisation. The matvec/MoE
+  class stays the bottleneck.
 - **Iteration 1 (vk-tune):** MMQ ID dead-row skip; MoE gate_up -11.2% (single-op
   -14%), prefill +0.5% (noise), GPU time -1.2%, KLD control-identical.
 

@@ -47,6 +47,28 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   -4.1% on gate_up / +6.6% on down: a wash below the ~1.5% resolution. MoE tile
   tuning is **plateaued**; further gain needs K-parallel/persistent workgroups
   or a matvec-style row streamer.
+- **Iteration 3 plan (`results/TUNING-PLAN-iter3.md`):** indexer is 79% of the
+  target deficit. Corrected shape: n_kv = ctx/4 = 16,896 pooled blocks (not
+  65,536), head dim 128, n_heads 4, n_tokens 512; K is **f32** because
+  `ggml_get_rows` materialises the pooled q8_0 cache as f32 (512 B/key), so the
+  indexer moves 606 MB/call, 554 MB of it K, at 21.9 GB/s (21% of 105) =
+  4.8x off the 5.77 ms roofline. Primary change: **BT 8 -> 32** token tile
+  (two pipelines, BT=8 kept for n_tokens < 32), which cuts K 4x and raises ILP
+  4x; bit-identical per-(key,token) accumulation, so KLD must be
+  control-identical. Expected 50-70% op-level, +5-8% end-to-end at 64K.
+  TOP_K (42 ms/block) and TOP_K_MASK (15 ms) are next, not this iteration.
+- **Iteration 3 status:** implementer built the BT=32 tile
+  (`results/vk-tune3-bt32.diff`, 264/264 LIGHTNING_INDEXER, 534/534 TOP_K,
+  38/38 TOP_K_MASK); reviewer **ACCEPT** (`results/TUNING-VERDICT-iter3.md`) with
+  one tester addition (BT=32 partial-token-tile KLD at `--ctx 2148`). Tester
+  `ses_da0cc03d2ffej6FINTQtyi9ujy` (`#low`) is running the runbook plus that
+  arm. Commit only after the evidence meets the accept criteria.
+- **FA correction:** FA is **53-66%** of the 12.3 FP16 roofline time-weighted
+  (median 59%/47%, deepest dense 67%), not 87%; the 87% was the old 4-token
+  last block (10.7/12.3). FA is back in scope: the fork already has UMA/
+  FA2-style tuning (`double_block_rows` on UMA RDNA3, `flip` for f16 KV,
+  16-col blocks at hsk>=256, split-K/interleave, f16acc), so the first move is a
+  sweep of those knobs on the 512x67k q8_0 shape, not a port.
 - **Corrected attribution, 64K prefill, median block (36 blocks):**
 
 | op | share | achieved |
@@ -151,15 +173,16 @@ Do not run 1-4 concurrently with the writer; the tester requires an idle GPU.
 
 ## Next actions
 
-1. Spawn the **planner** for iteration 3: `LIGHTNING_INDEXER` + `TOP_K` +
-   `TOP_K_MASK` (14% of 64K prefill and rising; no roofline model yet). Planner
-   writes `results/TUNING-PLAN-iter3.md`, no code/bench.
-2. Then implementer (high) -> reviewer (high). If the implementer's measurement
-   falsifies the plan, it returns to the planner; if the reviewer says revise,
-   back to the implementer; approve -> tester (`#low`) only.
-3. After the tester's evidence, planner re-ranks: indexer, then dense q5_K
-   (9.8%), then a structural MoE change (K-parallel/persistent workgroups) if it
-   is still worth it.
+1. Implementer `ses_da0e1316affelBStgyyfG7RF9u` is building iteration 3 (BT=32
+   indexer tile). When it reports: read `results/vk-tune3-bt32.diff` and its
+   test evidence, then spawn the reviewer (high) with plan + diff. Reviewer
+   accept -> tester (`#low`) with `TAG=iter3 DEEP=1 OP=LIGHTNING_INDEXER`;
+   revise -> implementer; reject -> planner.
+2. If the implementer returns implement -> plan (snag), re-plan the indexer
+   with the measured blocker; do not start a different optimisation.
+3. After the tester's evidence, planner re-ranks: indexer follow-up (q8_0 K
+   stream, 4x fewer bytes) or TOP_K (2nd deficit, route k>=256 to radix select),
+   then TOP_K_MASK, then dense q5_K.
 4. Commit an iteration to `vk-tune` only after reviewer accept plus tester
    evidence matching the accept criteria.
 5. RGP/umr only if host root becomes available; otherwise rely on the DRAM and

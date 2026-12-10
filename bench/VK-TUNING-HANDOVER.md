@@ -51,7 +51,7 @@ now groups by op type and uses the median block.
 
 | op | time | achieved | roofline | fraction |
 |---|---:|---:|---:|---:|
-| `FLASH_ATTN_EXT` | 20.3% | 13.3 TFLOPS | 12.3 TFLOPS FP16 | 87% (out of scope) |
+| `FLASH_ATTN_EXT` | 20.3% | 13.3 TFLOPS* | 12.3 TFLOPS FP16 | 66% sparse / 53% dense, time-weighted |
 | `LIGHTNING_INDEXER` | 11.8% | | | |
 | `MUL_MAT_ID iq4_xs` (MoE gate_up) | 11.1% | 3.04 TFLOPS | 128 GB/s stream | ~45% of achievable |
 | `MUL_MAT q5_K` (dense FFN) | 9.8% | 3.5 TFLOPS | 24.6 TOPS int8 | 14% |
@@ -62,8 +62,14 @@ now groups by op type and uses the median block.
 | `MUL` / `TOP_K` / `RMS_NORM_MUL` / `HC_POST` | ~9% | | | |
 
 The MoE is **17.7%** of prefill and streams 142.6/151.0 MB per op at
-56.8/46.3 GB/s (128 peak). It is **bandwidth-bound**, not 1.5% of int8. The FA
-is at 87% of the FP16 peak and out of scope.
+56.8/46.3 GB/s (128 peak). It is **bandwidth-bound**, not 1.5% of int8.
+
+*The FA reported GFLOPS is dense-equivalent: sparse skips blocks but the
+logger still counts them, so 13.3 TFLOPS is an overcount (it exceeds the 12.3
+peak). Time-weighted over the 137 prefill blocks: sparse 8.14 TFLOPS (66%),
+dense 6.49 (53%); median block 7.26/5.75 (59%/47%); deepest dense block 8.21
+(67%). The old 87% was the 4-token last block (10.7/12.3). **FA is back in
+scope.**
 
 Decode 64K is the matvec class: `MUL_MAT_VEC q8_0` 19.9%, `q6_K` 16.5%, `q5_K`
 10.7%, indexer 8.5%, get_rows 8.1%, MoE 13.7%, FA 2.9%. Sparse vs dense
@@ -96,17 +102,18 @@ to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
 
 ## Target order
 
-1. **`LIGHTNING_INDEXER` + `TOP_K` + `TOP_K_MASK`** (14% and rising with depth;
-   no roofline model exists). One WG per (64 keys x 8 tokens) tile, ~65k WGs per
-   call at 64K, 10 calls per ubatch; f16 q.k over the index head dim with a mask
-   add; then TOP_K over ~16k keys and TOP_K_MASK. Model FLOPs/bytes per op, DRAM
-   probe, then a WG-shape sweep (8x64 / 16x64 / 8x128).
-2. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8). Same MMQ family,
-   no ID complication.
-3. **MoE structural change** (17.7%, 57/46 GB/s vs ~105 achievable). Tile
-   knobs are exhausted; this needs K-parallel/persistent workgroups or a
-   matvec-style row streamer, so it is a larger project.
-4. **FA** is 20.3% at 87% of the FP16 peak; out of scope.
+1. **`LIGHTNING_INDEXER`** (BT=32 tile in test now) **+ `TOP_K` + `TOP_K_MASK`**
+   (14% and rising). Indexer: correct shape n_kv = ctx/4 = 16,896 blocks, head
+   dim 128, 4 heads, K f32 via `GET_ROWS`; 606 MB/call at 21.9 GB/s. TOP_K 42
+   ms/block, MASK 15 ms. After this: indexer q8_0 K stream or TOP_K radix.
+2. **FA** (29% of the deepest block, 53-66% of peak). The fork already has the
+   UMA/FA2-style knobs: `double_block_rows` on UMA RDNA3, `flip` for f16 KV,
+   16-col blocks at hsk>=256, split-K/interleave, f16acc. First a sweep of those
+   on 512x67k q8_0 (env: `GGML_VK_DISABLE_COOPMAT`, `GGML_VK_FORCE_FA_FLIP`,
+   `GGML_VK_DISABLE_FA_FLIP`), then a structural rewrite only if it stalls.
+3. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8).
+4. **MoE structural change** (17.7%, 57/46 GB/s vs ~105). Tile knobs are
+   exhausted; needs K-parallel/persistent workgroups or a row streamer.
 
 Decode's worst op is `MUL_MAT_VEC q6_K`/`q8_0` at 142-166 GFLOPS and
 `MUL_MAT_VEC f32` at 34.8; same bandwidth/latency story with n=1.
