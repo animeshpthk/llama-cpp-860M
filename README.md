@@ -33,12 +33,12 @@ Vulkan, balanced profile, q8_0 KV unless noted:
 
 | arm | 64K depth | 128K depth |
 |---|---:|---:|
-| prefill, sparse on (q8_0) | 236.6 | 200.2 |
-| prefill, sparse off (q8_0) | 210.5 | 165.0 |
-| decode (q8_0) | 18.9 | — |
+| prefill, sparse on (q8_0) | 238.3 | 201.0 |
+| prefill, sparse off (q8_0) | 210.7 | 171.0 |
+| decode (q8_0) | 19.0 | — |
 
-KV type at 64K with sparse on (keeper + transpose): q8_0 236.6, q4_0 238.3,
-iq4_nl 238.8, q5_1 238.7, q4_1 239.7, q5_0 240.2 — all within ~1.5%. At this
+KV type at 64K with sparse on (3 reps, `3a4d30417`): q8_0 241.0, q5_1 240.5,
+iq4_nl 240.4, q4_1 240.1, q5_0 239.9, q4_0 238.1 — all within 1.2%. At this
 depth the KV type is free; pick by quality/size (`iq4_nl` is q4_0-sized with
 better quality).
 

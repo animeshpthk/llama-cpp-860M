@@ -11,8 +11,10 @@
 # before the 06:20 GPU stop. Build first, then one arm per KV type, 2 reps.
 set -u
 ROOT=/var/home/fine/llama-swap/bench/direct
-T=$ROOT/src/llama-keeper-kv
-B=$T/build-kvsparse/bin
+T=${KV_TREE:-$ROOT/src/llama-keeper-kv}
+B=${KV_BUILD:-$T/build-kvsparse}/bin
+REPS=${KV_REPS:-2}
+TAG=${KV_TAG:-kvsparse}
 LOG=$ROOT/results/kvsparse.log
 cd "$ROOT"
 exec >>"$LOG" 2>&1
@@ -53,8 +55,8 @@ for kv in q8_0 q4_0 iq4_nl q5_1 q4_1 q5_0; do
   unset GGML_VK_FA_SPARSE_PREFILL_DISABLE GGML_VK_FA_SPARSE_PREFILL_RATIO
   echo "### kvsparse $kv"
   LLAMA_SERVER_BIN="$B/llama-server" timeout 900 python3 prefill_ab.py \
-    --label "kvsparse-$kv-64k" --ctx 131072 --ckpt 8 --cache-ram 512 \
-    --no-warmup --depth 65536 --reps 2 --cold-reps 0 --ctk "$kv" --ctv "$kv" \
+    --label "$TAG-$kv-64k" --ctx 131072 --ckpt 8 --cache-ram 512 \
+    --no-warmup --depth 65536 --reps "$REPS" --cold-reps 0 --ctk "$kv" --ctv "$kv" \
     || echo "ARM FAIL: $kv"
 done
 cleanup
@@ -63,9 +65,10 @@ cleanup
   echo
   echo "=== kvsparse summary $(date -Is) ==="
   python3 - <<'PY'
-import json, statistics as st
+import json, os, statistics as st
+tag = os.environ.get("KV_TAG", "kvsparse") + "-"
 rows = [json.loads(l) for l in open("/var/home/fine/llama-swap/bench/direct/results/runs.jsonl")]
-rows = [r for r in rows if str(r.get("label", "")).startswith("kvsparse-")]
+rows = [r for r in rows if str(r.get("label", "")).startswith(tag)]
 by = {}
 for r in rows:
     by.setdefault(r["ctk"], []).append(r["pp"])

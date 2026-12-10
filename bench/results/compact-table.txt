@@ -26,3 +26,19 @@ corrected master-vs-full, 200 fresh positions (top-8k):
   KLD mean=0.002661 median=0 p99=0.034926 max=0.236911
   re-batching floor: JSD 0.001203 / KLD 0.005105
   -> below the floor on the mean, heavier tail than the floor
+
+=== compact table 2026-12-10T09:37:45+05:30 ===
+prefill  65536: master  210.7  full  238.3  +13.1%
+prefill 131072: master  171.0  full  201.0  +17.6%
+decode 65536 : f7-dec-master      tg=18.75
+decode 65536 : f7-dec-full        tg=19.02
+decode delta: +1.5%
+
+Mean ln(PPL(Q)/PPL(base))     :   0.000001 ±   0.000004
+Mean PPL(Q)/PPL(base)         :   1.000001 ±   0.000004
+Mean PPL(Q)-PPL(base)         :   0.000002 ±   0.000009
+Mean    KLD:  -0.000000 ±   0.000000
+Maximum KLD:   0.000043
+99.9%   KLD:   0.000042
+Median  KLD:  -0.000000
+Same top p: 100.000 ± 0.000 %
