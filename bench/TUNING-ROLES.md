@@ -16,6 +16,28 @@ Only the tester touches the GPU. The tester runs a script and records; the
 planner does the analysis. The reviewer checks the plan and the diff; the
 planner checks the verdict and the evidence.
 
+## Loop transitions
+
+The loop is a state machine, not a one-way chain:
+
+- **plan -> implement.** The plan is a hypothesis plus a test contract.
+- **implement -> plan** (not forward) when the work invalidates the plan: the
+  measurement contradicts the hypothesis, the mechanism cannot be built as
+  specified, the fix requires changing shapes/arith the plan did not cover, or
+  the remaining win is below the protocol's resolution. The implementer stops,
+  reports the snag, and does not improvise a new direction.
+- **implement -> review.** Only a built, correctness-tested diff goes forward.
+- **review -> test** on **accept**. This is the only path to the GPU.
+- **review -> implement** on **revise**: the plan is sound, the diff is not.
+- **review -> plan** on **reject**: the hypothesis, target ranking or accept
+  criteria are wrong, so a better plan is needed before more code.
+- **test -> plan** always. The tester reports raw evidence and stops; the
+  planner interprets it and decides the next target (including "no change,
+  re-rank").
+
+Never skip a state to save time: testing an unaccepted diff wastes the one GPU
+owner, and implementing a plan the reviewer would reject wastes the next round.
+
 ## Planner (high effort)
 
 Read, in order: `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,
@@ -77,4 +99,6 @@ bash /var/home/fine/llama-swap/bench/direct/run_tuning_evidence.sh
 The script refuses to run unless the platform profile is `balanced` and the GPU
 DPM is `auto`, and refuses if a server is already on port 18080. It writes
 `results/TUNING-EVIDENCE-<iter>.md` and the log. Report the exit status and the
-artifact paths. If it aborts, report the abort and do not fix anything.
+artifact paths. If it aborts, report the abort and do not fix anything: a
+missing/broken binary goes back to the implementer, a bad precondition or an
+under-specified plan goes back to the planner.

@@ -74,6 +74,15 @@ Iteration 1 (committed on `vk-tune`): MMQ ID dead-row skip; MoE gate_up
 -11.2% (single-op -14%), q4_K down -2.4% (single-op -11%), end-to-end +0.5%
 (noise), GPU time -1.2%, KLD control-identical, 1518/1518 tests.
 
+Iteration 2 (rejected, no code): `amdgpu_top` during the single iq4_xs MoE op
+reads 24.1 GB/s at 66% duty, ~36 GB/s duty-corrected, against the 29.8 GB/s the
+op needs if every weight byte is read once. The 64-byte-burst hypothesis is
+falsified; a cross-type sweep shows time tracks unpack cost, not bytes. The
+narrow-BN ID tile (BM=128, BN=32/64, own `BK_STEP`, `constant_id 13`) builds and
+is numerically inert, but the server says BN=32 is 12-14% slower and BN=64 is
+-4.1% gate_up / +6.6% down: a wash. MoE **tile** tuning is plateaued; the gap
+to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
+
 ## Roofline rules
 
 - Compute-bound (GEMM, MMQ, FA): FP32 6.144 TFLOPS, FP16 12.3 TFLOPS,
@@ -87,17 +96,16 @@ Iteration 1 (committed on `vk-tune`): MMQ ID dead-row skip; MoE gate_up
 
 ## Target order
 
-1. **MoE stream efficiency** (17.7%, ~45% of achievable bandwidth). Measure the
-   actual DRAM read with `amdgpu_top` during the op. The prime suspect is the
-   32-byte-per-K-iteration row consumption against a 64-byte DRAM burst across
-   ~2000 row streams. Try a dedicated narrow-BN ID tile (`BM=128, BN=32,
-   BK_STEP=4`, 128 contiguous bytes per row per iteration) selected when
-   `rows_per_expert <= 32`; this needs its own pipeline because `BK_STEP` is
-   per-shader.
-2. **`LIGHTNING_INDEXER` + `TOP_K`** (14%, growing with depth). Never analysed;
-   bigger than the MoE residual.
-3. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8). Same MMQ family,
+1. **`LIGHTNING_INDEXER` + `TOP_K` + `TOP_K_MASK`** (14% and rising with depth;
+   no roofline model exists). One WG per (64 keys x 8 tokens) tile, ~65k WGs per
+   call at 64K, 10 calls per ubatch; f16 q.k over the index head dim with a mask
+   add; then TOP_K over ~16k keys and TOP_K_MASK. Model FLOPs/bytes per op, DRAM
+   probe, then a WG-shape sweep (8x64 / 16x64 / 8x128).
+2. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8). Same MMQ family,
    no ID complication.
+3. **MoE structural change** (17.7%, 57/46 GB/s vs ~105 achievable). Tile
+   knobs are exhausted; this needs K-parallel/persistent workgroups or a
+   matvec-style row streamer, so it is a larger project.
 4. **FA** is 20.3% at 87% of the FP16 peak; out of scope.
 
 Decode's worst op is `MUL_MAT_VEC q6_K`/`q8_0` at 142-166 GFLOPS and
@@ -207,9 +215,12 @@ the planner checks the evidence and the verdict.
 - Start from the `#33412` codegen branch: it was rejected (KLD 0.0125 above the
   floor).
 
-## First tasks (iteration 2)
+## First tasks (iteration 3)
 
-1. Continue from the committed `vk-tune` tip; iteration 1 is in the branch.
-2. Measure the MoE DRAM read with `amdgpu_top` during the op.
-3. Implement the narrow-BN ID tile when `rows_per_expert <= 32`; bench and gate.
-4. If the MoE plateaus, profile `LIGHTNING_INDEXER`/`TOP_K`.
+1. Continue from the committed `vk-tune` tip; iteration 1 is in the branch and
+   iteration 2 carried no code.
+2. Planner: build the per-op model for the indexer, TOP_K and TOP_K_MASK and
+   write `results/TUNING-PLAN-iter3.md`.
+3. Implementer: the WG-shape/selection change the plan names; build and
+   correctness only.
+4. Reviewer gates; tester only after accept.
