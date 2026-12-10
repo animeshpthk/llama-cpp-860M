@@ -1,0 +1,144 @@
+# HANDOFF — current state
+
+Updated **2026-12-10 13:37 IST**. Entry point after a context compaction. Read
+this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
+(project results and history).
+
+## Project state
+
+- **Base `f7c9e791e`.** `master` tracks upstream 1:1 (schedule + a push-to-`main`
+  fallback, because the fork schedule was not firing).
+- **Branches:** `main` `f5d12bb36` (harness, corrected attribution, report);
+  `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5` (7 patches);
+  `vk-tune` `e41f2db0e` (tuning branch, iteration 1 at `66a923970`).
+- All seven patches apply to `f7c9e791e`; the sparse patch applies
+  independently. No upstream PR opened.
+- **Comments posted, no replies yet:**
+  - #33836: https://github.com/ggml-org/llama.cpp/issues/33836#issuecomment-7573085436
+  - #30738: https://github.com/ggml-org/llama.cpp/pull/30738#issuecomment-7573464009
+- **#33412 rejected:** +2.4% prefill at 64K and +2.4% decode, but -0.5% at 128K
+  and KLD mean 0.0125 (max 0.42, top-p 97.94%), above the 0.0114 re-batching
+  floor. Do not start from it.
+- **Model:** Qwen4-35B-A3B IQ4_XS. 40 used layers, 10 full-attention and 30 GDN
+  (1:3); block 40 is MTP and is not executed. `block_count=41`,
+  `nextn_predict_layers=1`.
+- **Quality gate:** `kld_upstream.sh`. Control (same binary) mean 0, max 4.3e-5,
+  top-p 100%, PPL 1.992636; re-batching floor mean 0.011436, max 0.465,
+  top-p 97.549%. Stock balanced, `power_dpm=auto`. No power tuning in the repo.
+
+## Active tuning
+
+- **Writer subagent:** `ses_da172ba96ffe7JuihdUKPCeJoH`, iteration 2 running
+  (MoE DRAM measurement + narrow-BN expert tile).
+- Worktree: `src/llama-vk-tune` (detached at `origin/vk-tune`). Build flags in
+  the handover. Baseline for A/B: `src/llama-keeper-f7/build-keeper/bin/llama-server`.
+- **Iteration 1** (`66a923970`): MMQ `MUL_MAT_ID` dead-row skip. MoE gate_up
+  -11.2% per op (single-op -14.0%), q4_K down -2.4% (single-op -11.0%),
+  end-to-end +0.5% (noise), GPU time -1.2%, KLD control-identical, 1518/1518
+  tests. Generic, memory-only, no dispatch change.
+- **Corrected attribution, 64K prefill, median block (36 blocks):**
+
+| op | share | achieved |
+|---|---:|---:|
+| `FLASH_ATTN_EXT` | 20.3% | 13.3 TFLOPS (87% FP16) |
+| `LIGHTNING_INDEXER` | 11.8% | |
+| MoE gate_up (`MUL_MAT_ID iq4_xs`) | 11.1% | 3.04 TFLOPS |
+| dense `MUL_MAT q5_K` | 9.8% | 3.5 TFLOPS |
+| MoE down (`MUL_MAT_ID q4_K`) | 6.6% | 2.57 TFLOPS |
+| `GATED_DELTA_NET` | 4.8% | |
+
+  MoE is **17.7%**, bandwidth-bound: 142.6/151.0 MB per op at 56.8/46.3 GB/s
+  (128 peak). It is not 1.5% of int8.
+- **Decode 64K:** `MUL_MAT_VEC q8_0` 19.9% (142 GFLOPS/s), `q6_K` 16.5% (166),
+  `q5_K` 10.7% (268), indexer 8.5%, get_rows 8.1%, MoE 13.7%, FA 2.9% at 7,038.
+- **Sparse vs dense prefill:** FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75. Sparse
+  reduces the FA cost; the matvec/MoE class stays the bottleneck.
+- **Parser trap:** the last `GGML_VK_PERF_LOGGER` block is the final health/decode
+  step. `parse_vk_perf.py` now groups by op type, aggregates the prefill blocks
+  and uses the median block; the last block is used for decode only.
+  `plot_results.py` writes `results/report.html` (inline SVG, no matplotlib).
+- **Target order:** 1) MoE stream efficiency (narrow-BN ID tile `BM=128, BN=32,
+  BK_STEP=4` when `rows_per_expert <= 32`; needs its own pipeline); 2)
+  `LIGHTNING_INDEXER` + `TOP_K` (14%, growing); 3) dense `q5_K` (9.8%, 14% int8);
+  FA out at 87% of peak.
+- **Projection:** 15-30% prefill (1.15-1.3x), 20-30% decode. Fusion is a
+  second-order 5-10% (MoE FFN, indexer/top_k memory-only; the `#33412` epilogue
+  is rejected). The first iteration's op-level 11% is real; the end-to-end is
+  small because the op is 11% of prefill.
+
+## Plan / implement / review / test loop
+
+Four fresh contexts, file handoff, one GPU owner. Planner (high effort) reads
+the handover and attribution, writes `TUNING-PLAN-<iter>.md`; implementer (high)
+writes the diff and builds; reviewer (high) checks the plan and diff, writes
+`TUNING-VERDICT-<iter>.md`; tester (reasoning off/low) runs the scripted A/B,
+KLD and tests, writes `TUNING-EVIDENCE-<iter>.md`, and does no analysis. Loop:
+plan -> implement -> review -> test -> plan. Only the tester touches the GPU.
+An iteration is committed only after the reviewer accepts and the tester's
+evidence matches the plan's accept criteria.
+
+- Role prompts and artifact contract: `docs/TUNING-ROLES.md`.
+- Tester runbook: `run_tuning_evidence.sh` (refuses non-stock profile, port
+  18080 in use, or any other bench/gate process). Run it as:
+  `BASE_BIN=src/llama-keeper-f7/build-keeper/bin/llama-server
+  TEST_BIN=src/llama-vk-tune/build/bin/llama-server TAG=iterN [DEEP=1]
+  [OP=MUL_MAT_ID] bash run_tuning_evidence.sh`
+- Effort: planner/implementer/reviewer high; tester the lowest reasoning
+  variant (`#low` on this provider), prompt forbids analysis.
+
+### Spawning the roles (post-compaction)
+
+Each is a `subagent` call with `agent: "general"`, fresh context, and the prompt
+must restate the constraints (stock config, no model-shape hardcoding, no PRs or
+comments, KLD gate, one GPU owner):
+
+1. Planner: "Read `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,
+   `results/vulkan-attribution*.txt` and the last evidence/verdict. Write
+   `results/TUNING-PLAN-<iter>.md` per `docs/TUNING-ROLES.md`. Do not code or
+   bench."
+2. Implementer: "Implement `results/TUNING-PLAN-<iter>.md` in
+   `src/llama-vk-tune`, build, run `test-backend-ops test -o <op>`, report the
+   diff and binary path. Do not bench."
+3. Reviewer: "Review the plan and the diff per `docs/TUNING-ROLES.md`. Write
+   `results/TUNING-VERDICT-<iter>.md`. Do not code or bench."
+4. Tester (`#low`): "Run the runbook exactly; do not analyse. Report exit codes
+   and artifact paths." Only after it reports do we commit the iteration.
+
+Do not run 1-4 concurrently with the writer; the tester requires an idle GPU.
+
+## Instruments
+
+- Rootless: `amdgpu_top` (DRAM, queue, clocks, power, throttle), `radeontop`
+  (steambox `extra`), `vulkaninfo` (steambox, installed), `RADV_DEBUG`.
+- `umr`: Arch AUR/source, needs `/sys/kernel/debug` or `/dev/mem`. Debugfs is not
+  mounted, `perf_event_paranoid=3`, and distrobox is rootless, so it cannot read
+  the host GPU registers. RGP is GPUOpen tarball/AUR; RADV/GPA support is the
+  open question; check `VK_AMD_gpa_interface` with `vulkaninfo` when idle.
+  Per-CU occupancy requires host root (mount debugfs, run `umr`/RGP on the host).
+
+## Gotchas
+
+- **The last perf block is not the prefill.** Use the median/aggregate; the
+  parser fix is in `main` `f5d12bb36`.
+- **Rank by the right roofline.** Matvec and the MoE expert stream are
+  bandwidth-bound; the FA and the dense GEMMs are compute-bound. The FA is at
+  87% of FP16 and out of scope.
+- **Stock config only.** No power-profile changes; the personal tuning discussion
+  is not in the repo.
+- **Do not build during a benchmark arm**, and do not run GPU benches while the
+  writer subagent is active.
+- **`sync-master` schedule was not firing**; the push-to-`main` trigger is the
+  fallback.
+- **The custom KLD harness is archived** (`archive/kld-custom/`); the only gate is
+  upstream `llama-perplexity --kl-divergence` via `kld_upstream.sh`.
+
+## Next actions
+
+1. Wait for the writer's iteration 2 background result; read
+   `results/vk-tune-*` and the worktree. Do not poll the subagent.
+2. Spawn the reviewer with the checklist; accept, revise or reject.
+3. Continue the target order: MoE narrow-BN, then indexer/TOP_K, then dense q5_K.
+4. If the writer's change wins, commit it to `vk-tune` after the review.
+5. RGP/umr only if host root becomes available; otherwise rely on the DRAM and
+   op-level timings.
+6. Watch #33836 and #30738 for replies; no PR without the user's approval.
