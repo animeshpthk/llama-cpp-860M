@@ -8,8 +8,16 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
 
 - **Open PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
   `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
-  Open, MERGEABLE, maintainer edits allowed. Base `master` `d3178706c4`; head
-  `animeshpthk:kv/fastpath` `c10119e4e5`; 7 files +160/-15.
+  Open, MERGEABLE, `mergeStateStatus: BLOCKED` (REVIEW_REQUIRED), no reviews,
+  no comments, no code changes since `c10119e4e5`. Base `master` `d3178706c4`;
+  head `animeshpthk:kv/fastpath` `c10119e4e5` == local `kv/fastpath`; 1 commit,
+  7 files, +160/-15. **CI has not run:** all 11 substantive workflows are
+  `action_required` (first-time contributor gate), so a maintainer must approve
+  and run before any check exists. Current master `e43fe3ba5c` (2026-12-11);
+  PR is 4 behind, `rebaseable: true`, no conflict; only #34092 touches
+  `ggml-vulkan.cpp` and not the pipeline registration. Pending reviewer
+  `ggerganov`. No competing PR on these shaders (#34352 is iq4_nl mat-vec and
+  only shares aux files).
 - **Iteration 4 (FA sparse direct gather): closed and archived; instruction-bound.**
   Numerics are clean (16K PPL identical 1.3573, ctx-512 KLD bit-identical, mean
   0, max 4.6e-5, top-p 100%, FLASH_ATTN_EXT 6159/6159). The patch removes the
