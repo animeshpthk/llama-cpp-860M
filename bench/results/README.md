@@ -4,19 +4,19 @@ Per-iteration evidence. The current iteration stays at the top level; older
 iterations move to `archive/`; PR and issue drafts live in `drafts/` and are not
 committed to the fork.
 
-## Current: iter4 (FA sparse direct gather)
+## Current: iter5 (dense int8 MMQ)
 
-- `TUNING-PLAN-iter4.md` — plan and accept criteria.
-- `TUNING-VERDICT-iter4.md` — review/re-review verdict.
-- `TUNING-EVIDENCE-iter4.md` — tester evidence.
-- `tuning-evidence-iter4.log`, `logs/` — raw logs.
+No evidence yet. Iter4 is archived.
+
+## Archived: iter4 (FA sparse direct gather) - rejected
+
+- `archive/iter4/` — plan, verdict, evidence.
+- `logs/deep-probe-*` — 16K/64K/128K tipping-point probe.
 - `kld-iter4*`, `vulkan-attribution-ev-iter4-*`, `vulkan-timings-ev-iter4-*`.
-- `logs/deep-probe-*` — 64K/128K tipping-point probe.
 
-Result so far: numerics clean (16K PPL identical 1.3573, ctx-512 KLD
-bit-identical, FLASH_ATTN_EXT 6159/6159); performance failed at 16K (FA 40.76
-vs 36.99 ms/call, pp512 -2.0%). The 64K/128K probe decides whether the gather
-ever wins.
+Numerics were clean; performance failed at every depth. FA per call: 16K
+40.76 vs 36.99 ms (+10.2%), 64K 49.09 vs 45.29 (+8.4%), 128K 53.52 vs 48.42
+(+10.5%). pp512: -2.0%, -3.9%, -2.0%. Branch deleted.
 
 ## Archive
 

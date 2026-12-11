@@ -652,3 +652,14 @@ is numerically inert, but the server says BN=32 is 12-14% slower and BN=64 is
 -4.1% gate_up / +6.6% down: a wash. MoE **tile** tuning is plateaued; the gap
 to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
 
+
+
+## iter4 (2026-12-11): FA sparse direct gather - rejected
+
+The direct q8_0 gather skipped the f16 scratch on the sparse prefill path and
+cut gather bytes 2.15 -> 1.14 GB/layer. Numerics were clean: 16K PPL identical
+1.3573, ctx-512 KLD mean 0/max 4.6e-5/top-p 100%, FLASH_ATTN_EXT 6159/6159.
+Performance failed: FA per call 40.76 vs 36.99 ms at 16K (+10.2%), 49.09 vs
+45.29 at 64K (+8.4%), 53.52 vs 48.42 at 128K (+10.5%); pp512 -2.0%, -3.9%,
+-2.0%. The 272 B rows stream below the f16 scratch, so the byte cut did not
+pay. No tipping point in the usable range. The branch was deleted.

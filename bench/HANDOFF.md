@@ -10,13 +10,15 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
   `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
   Open, MERGEABLE, maintainer edits allowed. Base `master` `d3178706c4`; head
   `animeshpthk:kv/fastpath` `c10119e4e5`; 7 files +160/-15.
-- **Iteration 4 (FA sparse direct gather)**: the code is accepted but the
-  performance hypothesis failed at 16K. Test vs base at 16K: FA 40.76 vs
-  36.99 ms/call (+10.2%), pp512 260.4 vs 265.8 t/s (-2.0%), tg128 -1.4%.
-  Numerics are clean: 16K PPL identical 1.3573, ctx-512 KLD bit-identical
-  (mean 0, max 4.6e-5, top-p 100%), FLASH_ATTN_EXT 6159/6159. The 64K/128K
-  tipping-point probe is running; if the gather never wins, drop `vk/tune4`
-  and move to dense int8. The threshold calibration is a separate change.
+- **Iteration 4 (FA sparse direct gather): rejected.** The code was accepted
+  (numerics clean: 16K PPL identical 1.3573, ctx-512 KLD bit-identical, mean 0,
+  max 4.6e-5, top-p 100%, FLASH_ATTN_EXT 6159/6159), but the q8_0 gather is
+  slower at every depth tested. FA per call: 16K 40.76 vs 36.99 ms (+10.2%),
+  64K 49.09 vs 45.29 ms (+8.4%), 128K 53.52 vs 48.42 ms (+10.5%). pp512:
+  16K 260.4 vs 265.8 t/s (-2.0%), 64K 231.3 vs 240.6 (-3.9%), 128K 213.0 vs
+  217.3 (-2.0%). No tipping point in the usable range; the 272 B rows stream
+  below the f16 scratch. `vk/tune4` is deleted; no commit, no PR. The threshold
+  calibration is a separate change and is not pursued.
 - **Next target**: dense `MUL_MAT q8_0` + `q5_K` (27% of time at ~14% of the
   int8 peak), then the MoE structural change. FA at long context remains a
   target only if the gather probe shows a real depth win.
@@ -30,7 +32,7 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
 | `igpu` `63dea6ee9` | release payload: pinned master + accepted patches/PRs; build target; tag it |
 | `kv/fastpath` `c10119e4e5` | PR #34371 |
 | `sparse-prefill` `c0353ffc9` | local sparse-prefill patch (no upstream PR yet) |
-| `vk/tune4` | direct-gather experiment; not in `igpu`; delete if the probe fails |
+| `vk/tune4` | deleted 2026-12-11; direct gather rejected at 16K/64K/128K |
 
 Per-PR branches base on the pinned `master`, not on `igpu`, so the upstream PR
 does not contain the other patches. `igpu` cherry-picks accepted PRs only.
@@ -84,15 +86,14 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. Read the 64K/128K probe: does the q8_0 gather ever beat the f16 scratch?
-   If no, delete `vk/tune4` and start the dense int8 MMQ loop.
-   If yes, gate the direct gather at the measured ratio, re-review, and test
-   the 64K/128K matrix before it becomes a per-PR branch and `igpu` patch.
+1. Start the dense int8 MMQ loop (`MUL_MAT q8_0` + `q5_K`, 27% of time at
+   ~14% of the int8 peak), then the MoE structural change. FA is not the next
+   target.
 2. Keep watching #34371.
 3. `main` now has the `igpu-release` workflow (rebase, Vulkan build, release,
    failure issue); enable Actions and run it once manually to seed the release.
-4. Run the forced 4K sparse KLD as the sparse numerics check; do not claim a
-   16K full-vocab KLD.
+4. Keep the forced 4K sparse KLD for the next sparse change; a 16K full-vocab
+   KLD is not feasible on this host.
 5. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
    tip before any PR.
 
