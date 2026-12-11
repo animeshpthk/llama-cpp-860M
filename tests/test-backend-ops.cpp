@@ -16846,6 +16846,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_gdn_prologue(2,  2,  5, 1, true,  false, false));
     test_cases.emplace_back(new test_gdn_prologue(16, 3,  1, 1, false, false, false));
     test_cases.emplace_back(new test_gdn_prologue(16, 3,  8, 1, false, false, false));
+    test_cases.emplace_back(new test_gdn_prologue(16, 1, 512, 1, false, false, false));
     test_cases.emplace_back(new test_gdn_prologue(4,  3,  3, 2, false, false, true));
     test_cases.emplace_back(new test_gdn_prologue(16, 3, 65, 1, false, false, false));
 
