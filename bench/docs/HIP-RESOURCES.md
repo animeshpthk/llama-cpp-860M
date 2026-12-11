@@ -96,8 +96,11 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
 - **HIP memory failure mode.** With `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1`,
   buffers go through `hipMallocManaged`; managed pages overcommit, so the
   allocation succeeds and the process is SIGKILLed later at page touch when
-  host RAM is exhausted (observed at 16K PPL: 21.2 GiB resident plus the tool's
-  7.6 GiB f32 logits buffer). This HIP stack reports `NO_VMM=1`, so there is no
+  host RAM is exhausted. Measured peak RSS at 16K prefill on Qwen4 IQ4_XS:
+  **HIP 28.4 GiB vs Vulkan 20.2 GiB** (~8 GiB higher; the patch does not add
+  memory). The 16K PPL tool needs another 7.6 GiB of f32 logits for the second
+  half of the window, so 16K PPL cannot fit on a 30 GiB host (8K PPL: 1.8425
+  on both arms). This HIP stack reports `NO_VMM=1`, so there is no
   virtual-memory pool to grow or free; without managed memory the same
   allocation would fail at init instead. Never rely on the allocator to fail
   cleanly: size `-c` from sysfs and, where a user systemd bus exists, cap the
