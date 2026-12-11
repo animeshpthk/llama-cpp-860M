@@ -1,96 +1,82 @@
 # llama-cpp-860M
 
-A **benchmark-first** llama.cpp fork for RDNA3.5 integrated GPUs, developed on an
+A benchmark-first llama.cpp fork for RDNA3.5 integrated GPUs, developed on an
 AMD Radeon 860M (gfx1152, Krackan Point): 8 CUs / 4 WGPs, wave32-native, UMA,
-22.35 GiB GTT shared with the host, no bf16, no fp4.
+22.35 GiB GTT shared with the host.
 
 This is not a distribution. It is a patch staging ground plus a reproducible
-measurement harness, and everything here is either measured or marked unmeasured.
+measurement harness. Current state lives in `HANDOFF.md`; stable method and
+rooflines in `docs/METHOD.md`; history in `docs/HISTORY.md`.
 
-- Upstream base: **`f7c9e791e`** (`master` tracks upstream; night-2 numbers were measured at `3a4d30417`)
-- Model used for every number: Qwen4-35B-A3B (IQ4_XS, hybrid GDN + QSA attention)
+## Branch model
 
-## What is actually carried
-
-On `f7c9e791e`, seven patches apply cleanly:
-
-| patch | what it does |
+| branch | role |
 |---|---|
-| `sparse-prefill` | selects the GQA layout for large prompt batches when a sparse-mask hint is present, so each token gathers only its own finite-mask KV positions (unlocks the upstream `flash_attn_sparse_compact` row-list path) |
-| `p30738` | q4_0 KV: fused dequant+transpose into an F16 scratch, so FA runs the F16 kernel instead of the slow direct-quant path |
-| `p33976`, `p34015` | PLE hot-row cache, deferred PLE gather |
-| `p34092` | RMS_NORM_MUL_ROPE write-over |
-| `p34011` | command-buffer reuse |
-| `p32585` | SWA round-robin split-K |
+| `master` | read-only mirror of `ggml-org/llama.cpp`; never commit |
+| `main` | harness, tests and docs; no source patches |
+| `igpu` | release payload: pinned master + accepted patches/PRs; build target |
+| per-PR branch | one branch per patch or upstream PR, based on the pinned master |
+| experiment | throwaway tuning branch; deleted on reject |
 
-Three previously carried patches are **merged upstream** and no longer applied:
-`#33651` (cm1 MMQ magic bias on RDNA3+RADV), `#33710` (qwen4exp hc_post fuse),
-`#33170` (topk_moe). `#33288` no longer applies after the rebase and was neutral.
+`igpu` is rebuilt from the pinned master and the accepted patch set; PR branches
+are not based on `igpu`, so an upstream PR never drags the other patches.
 
-## Measured
+## Current payload
 
-Vulkan, balanced profile, q8_0 KV unless noted:
+`igpu` is the local build target. At the time of writing it is pinned to master
+`d3178706c4` plus:
 
-| arm | 64K depth | 128K depth |
-|---|---:|---:|
-| prefill, sparse on (q8_0) | 238.3 | 201.0 |
-| prefill, sparse off (q8_0) | 210.7 | 171.0 |
-| decode (q8_0) | 19.0 | — |
+- the KV dequant+transpose fast path for `q5_1`/`q5_0`/`q4_1`/`iq4_nl`
+  (upstream PR #34371);
+- the local sparse-prefill patch (`patches/sparse-prefill.patch`).
 
-KV type at 64K with sparse on (3 reps, `3a4d30417`): q8_0 241.0, q5_1 240.5,
-iq4_nl 240.4, q4_1 240.1, q5_0 239.9, q4_0 238.1 — all within 1.2%. At this
-depth the KV type is free; pick by quality/size (`iq4_nl` is q4_0-sized with
-better quality).
+Older patch sets (`igpu/core`, `igpu/full`) are historical; see
+`docs/HISTORY.md`.
 
-Quality is gated with **`llama-perplexity --kl-divergence`** (full vocab,
-`-c 512 --chunks 4`). Control and full-vs-base are **identical**: Mean KLD
--0.000000, max 4.3e-5, top-p 100.000%, PPL 1.992636. Re-batching (ub 128 vs
-512) alone gives Mean KLD 0.011436, max 0.465, top-p 97.549%, so the build is
-at the tool's control floor, ~10,000x below the noise. The custom KLD harness is archived in `bench/archive/kld-custom/`;
-`bench/kld_upstream.sh` is the only KLD runner.
-
-## Branches
-
-| branch | contents |
-|---|---|
-| `master` | pristine upstream at the pinned base — never modified |
-| `main` | **default**: pinned base + this harness, patches and docs |
-| `igpu/core` | pinned base + the two patches that carry the numbers (sparse, p30738) |
-| `igpu/full` | pinned base + all seven |
-
-## Layout
+## Docs map
 
 ```
-bench/          harness: prefill_ab, decode_bench, kld_upstream, archive/
-bench/results/  raw jsonl + summaries; source of truth for every number
-patches/        patch series + manifest.tsv (roles: core/neutral/merged/rejected)
-docs/           HANDOVER, FORK-PLAN, PR-SCAN
+AGENTS.md                # non-negotiable suite rules
+README.md                # this file
+HANDOFF.md               # current state and next target
+docs/METHOD.md           # rooflines, hardware, KLD cap, harness, references
+docs/TUNING-ROLES.md     # planner/implementer/reviewer/tester contract
+docs/HISTORY.md          # append-only history
+results/                 # per-iteration evidence and raw logs
 ```
 
 ## Build
 
+Vulkan (the default target):
+
 ```bash
 cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
-cmake --build build-vk -j16
+cmake --build build-vk --target \
+  llama-server llama-bench llama-perplexity test-backend-ops -j16
 ```
+
+Run every model load under
+`systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0` and pass
+`-lm mmap -lzm on -ot per_layer_token_embd=CPU`; without lazy mode the PLE
+loads resident and OOMs the session.
 
 ## Measurement rules
 
-- prefill is `prompt_n/prompt_ms`, **not TTFT**; same-batch comparisons only,
-  thermal drift is ±2-3%;
-- decode at 64K reproduces to ~1.5%, at 4K it does not;
-- quality: `bench/kld_upstream.sh` (upstream KLD); below the control floor
-  a change is not measurable. Long-context behaviour needs NIAH, not a number;
-- never quote a divergence without its noise floor.
+- Prefill is the server/`llama-bench` prompt rate, not TTFT. Same-batch
+  comparisons only; thermal drift is ±2-3%.
+- Throughput: `llama-bench` pp512/tg128. `llama-server` is a startup smoke only.
+- Quality: upstream `llama-perplexity --kl-divergence` at the same binary
+  control; see `docs/METHOD.md` for the KLD context cap and the forced sparse
+  4K check.
+- Every patch needs a manifest entry and an upstream PR/issue, or a written
+  justification in `docs/HISTORY.md`.
+- Do not commit model files, binaries, or PR/issue drafts.
 
-## Fork relationship
+## Upstream relationship
 
-This is a **public fork** of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
-Upstream is tracked as a git remote, and the tree is rebased onto a pinned master
-SHA (`f7c9e791e`) rather than tracking master continuously: llama.cpp lands
+This is a public fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+Upstream is tracked as a git remote; `master` is a 1:1 mirror. The payload is
+rebased onto a pinned master SHA, not tracked continuously: llama.cpp lands
 several commits a day, and a benchmark record is only meaningful against a fixed
-base. Patch branches are kept separate from upstream history so they can be
-rebased or dropped without rewriting `main`.
-
-General llama.cpp documentation lives upstream.
+base. General llama.cpp documentation lives upstream.

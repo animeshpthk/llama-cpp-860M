@@ -1,0 +1,145 @@
+# Method
+
+Stable method, hardware facts and references. Current state is `HANDOFF.md`;
+project history is `docs/HISTORY.md`; the role contract is
+`docs/TUNING-ROLES.md`.
+
+## Goal
+
+Make the Vulkan kernels faster for all models. Start with Qwen4-35B-A3B
+IQ4_XS on gfx1152 because that is what we can profile, but every change must be
+a generic tiling/occupancy/dispatch improvement, not a shape hack for one GGUF.
+If the ops get faster, every model using them gets faster.
+
+Quality is not negotiable: every numeric change goes through
+`llama-perplexity --kl-divergence`; the patched build must match the same-binary
+control or stay at the measured re-batching floor.
+
+## Model
+
+Qwen4-35B-A3B IQ4_XS. `block_count = 41`, `nextn_predict_layers = 1`: block 40
+is MTP and is not executed. The used model is 40 layers: 10 full-attention
+(indices 3, 7, 11, ... 39) and 30 recurrent GDN (1:3). Full attention has
+16 q heads, 2 KV heads and head_dim 256; `indexer_top_k = 2048`;
+`indexer.head_count = 4`, `indexer.key_length = 128`.
+
+The model is a two-part split GGUF: backbone
+`Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` and engram
+`-00002-of-00002.gguf`. Load both by passing part 1; `--ple` is not needed.
+
+## Hardware
+
+Radeon 860M (gfx1152, RDNA3.5): 8 CUs (4 WGPs), 2 SIMD/CU, wave32 native,
+subgroup 64 reported by RADV, UMA 22.35 GiB GTT, 128 KiB LDS per WGP, 128 KiB
+register file per SIMD, 1 MiB L2, no Infinity Cache, `KHR_coopmat` yes,
+coopmat2 no, int8 dot yes, FP16 dot2 yes.
+
+Host: secureblue Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8, 30 GiB RAM.
+
+## Roofline rules
+
+- FP32 6.144 TFLOPS, FP16 12.3 TFLOPS, int8 dot 24.6 TOPS, DRAM 128 GB/s.
+- Compute-bound (GEMM, MMQ, FA): use the FP16/int8/FP32 peak for the kernel's
+  actual arithmetic.
+- Matvec/MoE (`n` small): bandwidth-bound. Achieved fraction is against
+  `128 GB/s * intensity`, not the int8 TOPS. A 4-column matvec has intensity
+  ~10 FLOP/byte, ceiling ~1.25 TFLOPS.
+- Rank by deficit = `time * (roofline - achieved)`, using the correct roofline
+  for the shape. The largest absolute deficit wins; a single class cannot give
+  2x end-to-end because of Amdahl.
+
+## Attribution
+
+`GGML_VK_PERF_LOGGER=1` on a `llama-bench` prefill arm, then
+`parse_vk_perf.py --glob <log> --last` (the last block is the deepest step).
+The logger reports GFLOPS from the op's nominal shape. For sparse FA that is
+**dense-equivalent**: the kernel gathers `n_sel` rows, not the whole KV, so the
+reported TFLOPS is an overcount. Use gather bytes and `n_sel` for sparse FA,
+not the dense GFLOPS.
+
+## KLD gate and context cap
+
+The upstream tool buffers `n_ctx * n_vocab * 4` f32 logits when
+`num_batches > 1`. On this host/model the practical full-vocab cap is ~4K:
+
+| ctx | f32 logits |
+|---:|---:|
+| 512 | 0.47 GiB |
+| 4096 | 4.1 GiB |
+| 8192 | 8.1 GiB (borderline) |
+| 16384 | 15.2 GiB (OOM with the 19 GiB backbone) |
+
+The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
+`--chunks` are separate `n_ctx` windows, not a continuous KV.
+
+The sparse gate is `KV >= max(4096, ratio*n_kv_max)`. Qwen4 needs 12,306 at the
+default ratio 6, so 512/4K/8K never fire it. The production 16K sparse path is
+covered by 16K PPL equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced
+sparse full-vocab KLD use `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096
+--chunks 1` on both arms; label it a forced numerics gate, not the production
+shape. q8_0 is expected bit-identical (control level: mean 0, max ~4.3e-5,
+top-p 100%); q4_1/q5_1 may differ by 1 ulp. A full-vocab 16K sparse KLD needs a
+streaming/per-batch tool patch; do not use a top-k approximation.
+
+## Harness
+
+Upstream tools only. `llama-server` is a startup/load test, never a benchmark.
+
+Prefill + decode A/B (rapid 8K/16K; `DEEP=1` adds 64K/128K):
+
+```bash
+systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
+  build/bin/llama-bench -m models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  -p 512 -n 128 -d 8192,16384 -r 2 -ngl 999 -fa on -lm mmap -lzm on \
+  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0
+```
+
+Quality: `kld_upstream.sh --base <base>/llama-perplexity --test
+<test>/llama-perplexity --tag <tag> --ctx 512 --chunks 4`. Same-binary control:
+same command with `--test <base>/llama-perplexity --force`.
+
+The tester runbook is `run_tuning_evidence.sh` (v2): server `/health` smoke,
+`llama-bench` 8K/16K (DEEP adds 64K/128K), KLD, 16K PPL, `test-backend-ops`,
+and a separate instrumented attribution run.
+
+Use `systemd-run --scope -p MemoryMax=26G -p MemorySwapMax=0` for every model
+load; without `-lzm on` the PLE loads resident and OOMs the session.
+
+## Files
+
+- `ggml/src/ggml-vulkan/ggml-vulkan.cpp`: `get_mmq_*`, `get_mmvq_*`,
+  `get_fa_tuning_params*`, dispatch, per-arch tables.
+- `ggml/src/ggml-vulkan/vulkan-shaders/`: `mul_mm*.comp`,
+  `mul_mat_vec*.comp`, `mul_mat_id*`, dequant shaders, `flash_attn*`.
+- `ggml/src/ggml-vulkan/ggml-vulkan-types.h`: pipeline state and context.
+- `tests/test-backend-ops.cpp`: op test matrix; add the shape you change.
+- `vulkan-shaders-gen.cpp`: compiles one `.comp` per specialization; the
+  shared `.glsl` helpers (`flash_attn_dequant.glsl`, `dequant_funcs.glsl`,
+  `mul_mmq_funcs.glsl`) are the quant-generic path.
+
+## References
+
+- Khronos Vulkan spec, Vulkan Guide, validation best practices.
+- RDNA3.5/RDNA3 ISA guides; AMD RDNA performance guide and occupancy articles.
+- AMD RDNA3.5 system optimization (gfx1150/1151/1152) and `amdgpu` docs.
+- llama.cpp Vulkan source, `docs/ops/Vulkan.csv`, the MMQ / `MUL_MAT_ID` PRs.
+
+## Iteration
+
+1. Profile the current build.
+2. Rank by deficit with the correct roofline.
+3. Read the dispatch and shader for the top op.
+4. Make the smallest generic change that could move it.
+5. Build, bench the same arm (same batch, stock), confirm the op improved.
+6. KLD gate; reject anything above the control/floor.
+7. Re-profile; repeat until the top ops are at 70%+ of their rooflines or the
+   remaining gain is below noise.
+
+## Do not
+
+- Hardcode this model's shapes or expert counts.
+- Trade quality for speed; the KLD gate is the gate.
+- Touch the power profile (`balanced`, `dpm=auto` only).
+- Commit PR/issue drafts.
+- Run a build while a benchmark arm is running.
+- Start from the rejected `#33412` codegen branch.

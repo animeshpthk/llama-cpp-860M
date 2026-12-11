@@ -1,0 +1,122 @@
+name: igpu release
+
+# Rebase the release payload onto the mirrored master, build Vulkan, and
+# publish a prerelease. Fails loudly and opens an issue on a rebase conflict,
+# a build failure, or a failed push.
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: igpu-release
+  cancel-in-progress: false
+
+jobs:
+  rebase-build-release:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone igpu
+        uses: actions/checkout@v4
+        with:
+          ref: igpu
+          fetch-depth: 0
+
+      - name: Rebase onto master
+        id: rebase
+        run: |
+          set -euo pipefail
+          git config user.name "igpu-release"
+          git config user.email "igpu-release@users.noreply.github.com"
+          git fetch origin master
+          if ! git merge-base --is-ancestor origin/master HEAD; then
+            echo "igpu is behind master; rebasing"
+            git rebase origin/master
+          else
+            echo "igpu already contains master"
+          fi
+          sha=$(git rev-parse --short=12 HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if gh release view "igpu-$sha" >/dev/null 2>&1; then
+            echo "release igpu-$sha already exists; nothing to build"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Dependencies
+        if: steps.rebase.outputs.build == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build glslc libvulkan-dev spirv-headers
+
+      - name: Configure
+        if: steps.rebase.outputs.build == 'true'
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_VULKAN=ON \
+            -DGGML_NATIVE=OFF \
+            -DLLAMA_CURL=OFF \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_BUILD_TESTS=ON
+
+      - name: Build
+        if: steps.rebase.outputs.build == 'true'
+        run: |
+          cmake --build build --target \
+            llama-server llama-bench llama-perplexity test-backend-ops \
+            -j"$(nproc)"
+
+      - name: Package
+        if: steps.rebase.outputs.build == 'true'
+        run: |
+          mkdir -p dist
+          cp -a build/bin dist/bin
+          tar -C dist -czf "llama-igpu-linux-x64-${sha}.tar.gz" bin
+        env:
+          sha: ${{ steps.rebase.outputs.sha }}
+
+      - name: Push igpu
+        if: steps.rebase.outputs.build == 'true'
+        run: |
+          git push --force-with-lease origin HEAD:igpu
+
+      - name: Release
+        if: steps.rebase.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          sha: ${{ steps.rebase.outputs.sha }}
+        run: |
+          set -euo pipefail
+          master=$(git rev-parse --short=12 origin/master)
+          tag="igpu-$sha"
+          file="llama-igpu-linux-x64-${sha}.tar.gz"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$file" --clobber
+          else
+            gh release create "$tag" "$file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "igpu ${sha} (master ${master})" \
+              --notes "Vulkan build. master=${master} igpu=${sha}. Binaries in bin/; keep the shared libs next to the executables." \
+              --prerelease
+          fi
+
+      - name: Notify failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "igpu release failed: rebase/build/push" \
+            --body "The scheduled igpu release failed. Resolve the conflict or build error, then rerun. Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            || true

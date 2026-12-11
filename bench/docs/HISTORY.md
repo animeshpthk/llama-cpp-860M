@@ -1,0 +1,654 @@
+# History
+
+Append-only project history. Current state is in `HANDOFF.md`; method is in `docs/METHOD.md`.
+
+## Project handover (pre-iter4)
+
+# Handover
+
+State as of 2026-12-09 12:50 IST. Read this, then `AGENTS.md`, then
+`patches/manifest.tsv`. Raw data lives in `results/*.jsonl` here (`bench/results/` in the fork); every table
+below is derived from it.
+
+## Status 2026-12-09 20:35 — sparse prefill is exact; the metric was wrong
+
+Earlier tonight a KLD of 0.669 suggested sparse prefill changed the model. That
+was an artefact of the estimator (top-20 lists with a 1e-9 floor, which charges
+every top-20 boundary swap ~20.7 nats). Full-vocabulary Jensen-Shannon, teacher-
+forced through growing prefixes, on the same builds:
+
+| 32 teacher-forced positions, full vocab, q8_0 | KLD mean | KLD median | KLD p95 | JSD mean | top-1 |
+|---|---:|---:|---:|---:|---:|
+| **sparse vs stock** | **0.001079** | **0.000000** | 0.001452 | 0.000266 | **32/32** |
+| `-ub` 128 vs 512 (30-position floor, 12-09) | 0.003714 | 0.000266 | 0.011532 | 0.000943 | 30/32 |
+| keeper vs final (control, 1 pos) | 0.000000 | 0.000000 | — | 0.000000 | 1/1 |
+
+Sparse is 3.4x below the re-batching floor on the mean and exactly zero at the
+median; the whole mean is one near-tie position (KLD 0.022) where the floor also
+spikes (0.047). It is numerically inert. The +14-21% stands; `igpu/core` carries two patches
+(sparse + #30738) and `igpu/full` carries seven.
+
+Working noise floor for this box: **KLD mean ~4e-3, p95 ~1.2e-2** (JSD ~1e-3).
+Positive control: q8_0 vs q4_0 KV at 8K-16K is KLD mean ~4e-3 — i.e. KV
+quantisation is itself only at the floor, because most layers here are GDN, not
+full attention. Subtle long-context regressions therefore need a task probe
+(NIAH), not a numeric divergence.
+
+Metric rules learned the hard way:
+
+- the legacy top-k KLD with a 1e-9 floor is **deleted**; it counts boundary
+  swaps, not divergence, and is asymmetric;
+- the gate is **upstream** `llama-perplexity --kl-divergence` via
+  `kld_upstream.sh`: save base logits, compare, same `-c`/`--chunks`/corpus. The
+  custom `kld_full.py` is archived and is not a gate;
+- **noise floor on this box is JSD ~1e-3**; below that is indistinguishable;
+- top-1 agreement is discontinuous (MoE routing plus near-ties) and must never
+  be a gate — it flipped 0/8 on changes whose JSD was 1e-4;
+- the archived `kld_corpus.py` labelled depth in chars with `CPT=4.5`, but
+  this corpus is **~3.0 chars/token**, so every old "16K" label was really
+  ~24.5K tokens.
+
+## TL;DR
+
+- Upstream base: **`f7c9e791e`**; `master` tracks upstream 1:1 and all seven
+  patches apply. The night-2 tables were measured at `3a4d30417`, and the older
+  performance tables at `aa16847d7`; both are labelled.
+- **Carried set is 7 patches** (`igpu/full`): sparse prefill, #30738, p33976,
+  p34015, p34092, p34011, p32585. `igpu/core` is **2**: sparse + #30738.
+- **#33651 and #33170 merged upstream** on 09 Dec and are no longer carried.
+  `p33288` no longer applies to the new base (was neutral).
+- **Sparse prefill is numerically inert**: full-vocab JSD **2.66e-4** / KLD
+  **1.079e-3** (night 2; the earlier run measured 2.4e-5/1.08e-3), below the
+  re-batching floor (1.203e-3 / 5.105e-3), median exactly 0, top-1 32/32.
+- **Patched vs stock:** +13.3% at 64K on `aa16847d7`; on `3a4d30417` **+14.8% at
+  64K** (208.2 -> 239.0) and **+21.3% at 128K** (165.0 -> 200.2), decode +1.3%.
+- **#30738 makes q4_0 KV usable** (135 -> 206 t/s, +52%): a real long-context
+  option at 2.6x the context of q8, ~2% below q8 speed.
+- Quality policy: full-vocab JSD/KLD against the measured re-batching floor.
+  The old top-k KLD is deleted (it counted boundary swaps). top-1 is not a gate.
+
+### Night 2 addendum (measured at `3a4d30417`, 2026-12-10)
+
+- Attribution, keeper q8_0: dense 312.0 / 267.2 / 248.6 / 210.0 at 8K/16K/32K/64K;
+  sparse 313.5 / 282.2 / 263.8 / 238.8. Sparse **+0.5/+5.6/+6.1/+13.7%**.
+  Dense fit `ms/token = 36.306 + 1.296 us per 1k depth`; attention ~70% at 64K.
+- Break-even (f16 KV, forced sparse): -11.5% at 4K, -7.0% at 8K, -0.3% at 12K,
+  **+6.7% at 18K**; crossover ~12.5K. The default 6x gate lands on it.
+- KV transpose, dense tree at 64K: q8_0 210.5, iq4_nl **208.5 (99%)**, q5_1 208.6,
+  q5_0 208.5, q4_1 207.4, q4_0 206.2. `iq4_nl` is now q8-class, not ~138.
+- **Upstream KLD (the gate):** `llama-perplexity --kl-divergence`, `-c 512
+  --chunks 4`. Control and full-vs-base are **identical**: Mean KLD -0.000000,
+  max 4.3e-5, top-p 100.000%, PPL 1.992636. Re-batching (ub 128 vs 512):
+  Mean KLD **0.011436**, max 0.465, top-p 97.549%. The build is at the control
+  floor, ~10,000x below the noise.
+- Custom KLD harness archived in `archive/kld-custom/`. Its 200-position
+  diagnostic read JSD 6.28e-4 / KLD 2.66e-3; the 1000-position 0.000000 was a
+  harness artifact (retracted).
+- NIAH: the old `digits` checker joined every digit, so repeated passkeys failed.
+  Corrected (dedup): sparse-on 4/4, sparse-off 3/4 (genuine 64K miss).
+- KV x sparse matrix (64K, sparse ON, keeper+transpose): steady pp q8_0 236.6,
+  q4_0 238.3, iq4_nl 238.8, q5_1 238.7, q4_1 239.7, q5_0 240.2 — all within
+  ~1.5%, ~12% above the dense q8_0 (210.5). KV type is free at this depth.
+- **Vulkan attribution, 64K prefill, median block (36 blocks):** FA 20.3% at
+  13.3 TFLOPS dense-equivalent (time-weighted 66% sparse / 53% dense of the
+  12.3 FP16 roofline; 67% at the deepest dense block; the old 87% was the
+  last 4-token block, 10.7/12.3); LIGHTNING_INDEXER 11.8%; MoE gate_up 11.1%; dense
+  MUL_MAT q5_K 9.8%; MoE down 6.6%; GDN 4.8%. MoE is 17.7%, bandwidth-bound
+  (142.6/151.0 MB at 56.8/46.3 GB/s), not 1.5% of int8. The earlier 27.4%/FA
+  4.9% was the final 4-token block.
+- **Decode 64K:** MUL_MAT_VEC q8_0 19.9%, q6_K 16.5%, q5_K 10.7%; indexer 8.5%,
+  get_rows 8.1%, MoE 13.7%, FA 2.9%. Same matvec class.
+- **Sparse vs dense prefill:** FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75 (median
+  block = 59%/47% of 12.3; time-weighted 66%/53%). Sparse cuts FA time 20%
+  overall and 39% at the deepest block; its reported TFLOPS is dense-equivalent
+  (skipped blocks counted), so it is not a literal utilisation. The matvec/MoE
+  class stays the bottleneck.
+- **Iteration 1 (vk-tune):** MMQ ID dead-row skip; MoE gate_up -11.2% (single-op
+  -14%), prefill +0.5% (noise), GPU time -1.2%, KLD control-identical.
+
+## Measured (Vulkan, balanced, q8_0 unless noted)
+
+| Arm | 64K +2K | 64K +4K | cold 67K | 128K +2K | cold 131K |
+|---|---:|---:|---:|---:|---:|
+| stock `aa16847d7` | 203.9 | 200.5 | 254.1 | 167.9 | 215.9 |
+| sparse only (#33836) | 233.4 | 233.6 | 270.0 | 197.1 | 243.6 |
+| `final` (9 patches) | 239.0 | 239.0 | 280.8 | 201.3 | 249.2 |
+| `final2` (+#33710) | 239.6 | 239.5 | 276.6 | 198.5 | 247.2 |
+
+q4_0 KV, after #30738:
+
+| Arm | ctx | pp | cold |
+|---|---:|---:|---:|
+| q4_0 | 256K | 239.0 / 239.1 | 277.9 |
+| q4_0 | 343K | 238.1 / 238.8 | 276.2 |
+| q8_0 control, same binary | 128K | 239.3 / 238.4 | 276.0 |
+
+q4 before the patch: 135.2 / 133.2 at 64K. The F16 scratch fits at 343K
+(GTT 22.17 / 22.35), so the top of the context is usable.
+
+Note on sparse prefill + q4: the sparse-prefill gate requires
+`k_type_eff == F16`. Without #30738, q4_0 keeps `k_type_eff = q4_0`, so sparse
+prefill could never fire — the old "0% for q4" result was structural, not a
+speed measurement. With #30738 the KV is dequantized to F16, so sparse becomes
+eligible. `run_sparse_q4.sh` measures the control at runtime via
+`GGML_VK_FA_SPARSE_PREFILL_DISABLE=1`.
+
+Quality history: the original top-k KLD harness was vacuous (it asked for
+`n_probs` without `post_sampling_probs` and parsed the wrong keys, so every
+comparison printed 0.000000). It was fixed, then replaced entirely: the top-k
+metric with a 1e-9 floor measures boundary swaps, not divergence. The current
+gate is upstream `kld_upstream.sh` with a measured control and floor. See
+the Status section at the top for the numbers.
+
+## keeper vs keeper-min (3 vs 9 patches)
+
+Prefill q4_0 256K, 64K depth, balanced A/B/B/A: **tie** (+0.34% for min; the
+earlier -2.6% was thermal drift).
+
+Decode q8_0, gen 128:
+
+| depth | keeper (9) | keeper-min (3) | delta |
+|---|---:|---:|---:|
+| 4K | 23.37 / 23.29 / 23.17 | 22.57 / 23.07 / 23.04 | ~-1%, noisy |
+| 64K | 19.02 / 19.00 | 18.73 / 18.73 | **-1.5%, reproducible** |
+
+So the six "neutral" patches are neutral for prefill and worth ~1-1.5% decode at
+depth. Not enough to justify rebasing six patches upstream, easily enough to
+keep them in the build we actually run. Hence the split: `igpu/core` (3) is the
+upstreamable set, `igpu/full` (9) is the recommended binary.
+
+## Patch tiers
+
+`patches/manifest.tsv` is authoritative.
+
+- core: `sparse-prefill.patch` (issue #33836, **no PR**), `p33651.diff`,
+  `p30738.diff`
+- neutral: #33976 #34015 #34092 #33170 #34011 #32585 #33288, plus #33710
+  (dropped after final2 measured neutral)
+- quality: #33472, #33725
+- hip: #31746 #33167 #33992 #31761 #31751 #32741 #33482 #33582 #31234
+- rejected: #33912 (Vulkan abort), #33745 (conflict + decode-side), #21029
+  (merged, stale diff), #34076 (merged, HIP GDN)
+
+## Queue (current)
+
+The live queue is in `HANDOFF.md` and runs as the `bench-night` unit: sparse-PR
+validation (build, tests, depth sweep, break-even curve, PPL, JSD) -> NIAH ->
+KV-transpose build/bench -> depth attribution -> compact master-vs-full table.
+Stages are skipped after 06:20.
+
+`run_1530.sh` is the historical 2026-12-09 chain and is no longer the queue. It
+still references `run_vulkan_extra.sh`, `run_sparse_q4.sh`, `run_fit_extra.sh`,
+`run_decode_extra.sh`, `run_wave32.sh`, `run_kld_corpus.sh`,
+`run_quality_ref.sh`, `run_agentic.sh` and `run_hip.sh` (the last exits unless
+`HIP_FORCE=1`; HIP is parked). Its KLD stages and `run_kld_corpus.sh` /
+`run_wave32.sh` are archived under `archive/kld-custom/`.
+
+The noise floor is measured with `kld_upstream.sh --floor`, or by generating
+base logits with `-ub 128` and comparing with `-ub 512`. That spread is the floor
+every quality verdict is quoted against; run it once per keeper, or whenever the
+FA/kernel path changes. Output: `results/kld-<tag>-summary.txt`.
+
+Not in the chain by design: `run_kvsweep.sh`, `run_hiptune.sh`, and
+`run_quality_tasks.sh` (NIAH etc., optional and affordable). Routine work is
+**KLD + PPL + the toy agentic smoke**; no long-context or task benchmarks.
+matching the same-binary control means no further testing; a claimed quality
+*improvement* needs a
+scheduled deep-test session (hours, booked in advance), not the routine gate.
+
+Optional NIAH cost (`quality_tasks.py --only niah`): **lite** = 4 probes per KV
+(2×8K, 1×32K, 1×64K) ≈ 9–10 min per KV, ≈ 20 min for q8+q4. **full** = 23 min
+per KV without a 128K probe, ≈ 35 min with it.
+
+The HIP build is pre-built at 14:30 by a systemd timer (`llama-hip-prep.timer`),
+outside the LLM window. If the machine rebooted, the timer is gone and the HIP
+stage builds inline (~25 min).
+
+## Tuning backlog (untouched so far)
+
+Tonight went to correctness — sparse, the metric, fit, keeper-min. No kernel
+tuning was attempted. Ranked by expected value, all **untested** unless noted:
+
+| # | change | where | est. | risk |
+|---|---|---|---|---|
+| 1 | force **subgroup 32** on the FA coopmat1 pipeline. Today FA runs wave64 while MMQ runs wave32 (`subgroup_min_size<=32 -> 32`), and `gpu_pipeline_configs` has entries only for RDNA1/2, so RDNA3.5 falls through to the driver default 64 | `ggml-vulkan.cpp` FA pipeline creation + `gpu_pipeline_configs` | +4-8% prefill @64K, more at 343K | medium: changes summation order, needs the JSD gate |
+| 2 | `Bc` 16 -> 32 at hsk 256 on UMA | FA tuning params | +-3% | low |
+| 3 | `split_k` target is `shader_core_count*2` = 16 workgroups at 8 CU; sweep 1x/2x/4x | split_k heuristic | +-3% | low |
+| 4 | sparse-prefill tile: the sparse path retunes to `Br=16`, quartering the workgroup count | sparse path retune | +2-5% @128K+ | medium |
+| 5 | decode: MMVQ rows-per-block / split are fixed constants, not tuned for 4 WGPs. Decode sits at ~25% of practical bandwidth, so the headroom is real | mul_mat_vec tuning | unknown | medium |
+| 6 | RDNA3.5 entry in `gpu_pipeline_configs` for softmax/im2col (closes the table gap) | table | <1% | none |
+| 7 | KV transpose for q4_1/q5_0/q5_1/iq4_nl — patch written and shader-validated, never benched | `apply_kv_transpose.py` | unlocks options; ~0% on q8/q4 | low |
+
+Measurement rules for tuning:
+
+- prefill: `prefill_ab.py`, same-batch A/B, reps 3, 64K and 128K; thermal drift
+  is +-2-3%, so anything under ~2% needs repetition or interleaving;
+- decode: `decode_bench.py` 4K and 64K, gen 128. At 64K a 1.5% difference
+  reproduces (19.00 vs 18.73 twice); at 4K the same nominal gap did not;
+- quality: `kld_upstream.sh` (upstream full-vocab KLD). Control floor is
+  Mean KLD -0.000000 / max 4.3e-5 / top-p 100%; re-batching floor is Mean KLD
+  0.011436 / top-p 97.549%. Below the control floor a change is not measurable. For long-context
+  behaviour use NIAH, not a divergence number.
+
+## Gotchas that invalidate numbers
+
+- `hipMemGetInfo` is blind on this APU (reports all 22.35 GiB free). No `--fit`
+  on HIP.
+- `--fit` on UMA overfills shared RAM upstream (#34080); use explicit `-c` for
+  benchmarks.
+- Thermal drift ±2–3 °C·%: only same-batch comparisons are trustworthy.
+- `prompt_per_second` is prefill throughput, not TTFT.
+- Check `prompt_n≈2052` on every append arm; anything near the full depth means
+  the prefix cache failed.
+- `-ot per_layer_token_embd=CPU` is in the benchmark harness but not in the
+  recommended config (measured neutral).
+
+## Next steps
+
+Done on 2026-12-09: sparse prefill validated (KLD mean 0.00108 vs 0.00371 floor),
+keeper-vs-keeper-min decided (prefill tie, decode -1.5% at 64K), fit audited
+(#34080 rejected, fit accurate to ~0.5 GiB), public fork created at
+`animeshpthk/llama-cpp-860M`.
+
+Open, in order:
+
+1. ~~Tuning backlog #1, subgroup 32 on FA~~ — **measured and rejected**: -4.9%
+   at 64K, quality within the floor. Wave64 is correct for the coopmat pipeline,
+   which matches `0cc4m/vulkan-subgroup-size-control-amd` (forces max subgroup
+   size for coopmat). Do not retry.
+2. **NIAH at depth**, sparse on vs off. The numeric gate cannot see long-context
+   damage on this model (q4-vs-q8 KV is itself at the noise floor), so this is
+   the only real check for the +13-16%.
+3. **Upstream the sparse patch** on issue #33836, now with the JSD evidence and
+   the mechanism explanation (it unlocks the existing compact row-list FA).
+4. Tuning candidates are exhausted for now: `fa-flip-rdna4-ub-tune` is already
+   in f7; `mmq-bk-step-tuning` is a 6k-commit port with no published numbers;
+   #33412 is rejected on KLD (0.0125 mean, above the 0.0114 floor) despite
+   +2.4% at 64K and in decode, because it loses 0.5% at 128K;
+   `cm1_magic_bias=1` reverses a merged fix.
+5. KV transpose for q4_1/q5_0/q5_1/iq4_nl — built and queued; depends on #30738,
+   which is still open.
+6. HIP stays parked unless a specific question needs it.
+
+## Fork plan (historical)
+
+# Fork plan — llama-cpp-860M
+
+Decided 2026-12-09: create **after** the `keeper-min` result, **private**.
+
+## Priorities (set 2026-12-09)
+
+Vulkan only. HIP is parked until it earns its place; no fork work targets it.
+
+1. **Maximise prefill on gfx1152.** The shipped path; everything else is
+   secondary.
+2. **Minimise memory / make `--fit` honest on UMA.** Shared GTT makes the
+   upstream device-free-memory check wrong (#34080); over-allocation is the
+   failure mode that costs a run.
+3. **Maximise decode on gfx1152.** Currently ~16.5 t/s against a ~110 GB/s
+   practical bandwidth ceiling — i.e. latency-bound, not streaming-bound.
+4. **Track patches upstream.** Every carried patch is a rebase cost:
+   `sync_upstream.sh` weekly (`> results/upstream-status.txt`), retire on merge,
+   rebase on a schedule.
+5. **Contribute upstream.** Sparse prefill (issue #33836, no PR), #33651,
+   #30738 (+ the transpose generalisation folded into it), and eventually the
+   gfx1152 FA tuning entry.
+
+No quality-dipping tricks: a speed patch that moves KLD beyond the noise floor
+goes through paired PPL, and a claimed *improvement* still needs a booked deep
+test.
+
+## Shape
+
+Private **mirror**, not a GitHub fork (GitHub cannot make a fork of a public
+repo private). `upstream` remote points at `ggml-org/llama.cpp`. When we want to
+send a patch upstream we push a branch to a small **public** fork and open the PR
+from there; the private repo stays the working tree and the benchmark record.
+
+## Branches
+
+| Branch | Contents |
+|---|---|
+| `upstream/master` (remote ref) | pristine mirror, never commit |
+| `igpu/core` | only the patches with measured wins: sparse prefill + #30738 (#33651 merged upstream) |
+| `igpu/full` | core + neutral/experimental, for benchmarking |
+| `bench` | harness + results only (lives on `main`) |
+
+HIP is parked: there is no `hip/tuned` branch while the fork is Vulkan-only. The
+ROCm patch set stays in `patches/manifest.tsv` (`hip` tier) and a branch can be
+rebuilt from it if the question becomes live.
+
+`main` = upstream pinned SHA + `bench/` + `docs/`. Patches live on branches and
+are exported to `patches/` via `git format-patch`, numbered, with the manifest.
+
+## Layout
+
+```
+bench/            prefill_ab.py decode_bench.py kld_upstream.sh archive/
+bench/results/    *.jsonl (raw), summaries
+patches/          format-patch series + manifest.tsv
+docs/FINDINGS.md  stock vs patch set, per context, with deltas
+docs/METHOD.md    validity caveats (pp != TTFT, thermal drift, n=1..3)
+docs/DEVICES.md   gfx1152 now; 1150/1151/1153 later
+docs/CONTRIBUTING.md  "upstream first; no patch without a PR or a written reason"
+```
+
+`docs/HANDOVER.md` exists now. FINDINGS/METHOD/DEVICES/CONTRIBUTING are written at
+the first release, generated from `bench/results/`.
+
+## Release rules
+
+- Tag: `r<N>-<upstream-sha>`, e.g. `r1-aa16847d7`.
+- Each release ships: binaries per device, `patch-series.tar.gz`, `results/`,
+  and the rendered table in `docs/FINDINGS.md`.
+- Never publish a perf table without the raw JSON and the METHOD caveats.
+
+## Quality gate (hard policy)
+
+The gate compares **our build against the master build at the same KV type**.
+That is the only pass/fail criterion:
+
+| Comparison | Requirement |
+|---|---|
+| `control-*` same binary, twice | JSD/KLD exactly 0 (determinism check) |
+| `gate-*` patched vs master, same KV type | **at or below the re-batching floor** (JSD 1.203e-3, KLD 5.105e-3) |
+| `info-*` q4_0 vs q8_0, same binary | informational only — a known quantisation trade |
+| any delta | must be quoted against `results/noise-floor.txt` (KLD/PPL movement from `-ub` alone) before it is called a change |
+
+Coverage: a seeded slice of `results/corpus-large.txt`, `gate-q8` at 16K and 64K, `gate-q4` at 16K,
+plus `info-q4-vs-q8` at 16K/64K for the record.
+
+Evidence (2026-12-10): the primary gate is upstream
+`llama-perplexity --kl-divergence` (`-c 512 --chunks 4`). Control (base vs its
+own logits) and full-vs-base are **identical**: Mean KLD -0.000000, max 4.3e-5,
+top-p 100.000%, PPL 1.992636 both. Re-batching (`-ub` 128 vs 512) gives **Mean
+KLD 0.011436, max 0.465, top-p 97.549%**. The archived custom full-vocab JSD is a historical
+second view: 2.66e-4 mean / 0 median over 32 positions (earlier 4K-16K run 2.4e-5).
+The +14-21% is quality-neutral. Note what this replaced:
+It requested `n_probs` without `post_sampling_probs`, so the parser saw empty
+probability lists and every comparison printed `KLD 0.000000` with
+`top1 = positions`. Any older "KLD 0" in this repo is an artefact. `kv_kld.py`
+now requests post-sampling probabilities and parses `top_probs`/`prob`/`token`;
+the gate is now upstream `llama-perplexity --kl-divergence` via
+`kld_upstream.sh`. The old custom KLD scripts (`kld_full.py`,
+`kld_recompute.py`, `kld_corpus.py`, `quality_gate.py`, `rerun_kld.sh`) are in
+`archive/kld-custom/` and are not a gate.
+
+The comparison is against the **measured re-batching floor**, not against zero:
+below the floor a change is indistinguishable from an implementation detail,
+and the patch may ship.
+
+Consequence: **q8_0 stays the default KV**. q4_0 is an explicit opt-in for
+contexts above ~178K; its delta to q8 is reported, not policed.
+
+Honest limit: this is a 96-token, top-20-probability sample, so KLD 0 means
+"identical to six decimals on these positions", not a proof over all inputs.
+
+### Policy: cheap tests only, and only when needed
+
+Cost is a hard constraint, so the default is **KLD + PPL, nothing else**:
+
+- **At or below the floor → no further testing.** Numerically inert; it ships.
+  No PPL run, no task suite. Below the floor only a task probe (NIAH) can add
+  information.
+- **KLD non-zero → paired PPL** on the same seeded sample, `Δln(PPL)` with a
+  95% CI. CI contains 0 → neutral, may ship if it buys something. CI worse →
+  rejected.
+- **A PR claiming a quality *improvement*** goes to a **scheduled deep-test
+  session**, not the routine gate. That means booking machine time for
+  long-context/task suites; it never happens automatically on a whim. Until then
+  the claim is `[citation needed]` and does not change a default.
+- **No long-context / task suites by default.** NIAH, RULER, LongBench, MMLU are
+  out of scope for routine work. Expensive, and the sampling policy below keeps
+  the actual question honest: did the kernel change the model's distribution?
+
+Two tiers, deliberately different:
+
+| Tier | What | Cost | Trigger |
+|---|---|---|---|
+| 0 routine | KLD gate + paired PPL on a seeded slice | minutes | every patch, automatic |
+| 1 deep | long-context/task suites, multi-corpus PPL | hours | only for a claimed improvement, booked in advance |
+
+Sampling: the corpus is never used for training, so it is always held out.
+`results/corpus-large.txt` is ~2.5 MB (wikitext-2 test + llama.cpp sources);
+each run draws a random slice with a recorded seed, and both arms of a
+comparison use that exact slice. The seed lands in `results/quality-seed.txt`.
+
+CI reality: a tiny-model KLD/PPL job on GitHub Actions is *theoretically*
+possible without a GPU, using Mesa **lavapipe** as a software Vulkan device. It
+is not equivalent to this hardware: lavapipe has no coopmat and limited int8
+dot, so the cm1/FA paths we actually care about would not be exercised. That
+makes it a smoke test for host-side and generic-shader changes, not a substitute
+for the RDNA3.5 gate. Build-only CI (Vulkan + glslc, HIP configure) is the
+honest automated check until then.
+
+### Direction of a non-zero delta
+
+KLD is a distance, not a verdict: `D(A||B) != D(B||A)`, and a non-zero value
+does not say whether the change is better or worse. Direction needs an absolute
+metric or a reference:
+
+1. **Paired perplexity** (`run_quality_ref.sh`): f16 / q8_0 / q4_0 KV on the same
+   400 KB seeded slice, per-chunk PPL parsed from `llama-perplexity`, paired
+   `Δln(PPL)` with a 95% CI. Lower is better on held-out text.
+2. **KLD to the f16 reference**: distance from each quantisation to the model's
+   highest-precision computation. Faithfulness, not generalisation.
+
+Optional smoke tests (never gates): NIAH via `quality_tasks.py --only niah`
+(~10 min per KV lite) and the 6-task agentic smoke (`run_agentic.sh`, ~2–4 min).
+vLLM is **not** used as a reference: different kernels, accumulation order and
+quant loading, and our GGUF + engram PLE would not load there as-is. Another
+engine is a third opinion, not truth.
+
+Caveat: quantisation can lower PPL by accident (regularisation). A "better PPL"
+result is only believed if the CI excludes zero *and* it reproduces on another
+sample. Anything inside the CI is reported as indistinguishable.
+
+## Maintenance
+
+1. `sync_upstream.sh` before every rebuild (merged → retire, changed → refresh).
+2. `igpu/core` is 2 patches (sparse + p30738); #33651 merged upstream. Anything else needs a written case in
+   `docs/FINDINGS.md`.
+3. Rebase weekly, not daily. Build ~6 min, smoke ~20 min.
+4. Build-only CI (Vulkan + HIP configure). No benchmark CI; results are manual.
+
+## The one thing that matters most
+
+Sparse prefill (+16–21% here, +27–56% on an 890M per the author) has **no PR** —
+it is a gist attached to issue **#33836** and the author is waiting for
+maintainer direction. Getting that merged removes the biggest maintenance
+liability and is the most valuable contribution this work can make. Attach the
+gfx1152 numbers and the KLD evidence.
+
+## Setup
+
+`./fork_setup.sh` — idempotent; refuses to run if the repo directory exists.
+It clones upstream at the pinned SHA, creates the branches, replays the patch
+series as individual commits (author = PR author via `@users.noreply.github.com`),
+copies `bench/` and `docs/`, then creates the private repo and pushes.
+
+Run it only after `keeper-min` decides the core set.
+
+## PR scan (historical)
+
+# PR scan — Qwen4-35B-A3B on Radeon 860M / gfx1152 (RDNA3.5, UMA, 8 CU / 4 WGP)
+
+Last updated: 2026-12-09 12:50 IST
+Scope: 729 open llama.cpp PRs updated since 2026-11-15, keyword-bucketed;
+~25 read in full. Base for all Vulkan work: **`f7c9e791e`** (branches rebased 2026-12-10; the night-2 numbers were measured at `3a4d30417`).
+`master` on the fork tracks upstream 1:1 via the `sync-master` workflow. HIP is parked.
+
+This file exists so the applicable/deferred reasoning survives a context
+compaction. HANDOFF.md points here.
+
+## Status after the 2026-12-10 rebase (base `f7c9e791e`; master tracks upstream)
+
+- **#33651 MERGED** (9fb86cce2) — and note it merged as *"disable cm1 MMQ magic
+  bias on RDNA3 with RADV"*, i.e. the opposite direction from the patch we
+  carried (which added the bias). The +1.6-3.4% we measured is now free in the
+  base; the patch must not be re-applied.
+- **#33710 MERGED** (afb813765) — qwen4exp hc_post fuse. We had dropped it as
+  neutral; now free.
+- **#33170 MERGED** earlier — topk_moe. Free.
+- **#33286** still a **draft** (+3/-0, "keep a UNARY next to the MUL"). We measured
+  it neutral; not carried.
+- **#33412** open, **+4125/-401**, "vulkan: generated epilogue fusion". Tested 2026-12-10: +2.4% prefill at 64K and +2.4% decode, but -0.5% at 128K and **KLD mean 0.0125 / max 0.42 / top-p 97.94%**, above the 0.0114 re-batching floor. Not quality-neutral; rejected for the keeper.
+  Fusing post-matmul ops into the matmul shader is exactly the kind of change
+  that helps a bandwidth-starved iGPU, but 4k lines is a branch to test, never a
+  patch to carry.
+- **#33288** no longer applies to the new base (context drift). Neutral in our
+  tests, so dropped rather than re-ported.
+
+So the carried set is 7 patches: sparse, p30738, p33976, p34015,
+p34092, p34011, p32585.
+
+## Queued for the 2026-12-09 15:30 run (historical)
+
+| PR | What | Stage |
+|---|---|---|
+| #33836 (issue) | sparse prefill, core host-side gate — **no PR**, gist on issue | keeper build |
+| #30738 | q4_0 KV dequant+transpose (already measured: q4 == q8 speed) | keeper build |
+| #32529 | cm1 int8 MMQ shader-compiler gap, part 2 (32-bit A loads) | vulkan-extra |
+| #33286 | keep UNARY next to the MUL in graph_optimize (+1.3–3.6% tg, pp neutral on A3B) | decode-extra |
+| #33488 | uniform mul_mat_vecq trip count | decode-extra |
+| #34080 | fit: count host buffers against iGPU free memory | fit-extra |
+| #34153 (shader hunk only) | exp2 scalar FA; wave32 block is `!uma` | wave32-exp2 |
+| — | sparse prefill ON vs OFF on the same binary | sparse-vs-q4 |
+
+## Applicable — decisions and plans (queued or deferred)
+
+| PR | Why it matters | Why not yet | Plan |
+|---|---|---|---|
+| #34080 common/fit iGPU host buffers | `--fit` only checks device buffers vs backend-reported free memory; on UMA the host buffers (PLE, token_embd, compute) come from the same pool, so fit overfills shared RAM. Author reports 2x prefill after the fix on a 32 GB APU. Our fit probes sat at 22.35/22.35 GiB — exactly this trap. | Changes chosen n_ctx, so it needs its own probe+bench, not a 5-min arm | `run_fit_extra.sh` (probe 1024/2048 + 64K depth, keeper vs keeper+#34080) |
+| #34087 server: capture checkpoints during prefill | Multi-turn TTFT for hybrid models; would let the server keep filling across checkpoint boundaries. Our append metric depends on checkpoint behaviour. | Changes server semantics; needs a multi-turn A/B, not a single arm | Test after the keeper is locked; measure append+2K with 2 turns |
+| #25592 hybrid/recurrent checkpoint correctness | A checkpoint must only be restored at its exact saved position. Our model is hybrid (GDN + QSA). | Correctness fix; our exact-prefix appends are the safe case | Verify with a diverging-prompt test, not a perf arm |
+| #33706 kv-cache head after whole-cache restore (SWA) | Restored SWA cache could overwrite slot 0 | Our QSA path is not SWA; unclear reach | Only if we see post-restore corruption |
+| #33472 q4_0 fitted-step KV writer (q4u32) | Better KLD tail at the same 18-byte block; **quality gain, no size/speed cost** | 40 files, 2 hunks fail on `aa16847d7` | Route to **KLD benches** once built from master |
+| #33725 FA O accumulator in ACC_TYPE for GGML_PREC_F32 | Numerics of FA accumulation | Applies cleanly, but only matters if we see precision drift | Route to **KLD** (keeper vs keeper+#33725 at q8_0) |
+| #33779 scalar FA narrow KV tiles | Correctness for narrow KV tiles | Our HSK/HSV are 256; likely unreachable | Keep as a watch item |
+| #33243 Q2_0M KV (CPU + Vulkan) | Extreme-context KV (Q2) | PPL +2.6% in the author's own wikitext numbers → trades quality | Excluded by the quality rule; revisit only for >343K |
+| #27183 Vulkan device-lost → graph failure instead of abort | Stability: a lost device becomes a clean error | No perf effect; needs a fault-injection test | Adopt when we touch stability |
+| #33923 pinned host buffers per device | PLE / host-buffer upload path | Unknown gain; low risk | Measure cold-67K after the keeper |
+| #33287 fuse RMS_NORM + SCALE | Same family as #34092 (neutral for us) | Expected ~0 | Bundle with a future fusion test, not alone |
+| #34153 **shader part only** | exp2 instead of exp on the scalar FA path (gated only on `LOGIT_SOFTCAP == 0`, so it is live for us) | The wave32 tuning block cannot trigger: it needs `n_rows >= 64` + hsk 64/128 and is `!uma`; we run coopmat1 FA in prefill at hsk 256, and decode already asks for subgroup 32 (`n_rows < 4 ? 32`) | `run_wave32.sh`: keeper vs keeper+shader at 4K/64K decode + KLD |
+
+## Confirmed not applicable
+
+| PR | Gate / reason |
+|---|---|
+| #34153 wave32 tuning block (full PR) | `!uma` + `n_rows>=64` + hsk 64/128; only the shader hunk is queued |
+| #33937 LIGHTNING_INDEXER f32 path | only for devices without `shaderFloat16`; we have fp16 |
+| #32521 FA decode latency | CUDA-only |
+| #34096 IQ1/IQ2 integer-dot matmul | our weights are IQ4_XS |
+| #34121 MMVQ for iq2/iq3/iq4_nl | only if we adopt those quant types |
+| #34072 q_in_regs above head 64 | `!uma` |
+| #33784 large tile for i-quant/K-quant | GCN only |
+| #32919, #32395 cm1 parts 3/1 | fail to apply on `aa16847d7` (only part 2 applies) |
+| #34028 bf16 ROPE/FILL | our GPU reports `bf16: 0` |
+| #34027 AMD allreduce | single GPU |
+| #30680 metal qwen4exp hc_post | Metal only |
+| #34111 `--kv-ssd` sparse KV | Qwen4-specific but 2475 lines and SSD-tiered → slower by design |
+
+## Validity threats to our own numbers
+
+1. `pp` is `prompt_n / prompt_ms` from server timings, **not TTFT**: it excludes
+   tokenization, queueing, HTTP and checkpoint-restore work. It measures
+   warm-prefix prefill throughput.
+2. If a checkpoint restore silently fails, `prompt_n` jumps 2052 → 67K and pp
+   collapses. Guard: every arm logs prompt_n; it has stayed 2052/2048.
+3. `--fit` on UMA is structurally wrong (#34080) and our fit probes ran at zero
+   headroom.
+4. Thermal drift is ±2–3%: same-batch comparability only. The fake "+2%" for
+   every patch was session drift.
+5. Arms are sequential, not counterbalanced.
+6. Cold arms read 9.3 GB from NVMe with inherited page-cache state; `-lzm on`
+   lazy mmap amplifies this.
+7. n = 1–3, medians only, no confidence intervals.
+8. `-ot per_layer_token_embd=CPU` is in every benchmark but not in the
+   recommended config (measured neutral).
+9. GTT numbers are instantaneous watchdog samples, not true peaks.
+10. HIP: `hipMemGetInfo` reports the full 22.35 GiB free while 21.6 GiB is in
+    use (verified). Never use `--fit` on HIP here.
+
+## Maintenance: how this stays alive
+
+The patch set is the liability, not the binary. Rules:
+
+1. **Tier the patches** (`patches/manifest.tsv`):
+   - `core` — sparse prefill, #33651, #30738. Carried always.
+   - `neutral` — the eight that measured inside noise (#33710 dropped after final2). Carried only while the
+     keeper needs them; `keeper-min` (3 patches) is being measured to decide.
+   - `quality` — evaluated in the KLD stage, never in perf arms.
+   - `hip` — the ROCm stack, tracked separately on master.
+   - `rejected` — recorded with the reason so they are not re-tried.
+2. **`./sync_upstream.sh`** checks every manifest PR against upstream:
+   `MERGED` → retire and use master, `CHANGED` → re-download with `--refresh`,
+   `MISSING` → flag. Run it before every rebuild; exit 1 means act.
+3. **Retire aggressively.** Every carried patch is a rebase cost. The keeper
+   should trend toward `core` only.
+4. **Version the binary, not the tree.** Build to
+   `src/llama-<name>/build-<name>/bin/llama-server` and point a stable symlink
+   (`~/.local/bin/llama-server-current`) at it from llama-swap. Keep the stock
+   binary beside it as a fallback.
+5. **The real exit path is upstream.** Sparse prefill has **no PR at all** — it
+   lives in a gist attached to issue #33836, rebased on master `f10ff3b6a`, and
+   the author is waiting for maintainer direction. That is the single biggest
+   win (+16–21% here, +27–56% on an 890M per the author) and the least
+   maintainable artefact we carry. #30738 and #33651 are normal open PRs and can
+   merge; when they do, `sync_upstream.sh` says so.
+6. **Rebase on a schedule, not on demand.** Weekly: `sync_upstream.sh`,
+   re-download changed diffs, rebuild the keeper, rerun 64K + KLD + q4 arms.
+   The build is ~6 min with ninja; the smoke is ~20 min.
+7. **Do not chase master daily.** llama.cpp lands several commits a day; pin a
+   master SHA, keep the vendor diffs, and move when a core patch merges or a
+   regression appears.
+
+
+## Tuning iterations (from the old handover)
+
+## Where the time goes now
+
+64K prefill, keeper, stock, `GGML_VK_PERF_LOGGER=1`, median block over 36
+blocks. The last block is the final 4-token step, not the prefill; the parser
+now groups by op type and uses the median block.
+
+| op | time | achieved | roofline | fraction |
+|---|---:|---:|---:|---:|
+| `FLASH_ATTN_EXT` | 20.3% | 13.3 TFLOPS* | 12.3 TFLOPS FP16 | 66% sparse / 53% dense, time-weighted |
+| `LIGHTNING_INDEXER` | 11.8% | | | |
+| `MUL_MAT_ID iq4_xs` (MoE gate_up) | 11.1% | 3.04 TFLOPS | 128 GB/s stream | ~45% of achievable |
+| `MUL_MAT q5_K` (dense FFN) | 9.8% | 3.5 TFLOPS | 24.6 TOPS int8 | 14% |
+| `MUL_MAT_ID q4_K` (MoE down) | 6.6% | 2.57 TFLOPS | stream | |
+| `GATED_DELTA_NET` | 4.8% | | | |
+| `MUL_MAT q8_0` variants | ~8% | 3.3-5.0 TFLOPS | | |
+| `MUL_MAT q6_K` | 3.1% | 2.7 TFLOPS | | |
+| `MUL` / `TOP_K` / `RMS_NORM_MUL` / `HC_POST` | ~9% | | | |
+
+The MoE is **17.7%** of prefill and streams 142.6/151.0 MB per op at
+56.8/46.3 GB/s (128 peak). It is **bandwidth-bound**, not 1.5% of int8.
+
+*The FA reported GFLOPS is dense-equivalent: sparse skips blocks but the
+logger still counts them, so 13.3 TFLOPS is an overcount (it exceeds the 12.3
+peak). Time-weighted over the 137 prefill blocks: sparse 8.14 TFLOPS (66%),
+dense 6.49 (53%); median block 7.26/5.75 (59%/47%); deepest dense block 8.21
+(67%). The old 87% was the 4-token last block (10.7/12.3). **FA is back in
+scope.**
+
+Decode 64K is the matvec class: `MUL_MAT_VEC q8_0` 19.9%, `q6_K` 16.5%, `q5_K`
+10.7%, indexer 8.5%, get_rows 8.1%, MoE 13.7%, FA 2.9%. Sparse vs dense
+prefill: FA 19.1% at 7.26 TFLOPS vs 22.5% at 5.75; sparse reduces the FA cost,
+the matvec/MoE class stays the bottleneck.
+
+Iteration 1 (committed on `vk-tune`): MMQ ID dead-row skip; MoE gate_up
+-11.2% (single-op -14%), q4_K down -2.4% (single-op -11%), end-to-end +0.5%
+(noise), GPU time -1.2%, KLD control-identical, 1518/1518 tests.
+
+Iteration 2 (rejected, no code): `amdgpu_top` during the single iq4_xs MoE op
+reads 24.1 GB/s at 66% duty, ~36 GB/s duty-corrected, against the 29.8 GB/s the
+op needs if every weight byte is read once. The 64-byte-burst hypothesis is
+falsified; a cross-type sweep shows time tracks unpack cost, not bytes. The
+narrow-BN ID tile (BM=128, BN=32/64, own `BK_STEP`, `constant_id 13`) builds and
+is numerically inert, but the server says BN=32 is 12-14% slower and BN=64 is
+-4.1% gate_up / +6.6% down: a wash. MoE **tile** tuning is plateaued; the gap
+to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
+
