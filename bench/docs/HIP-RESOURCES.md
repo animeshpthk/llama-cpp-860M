@@ -89,22 +89,34 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
     -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=ON
   cmake --build build-hip --target llama-bench llama-perplexity test-backend-ops -j
   ```
-- Runtime: `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1`, `LD_LIBRARY_PATH=/opt/rocm/lib`,
-  profile `balanced`/`dpm=auto`.
+- Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`** for Qwen4 on this APU,
+  `LD_LIBRARY_PATH=/opt/rocm/lib`, profile `balanced`/`dpm=auto`.
 - HIP runs can hit the ROCm GTT spin bug: every run must be bounded by
   `timeout --signal=INT --kill-after=...`.
-- **HIP memory failure mode.** With `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1`,
-  buffers go through `hipMallocManaged`; managed pages overcommit, so the
-  allocation succeeds and the process is SIGKILLed later at page touch when
-  host RAM is exhausted. Measured peak RSS at 16K prefill on Qwen4 IQ4_XS:
-  **HIP 28.4 GiB vs Vulkan 20.2 GiB** (~8 GiB higher; the patch does not add
-  memory). The 16K PPL tool needs another 7.6 GiB of f32 logits for the second
-  half of the window, so 16K PPL cannot fit on a 30 GiB host (8K PPL: 1.8425
-  on both arms). This HIP stack reports `NO_VMM=1`, so there is no
-  virtual-memory pool to grow or free; without managed memory the same
-  allocation would fail at init instead. Never rely on the allocator to fail
-  cleanly: size `-c` from sysfs and, where a user systemd bus exists, cap the
-  run with `MemoryMax` so the kill is confined to the run.
+- **HIP memory: use plain GTT allocations, not unified memory.** Measured on
+  2026-12-11, Qwen4 IQ4_XS, `-p 512 -n 0`, serialized arms:
+
+  | arm | rc | pp512 t/s | max RSS | RssAnon | RssFile | max GTT |
+  |---|---:|---:|---:|---:|---:|---:|
+  | HIP `UM=0` 16K | 0 | 267.0 | 16.6 GiB | 0.4 | 15.6 | 20.8 GB |
+  | Vulkan 16K | 0 | 262.0 | 19.8 GiB | 0.4 | 18.8 | 20.6 GB |
+  | HIP `UM=0` 64K | 0 | 153.9 | 19.1 GiB | 1.1 | 18.9 | 21.5 GB |
+  | HIP `UM=1` 64K | 0 | 145.3 | 28.2 GiB | 21.7 | 18.7 | 0.32 GB |
+
+  With `UM=0`, `cudaMalloc` creates real GTT buffer objects: `amdgpu_top`
+  shows the allocation, weights stay file-backed through mmap, RSS matches
+  Vulkan, and 64K is faster (+5.9% over `UM=1`). GTT total is 24.0 GB, so 128K
+  has headroom. With `UM=1`, `hipMallocManaged` overcommits: GTT stays near
+  zero, the working set becomes anonymous RSS, and the process is SIGKILLed at
+  page touch when host RAM runs out. Do not diagnose HIP memory from GTT when
+  unified memory is on; watch process RSS instead.
+- A previous "`cudaMalloc failed: out of memory` for 18655 MiB" observation was
+  an overlapping second model run, not a GTT limit; never run arms
+  concurrently. Size `-c` from sysfs and cap runs with `MemoryMax` where a user
+  systemd bus exists.
+- The 16K PPL tool needs ~7.6 GiB of f32 logits for the second half of the
+  window; with `UM=0` the resident set is ~16.6 GiB, so 16K PPL fits. Under
+  `UM=1` it does not.
 - The HIP backend shares `ggml/src/ggml-cuda` with CUDA. Keep changes generic
   and architecture-gated; no NVIDIA regression.
 

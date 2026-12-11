@@ -119,14 +119,14 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Plan written:
-   `results/TUNING-PLAN-iter6.md` picks `DSV4_HC_POST` (Vulkan-style one
-   thread per `(i0, token)`, zero 64-bit index division; expected +2.3% pp16K,
-   bit-exact, decode unaffected by a fill guard). GDN is deferred to iter7
-   because the evidence does not name its mechanism. Implementer worktree
-   `src/llama-hip-tune` on `hip/iter6`; reviewer runs before any measurement.
-   The runbook now supports `HIP=1` (bounded runs, rocprofv3 +
-   `tools/hip_perop.py` attribution).
+1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Patch implemented, reviewed,
+   and measured under `UM=1`: op 1.87x, prefill +3.9% @16K / +2.8% @8K,
+   `tg512` parity (-0.09%), KLD identical, 8K PPL identical, tests 33/33.
+   **Re-validate under `UM=0`** (the correct runtime): 8K/16K prefill A/B,
+   `tg512`, op-level, 16K PPL (now fits: 16.6 GiB + 7.6 GiB logits), and a 128K
+   row. Then write `results/TUNING-VERDICT-iter6.md`. GDN is deferred to iter7;
+   the evidence does not name its mechanism. The runbook supports `HIP=1`
+   (bounded runs, rocprofv3 + `tools/hip_perop.py` attribution).
 2. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.
@@ -160,7 +160,18 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ROCm 10.2 stack (`hipconfig --version` reports HIP 7.17.0; clang 24) in the Arch `steambox` distrobox sees gfx1152;
 hipBLAS/hipBLASLt work. Built `hip/spike` from `igpu` `63dea6ee9` with the
-documented HIP args plus runtime `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1` (APU).
+documented HIP args.
+
+**Runtime correction (2026-12-11): use `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`.**
+Unified memory was wrong for Qwen4 on this APU. Serialized arms:
+`UM=0` 16K = 16.6 GiB RSS (0.4 anon / 15.6 file), 20.8 GB GTT, 267 t/s;
+Vulkan 16K = 19.8 GiB, 20.6 GB, 262 t/s; `UM=0` 64K = 19.1 GiB, 21.5 GB,
+153.9 t/s; `UM=1` 64K = 28.2 GiB (21.7 anon), 0.32 GB GTT, 145.3 t/s. With
+`UM=0`, HIP uses GTT like Vulkan, `amdgpu_top` shows it, 64K is 5.9% faster,
+and 128K fits in the 24.0 GB GTT. An earlier "cudaMalloc failed" was an
+overlapping run, not a GTT limit. All iter6 numbers below were collected with
+`UM=1` and must be re-validated with `UM=0`.
+
 All HIP runs were bounded by `timeout` because of the ROCm GTT spin bug; Qwen
 at 8K and 16K completed cleanly.
 
