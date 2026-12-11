@@ -654,12 +654,28 @@ to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
 
 
 
-## iter4 (2026-12-11): FA sparse direct gather - rejected
+## iter4 (2026-12-11): FA sparse direct gather — archived, instruction-bound
 
-The direct q8_0 gather skipped the f16 scratch on the sparse prefill path and
-cut gather bytes 2.15 -> 1.14 GB/layer. Numerics were clean: 16K PPL identical
-1.3573, ctx-512 KLD mean 0/max 4.6e-5/top-p 100%, FLASH_ATTN_EXT 6159/6159.
-Performance failed: FA per call 40.76 vs 36.99 ms at 16K (+10.2%), 49.09 vs
-45.29 at 64K (+8.4%), 53.52 vs 48.42 at 128K (+10.5%); pp512 -2.0%, -3.9%,
--2.0%. The 272 B rows stream below the f16 scratch, so the byte cut did not
-pay. No tipping point in the usable range. The branch was deleted.
+The direct q8_0 gather removed the f16 scratch on the sparse prefill path and
+halved logical gather I/O: 2.15 -> 1.14 GB/layer-call (1.9x). Numerics were
+clean (16K PPL identical 1.3573, ctx-512 KLD mean 0 / max 4.6e-5 / top-p 100%,
+FLASH_ATTN_EXT 6159/6159). Performance failed: FA 36.7-37.2 -> 40.8-41.1 ms at
+16K (+10-12%), pp512 -2%; 64K 49.09 vs 45.29 (+8.4%) and 128K 53.52 vs 48.42
+(+10.5%) from the earlier probe.
+
+Root cause, measured at 16K: the gather is not DRAM-bandwidth-bound. q4_0 (47%
+fewer bytes) is only 5% faster than q8_0, while f16 (88% more bytes) is 8%
+faster. The q8_0 dequant path costs two 16-bit `qs` loads plus a scale per 4
+elements against one 8-byte f16 load; the 34 B block also makes 16-element
+strips cross 32 B sectors. `amdgpu_top` DRAM reads stayed flat (~29-30 GB/s,
+diluted by the 16K context fill), consistent with the byte cut not reaching
+DRAM. A whole-row `SHMEM_STAGING=1` probe fixed the sectors but needed ~58.5 KB
+LDS, collapsed occupancy to one workgroup per CU, and regressed to 74.4 ms /
+225.6 pp512.
+
+Closed as a documented negative, not deleted: the implementation is kept on
+`archive/iter4-direct-gather` (`fda2f760a`) and as `iter4-direct-gather.patch`;
+the failed probe is `archive/iter4-staging-probe` (`dc48e3749`). It is a strong
+candidate again if a future dequant path (packed LDS, 16 elements/lane) makes
+the per-element instruction cost cheap. Revisit at 16K first; ask before any
+64K/128K run. Root cause: `bench/results/archive/iter4/ROOT-CAUSE.md`.

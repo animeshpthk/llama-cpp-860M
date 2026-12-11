@@ -8,17 +8,19 @@ committed to the fork.
 
 No evidence yet. Iter4 is archived.
 
-## Archived: iter4 (FA sparse direct gather) - rejected
+## Archived: iter4 (FA sparse direct gather) — instruction-bound
 
-- `archive/iter4/` — plan, verdict, evidence.
+- `archive/iter4/` — plan, verdict, evidence, root cause, patches.
+- `archive/iter4/ROOT-CAUSE.md` — why the 1.9x I/O cut did not pay.
 - `logs/deep-probe-*` — 16K/64K/128K tipping-point probe.
-- `kld-iter4*`, `vulkan-attribution-ev-iter4-*`, `vulkan-timings-ev-iter4-*`.
+- `logs/bandwidth16k/` — q4_0/q8_0/f16 16K sweep and staging gate.
 
-Numerics were clean; performance failed at every depth. FA per call: 16K
-40.76 vs 36.99 ms (+10.2%), 64K 49.09 vs 45.29 (+8.4%), 128K 53.52 vs 48.42
-(+10.5%). pp512: -2.0%, -3.9%, -2.0%. Reopened for root cause: the per-call
-time rises with depth at fixed `n_sel`, so the gather is not byte bound. Branch
-retained as `vk/tune4` `fda2f760a`; see the q4_0/q5_1/f16 sweep.
+Numerics were clean; the direct q8_0 gather halves logical K/V I/O (2.15 ->
+1.14 GB/layer-call) but is instruction-bound: at 16K FA is 40.8-41.1 vs
+36.7-37.2 ms, q4_0 (47% fewer bytes) is only 39.1 ms, f16 (88% more bytes) is
+37.8 ms, and a whole-row LDS staging probe regressed to 74.4 ms. Archived on
+`archive/iter4-direct-gather` `fda2f760a` plus a patch; not deleted. The failed
+probe is `archive/iter4-staging-probe` `dc48e3749`.
 
 ## Archive
 
