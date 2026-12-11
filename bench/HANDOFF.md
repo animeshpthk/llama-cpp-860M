@@ -115,9 +115,10 @@ after the current probe because the scripts hardcode `ROOT`.
   `VK_KHR_pipeline_executable_properties`, keyed to shader/spec constants.
 - `bench/tools/vk_counters.cpp`: enumerate `VK_KHR_performance_query`; enable
   around one dispatch if the counters are useful.
-- User-run (agent must not require root): mount debugfs, install `umr`
-  (`umr 1.0.11-4.fc45` is packaged), confirm `umr -l` lists gfx1152. Only if the
-  Vulkan counters are too shallow, capture SQ/TCP/TCC counters with `sudo umr`.
+- `umr`/RGP are unavailable on secureblue: debugfs is off in kernel
+  `7.3.8-300` (`/proc/filesystems` has no debugfs; no module). Use
+  `VK_KHR_performance_query` + pipeline properties. Deep counters would need a
+  stock kernel or another machine; not worth the security tradeoff now.
 - Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
   user spot-check the official citations.
 

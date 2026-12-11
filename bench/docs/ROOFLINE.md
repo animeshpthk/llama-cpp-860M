@@ -22,9 +22,9 @@ sanity bound; measured numbers are the denominator.
 
 | class | peak used | source | measured | % | notes |
 |---|---:|---|---:|---:|---|
-| FP32 | 3.072 TF | 512 SP x 2 x 3.0 GHz | 2.31 TF | 75% | f32 GEMM, 16K log |
-| FP16 | 6.144 TF | 2x FP32 | 3.44 TF | 56% | dense FA, not GEMM |
-| int8 | 12.3 TOPS | 2x FP16 | 3.65 TF | 30% | q8_0+q5_K+q6_K MMQ |
+| FP32 | 3.072 TF | 512 SP x 2 x 3.0 GHz | 2.23–2.31 TF | 73–75% | f32 GEMM lines, 16K log |
+| FP16 | 6.144 TF | 2x FP32 | 3.44–4.91 TF | 56–80% | FA lines, not GEMM |
+| int8 | 12.3 TOPS | 2x FP16, derived | 3.54–3.65 TF | 29–30% | q5_K line / weighted MMQ |
 | DRAM | 128 GB/s | 128-bit LPDDR5 | pending | — | stream test |
 
 The int8 row is the open question: if the real dot peak is 6.144 TOPS, the
@@ -52,3 +52,15 @@ The peak table is versioned by date and environment. Re-measure before a new
 iteration if Mesa/LLVM/kernel changed, if the power profile changed, or if the
 previous measurement is older than the current tuning window. Never compare a
 new op time against an old peak measured under different clocks.
+
+
+## Sources
+
+- Official SKU: AMD Ryzen AI 7 350 product page and the ROCm GPU specifications
+  (see `HARDWARE-gfx1152.md` for URLs). 8 CU / 512 SP / 3.0 GHz / 128-bit.
+- Measured: `results/logs/llama-bench-ev-iter4-perf-base-16384.log`; f32
+  2234.05 GFLOPS at m=256 n=512 k=2048, q5_K 3540.56 GFLOPS at m=12288 n=512
+  k=2048, dense FA 4907.87 GFLOPS. The iter5 plan's 3.65 TF is the weighted
+  q8_0+q5_K+q6_K average from that block.
+- The int8 12.3 TOPS is **not** an official iGPU quote; it is 2x FP16 and must
+  be validated by `peak_ops`.

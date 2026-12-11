@@ -23,9 +23,9 @@ Derived from 512 SP at 3.0 GHz. The previous `METHOD.md` values
 
 | precision | derived peak | official/AMD | measured toy op | status |
 |---|---:|---:|---:|---|
-| FP32 | 3.072 TFLOPS | verify | 2.31 TF (f32 GEMM, 75%) | measured, one shape |
-| FP16 | 6.144 TFLOPS | verify | 3.44 TF (dense FA, 56%; not a pure GEMM) | pending GEMM |
-| int8 dot | 12.3 TOPS | verify | 3.65 TF (q8_0+q5_K+q6_K MMQ, 30%) | **open: 12.3 vs 6.144** |
+| FP32 | 3.072 TFLOPS | derived | 2.23–2.31 TF (f32 GEMM, 73–75%) | measured, shape-dependent |
+| FP16 | 6.144 TFLOPS | derived | 3.44–4.91 TF (FA lines; not a pure GEMM) | pending GEMM |
+| int8 dot | 12.3 TOPS | derived (2x FP16) | 3.54–3.65 TF (q5_K line / weighted MMQ) | **open: 12.3 vs 6.144** |
 | DRAM | 128 GB/s (128-bit LPDDR5, 8 Gb/s effective) | `amdgpu_top` | pending stream test | pending |
 
 `amdgpu_top` reports "Peak FP32 6144 GFLOPS"; that is a generic table value, not
@@ -35,13 +35,13 @@ this SKU. The 8-CU arithmetic and the measured f32 GEMM corroborate 3.072.
 
 | item | value | source |
 |---|---|---|
-| L1 per CU | 32 KiB | `amdgpu_top` |
-| L2 | 1 MiB | `amdgpu_top` |
-| L3 / Infinity Cache | none | `amdgpu_top` |
-| GL1 per shader array | 256 KiB | `amdgpu_top` |
+| L0 vector (L1) per CU | 32 KiB | ROCm GPU specs; `amdgpu_top` |
+| L2 | 1 MiB | ROCm GPU specs; `amdgpu_top` |
+| L3 / Infinity Cache | none | ROCm GPU specs |
+| GL1 per shader array | 256 KiB | ROCm GPU specs; `amdgpu_top` |
 | Cache line / sector | 128 B line, 32 B sector | RDNA3 ISA; verify |
-| LDS | 64 KiB per workgroup (Vulkan limit 65536); 128 KiB per WGP per AMD docs | `vulkaninfo`; verify |
-| Registers | 128 KiB register file per SIMD (RDNA3); VGPR/SGPR limits per pipeline | AMD docs; dump per pipeline |
+| LDS | 128 KiB per WGP (ROCm table); 64 KiB per workgroup (Vulkan limit 65536) | ROCm GPU specs; `vulkaninfo` |
+| VGPR file | 512 KiB per WGP (ROCm table); 128 KiB per SIMD = 256 KiB/CU | ROCm GPU specs |
 | Memory | 512 MiB dedicated VRAM + 22.35 GiB GTT, UMA; 128-bit LPDDR5 | `amdgpu_top`, sysfs |
 | VRAM/GTT bandwidth | 128 GB/s peak | `amdgpu_top` |
 
@@ -70,3 +70,26 @@ static peak.
 - Open: int8 12.3 vs 6.144 TOPS; FP16 GEMM peak; LDS per CU vs per WGP; exact
   WMMA/dot throughput and latency; measured DRAM stream; per-pipeline
   VGPR/SGPR/LDS/occupancy.
+
+
+## Official sources (accessed 2026-12-11)
+
+- AMD Ryzen AI 7 350 product page:
+  https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-7-350.html
+  — 8 graphics cores, 3000 MHz.
+- AMD ROCm GPU specifications 7.14.1:
+  https://rocm.docs.amd.com/en/docs-7.14.1/reference/gpu-specs.html
+  — row "Ryzen AI 7 350 / Radeon 860M / gfx1152": 8 CU, wavefront 32 or 64,
+  LDS 128 KiB, Infinity Cache 0, L2 1 MiB, GL1 256 KiB, L0 vector 32 KiB,
+  VGPR 512 KiB, GFXIP 11.5.
+- AMD Ryzen AI 300 series PDF:
+  https://amd.com/content/dam/amd/en/documents/products/processors/consumer/hts-ryzen-ai-300-series-processors.pdf
+  — the "50 TOPS" figure is the platform/NPU number, not the iGPU int8 number.
+- Measured lines:
+  `results/logs/llama-bench-ev-iter4-perf-base-16384.log`:
+  `MUL_MAT f32 m=256 n=512 k=2048 ... 2234.05 GFLOPS/s`,
+  `MUL_MAT q5_K m=12288 n=512 k=2048 ... 3540.56 GFLOPS/s`,
+  dense `FLASH_ATTN_EXT ... 4907.87 GFLOPS/s`.
+- The 3.072/6.144/12.3 set is **derived** (512 SP x 2 x 3.0 GHz, then 2x for
+  FP16, 2x again for int8 dot); the official pages do not quote an iGPU int8
+  TOPS. The toy `q8_0` MMQ is the measurement that decides 12.3 vs 6.144.

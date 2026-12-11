@@ -20,42 +20,31 @@
 
 ## Current host state (2026-12-11)
 
-- debugfs is **not mounted**: only `tracefs` is on `/sys/kernel/tracing`.
-- `umr` is **not installed**, but Fedora 45 packages it (`umr 1.0.11-4.fc45`).
+- debugfs is **not available**: it is absent from `/proc/filesystems`, there is
+  no module, and the secureblue kernel `7.3.8-300` ships with `CONFIG_DEBUG_FS`
+  off. `mount -t debugfs` fails with "unknown filesystem type 'debugfs'".
+- `umr` is **not installed**, and the Fedora 45 package (`umr 1.0.11-4.fc45`)
+  cannot work without debugfs. Do not chase it on this kernel.
 - `/dev/kfd` and `/dev/dri/renderD128` are world-writable; `/dev/dri/card0` is
   `root:video` with an ACL. The user is not in `video`/`render`; use the render
   node or add the group if a tool insists on card0.
 - `rgp` is not installed.
 
-## Enabling umr
+## umr / RGP: unavailable on this kernel
 
-```bash
-# 1. mount debugfs (agent must not run this; user runs it)
-sudo mount -t debugfs none /sys/kernel/debug
+`debugfs` is compiled out, so `umr` cannot read registers or performance
+counters. The rootless path is `VK_KHR_performance_query` plus
+`VK_KHR_pipeline_executable_properties`; that is the plan.
 
-# 2. install the distro package
-sudo dnf install -y umr
-
-# 3. confirm the ASIC is known
-umr -l
-# expect gfx1152; if it is missing, a newer git build is required
-```
-
-`umr` performance counters normally need root (`sudo umr ...`) even with debugfs
-mounted. Rootless distrobox maps container root to the user and generally lacks
-the capability; a privileged container with `/dev/dri` and
-`/sys/kernel/debug` bind-mounted can work, but host `sudo` is simpler. Homebrew
-does not package umr.
-
-If `umr -l` does not list gfx1152, stop; do not guess counters. Use
-`VK_KHR_performance_query` and pipeline properties instead, or build a newer umr
-from source.
+If deep SQ/TCP/TCC counters become essential, the options are a stock Fedora
+kernel with `CONFIG_DEBUG_FS=y` (security tradeoff, not recommended) or a
+capture on another machine with the same GPU. The agent will not require root.
 
 ## RGP
 
 RGP is a GUI tied to AMD's proprietary Linux graphics stack; RADV counter
-support is uncertain. Treat it as optional and later. Do not block the loop on
-it.
+support is uncertain, and without debugfs it is not a path here. Do not block
+the loop on it.
 
 ## What to capture for one op
 
