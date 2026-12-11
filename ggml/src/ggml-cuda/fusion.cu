@@ -2435,6 +2435,13 @@ static int ggml_cuda_try_fuse_gdn_prologue(ggml_backend_cuda_context * cuda_ctx,
     const int64_t n_tokens = v->ne[2];
     const int64_t n_seqs   = v->ne[3];
 
+#ifdef GGML_USE_HIP
+    // the fused kernel recomputes the scale of q and k and the gate in every warp that owns a
+    // column; a multi-token launch pays that for every token, the standalone ops do not
+    if (gdn->src[6] == nullptr && n_tokens > 1) {
+        return 0;
+    }
+#endif
     for (int j = 0; j < n; ++j) {
         if (nd[j]->type != GGML_TYPE_F32) {
             return 0;
