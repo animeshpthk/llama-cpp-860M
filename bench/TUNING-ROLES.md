@@ -74,13 +74,16 @@ Do not code, build or bench.
 ## Implementer (high effort)
 
 Read the plan, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Work only in
-`src/llama-vk-tune`. Implement exactly the plan, no scope creep.
+`src/llama-tune4` (branch `vk/tune4`, based on `igpu`). Implement exactly the
+plan, no scope creep.
 
-- Build with the flags in the handover.
+- Build with the flags in the handover:
+  `llama-bench llama-server llama-perplexity test-backend-ops`.
 - Run `test-backend-ops test -o <op>` for correctness.
 - Produce the diff and report the changed files, the build rc, the test rc, and
   the binary path.
-- Do not benchmark, do not run the KLD, do not interpret the numbers.
+- Do not benchmark, do not run the KLD, do not interpret the numbers. Throughput
+  comes from `llama-bench`; `llama-server` is a startup smoke only.
 
 ## Reviewer (high effort)
 
@@ -104,11 +107,23 @@ variant the provider offers (`#low` on the current provider); the prompt must
 also forbid analysis, because a low variant can still reason. Run exactly:
 
 ```bash
-BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-keeper-f7/build-keeper/bin/llama-server \
-TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-vk-tune/build/bin/llama-server \
-TAG=<iter> [DEEP=1] [OP=MUL_MAT_ID] \
+BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-igpu/build/bin/llama-server \
+TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-tune4/build/bin/llama-server \
+TAG=<iter> [DEEP=1] [OP=FLASH_ATTN_EXT] \
 bash /var/home/fine/llama-swap/bench/direct/run_tuning_evidence.sh
 ```
+
+Rapid runs use 8K/16K; `DEEP=1` adds 64K/128K. Throughput is `llama-bench`;
+KLD/PPL is `llama-perplexity`; `llama-server` is only the startup smoke.
+
+KLD context cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32
+bytes. On this host/model the practical cap is ~4K; 16K needs 15.2 GiB and OOMs
+with the 19 GiB backbone. The sparse gate needs 12,306 KV at the default ratio,
+so 512/4K/8K do not fire it: the production 16K sparse path is covered by PPL
+equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced sparse KLD, run
+`--ctx 4096 --chunks 1` with `GGML_VK_FA_SPARSE_PREFILL_RATIO=1` on both arms;
+label it a forced numerics gate. q8_0 should be control-level; q4_1/q5_1 may
+differ by 1 ulp.
 
 The script refuses to run unless the platform profile is `balanced` and the GPU
 DPM is `auto`, and refuses if a server is already on port 18080. It writes

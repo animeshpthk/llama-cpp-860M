@@ -26,18 +26,17 @@ for now.
 
 ## Branch and tree
 
-- Branch: `vk-tune` on the fork, based on `igpu/full` (`f7c9e791e` + 7 patches).
-- Create a worktree, do not touch the keeper:
-  `git worktree add --detach src/llama-vk-tune origin/vk-tune`
-- Build:
+- Base branch: `igpu` (`d3178706c4` + KV fast-path PR `c10119e4e` + sparse
+  prefill `63dea6ee9`). Tuning branch: `vk/tune4` off `igpu`.
+- Worktrees: `src/llama-igpu` is the A/B base; `src/llama-tune4` is the tuning
+  tree. Do not touch the other branches.
+- Build (both trees):
   ```
-  cmake -S src/llama-vk-tune -B src/llama-vk-tune/build -G Ninja \
+  cmake -S src/llama-tune4 -B src/llama-tune4/build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=ON \
-    -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF \
-    -DVulkan_INCLUDE_DIR=/home/linuxbrew/.linuxbrew/include \
-    -DVulkan_LIBRARY=/usr/lib64/libvulkan.so.1 \
-    -DVulkan_GLSLC_EXECUTABLE=/home/linuxbrew/.linuxbrew/bin/glslc
-  cmake --build src/llama-vk-tune/build -j16
+    -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+  cmake --build src/llama-tune4/build --target \
+    llama-bench llama-server llama-perplexity test-backend-ops -j16
   ```
 - Stock config only: balanced profile, `power_dpm_force_performance_level=auto`.
   Do not touch the power profile; that is personal tuning and out of scope.
@@ -100,20 +99,29 @@ to the matvec rate (57/46 vs ~105 GB/s) is a barrier/latency limit.
   for the shape. The MoE is the largest absolute deficit; the tall-skinny q6_K
   matvec is the worst relative.
 
+## Current ranking (igpu, 2026-12-11)
+
+- 64K prefill (KV fast-path build, before sparse): FA 24.5%, q8_0 12.5%, MoE
+  iq4_xs 12.2%, q5_K 11.4%, MoE q4_K 7.3%.
+- 8K prefill on `igpu` (sparse on): MoE iq4_xs 19.2%, q8_0 13.6%, FA 12.6%,
+  q5_K 12.4%, q4_K 11.0%.
+- FA grows with depth (3.4 TFLOPS at 8K, ~5.9 at 64K), so it is the
+  long-context target even when MoE leads a shallow prompt. Rank by the target
+  context, not by one depth.
+
 ## Target order
 
-1. **`LIGHTNING_INDEXER`** (BT=32 tile in test now) **+ `TOP_K` + `TOP_K_MASK`**
-   (14% and rising). Indexer: correct shape n_kv = ctx/4 = 16,896 blocks, head
-   dim 128, 4 heads, K f32 via `GET_ROWS`; 606 MB/call at 21.9 GB/s. TOP_K 42
-   ms/block, MASK 15 ms. After this: indexer q8_0 K stream or TOP_K radix.
-2. **FA** (29% of the deepest block, 53-66% of peak). The fork already has the
-   UMA/FA2-style knobs: `double_block_rows` on UMA RDNA3, `flip` for f16 KV,
-   16-col blocks at hsk>=256, split-K/interleave, f16acc. First a sweep of those
-   on 512x67k q8_0 (env: `GGML_VK_DISABLE_COOPMAT`, `GGML_VK_FORCE_FA_FLIP`,
-   `GGML_VK_DISABLE_FA_FLIP`), then a structural rewrite only if it stalls.
-3. **Dense `MUL_MAT q5_K`** (9.8% at 3.5 TFLOPS, 14% of int8).
-4. **MoE structural change** (17.7%, 57/46 GB/s vs ~105). Tile knobs are
+1. **FA at long context** (24.5% at 64K, 12.6% at 8K; 53-66% of FP16 peak).
+   The fork already has the UMA/FA2-style knobs: `double_block_rows` on UMA
+   RDNA3, `flip` for f16 KV, 16-col blocks at hsk>=256, split-K/interleave,
+   f16acc. Sweep those on 512x67k q8_0 (env: `GGML_VK_DISABLE_COOPMAT`,
+   `GGML_VK_FORCE_FA_FLIP`, `GGML_VK_DISABLE_FA_FLIP`), then a generic
+   selection change; a structural rewrite only if it stalls.
+2. **Dense `MUL_MAT q8_0` / `q5_K`** (13.6/12.4% at 8K, ~3.5 TFLOPS).
+3. **MoE structural change** (19.2% at 8K; 57/46 GB/s vs ~105). Tile knobs are
    exhausted; needs K-parallel/persistent workgroups or a row streamer.
+4. `LIGHTNING_INDEXER` is no longer a target: #33937 merged the 1D `k_tile`
+   and the BT=32 gain collapsed to +1.1% at 64K.
 
 Decode's worst op is `MUL_MAT_VEC q6_K`/`q8_0` at 142-166 GFLOPS and
 `MUL_MAT_VEC f32` at 34.8; same bandwidth/latency story with n=1.
@@ -179,27 +187,41 @@ and queue occupancy, not per-CU wave stalls.
 
 ## Harness
 
-Profile one 64K arm (stock, keeper or the tuning build):
+Upstream tools only. `llama-server` is a startup/load test, never a benchmark.
+
+Prefill + decode A/B (rapid 8K/16K; add 64K/128K with `DEEP=1`):
 
 ```
-GGML_VK_PERF_LOGGER=1 LLAMA_SERVER_BIN=<bin>/llama-server \
-  python3 prefill_ab.py --label vk-tune-64k --ctx 131072 --ckpt 8 \
-  --cache-ram 512 --no-warmup --depth 65536 --reps 1 --cold-reps 0 \
-  --ctk q8_0 --ctv q8_0
+systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
+  build/bin/llama-bench -m models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  -p 512 -n 128 -d 8192,16384 -r 2 -ngl 999 -fa on -lm mmap -lzm on \
+  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0
 ```
 
-Parse the last block and regenerate the report:
+Quality: `kld_upstream.sh --base <base>/llama-perplexity --test <test>/llama-perplexity
+--tag <tag> --ctx 512 --chunks 4`. Same-binary control: same command with
+`--test <base>/llama-perplexity --force`; the test-vs-base KLD must match the
+control when the change is arithmetic-inert.
 
-```
-python3 parse_vk_perf.py --glob 'server-vk-tune-64k-*.log' \
-  --out vulkan-attribution-vk-tune.txt --raw vulkan-timings-vk-tune.txt
-python3 plot_results.py        # results/report.html
-```
+KLD context cap: the upstream tool holds `n_ctx * n_vocab * 4` bytes of f32
+logits. On this Qwen4/Qwen4-19-GiB/30-GiB host the practical full-vocab cap is
+~4K (512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB borderline, 16384 = 15.2 GiB
+OOM). The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed
+context. `--chunks` are separate `n_ctx` windows, not a continuous KV.
 
-Throughput A/B: `prefill_ab.py` (64K and 128K, reps 2), `decode_bench.py`.
-Quality: `kld_upstream.sh --base <base llama-perplexity> --test <tuning
-llama-perplexity> --tag vk-tune --ctx 512 --chunks 4 --force`.
-Full table: `BASE_BIN=... FULL_BIN=... TABLE_TAG=vk-tune run_table.sh`.
+Sparse numeric check: the sparse gate is `KV >= max(4096, ratio*n_kv_max)`;
+Qwen4's default needs 12,306, so 512/4K/8K never fire it. Force the gate at 4K
+on both arms for a full-vocab KLD:
+`GGML_VK_FA_SPARSE_PREFILL_RATIO=1 kld_upstream.sh ... --ctx 4096 --chunks 1`.
+It is a forced numerics gate, not the production 16K shape; 16K stays PPL
+equality plus the sparse FA cases. q8_0 should be control-level; q4_1/q5_1 may
+differ by 1 ulp.
+
+Attribution (separate, instrumented): `GGML_VK_PERF_LOGGER=1 llama-bench -p 512
+-n 0 -d 16384 -r 1 ...`, then `parse_vk_perf.py --glob <log> --last`.
+
+The tester runbook is `run_tuning_evidence.sh` (v2). Its first stage is a
+`llama-server` `/health` smoke; all throughput comes from `llama-bench`.
 
 ## Plan / implement / review / test loop
 
@@ -218,11 +240,12 @@ reads the evidence and picks the next target. Only the tester touches the GPU.
 
 Tester runbook (no interpretation, no code changes):
 
-- same-session A/B at 64K (and 128K when the plan asks), stock balanced;
-- `decode_bench.py` 64K;
-- `kld_upstream.sh` against the base;
-- `test-backend-ops` for the affected op;
-- `parse_vk_perf.py` for the target op;
+- llama-server `/health` startup smoke for base and test;
+- `llama-bench` pp512/tg128 at 8K/16K (rapid) and 64K/128K (`DEEP=1`),
+  two interleaved rounds when rapid, stock balanced;
+- `kld_upstream.sh` same-binary control and base-vs-test;
+- `test-backend-ops` for `OP`;
+- `parse_vk_perf.py --last` on the instrumented `llama-bench` logs;
 - record the exact commands, exit codes and raw logs in `TUNING-EVIDENCE.md`.
 
 The analysis stays with the planner. The reviewer checks the code and the plan;
@@ -249,12 +272,14 @@ the planner checks the evidence and the verdict.
 - Start from the `#33412` codegen branch: it was rejected (KLD 0.0125 above the
   floor).
 
-## First tasks (iteration 3)
+## First tasks (iteration 4)
 
-1. Continue from the committed `vk-tune` tip; iteration 1 is in the branch and
-   iteration 2 carried no code.
-2. Planner: build the per-op model for the indexer, TOP_K and TOP_K_MASK and
-   write `results/TUNING-PLAN-iter3.md`.
-3. Implementer: the WG-shape/selection change the plan names; build and
+1. Base is `igpu` (`d3178706c4` + KV fast path + sparse prefill); tuning branch
+   `vk/tune4` in `src/llama-tune4`.
+2. Planner: fresh 16K attribution on `igpu`; confirm FA is the long-context
+   target and write `results/TUNING-PLAN-iter4.md`.
+3. Implementer: the FA selection/tile change the plan names; build and
    correctness only.
+4. Reviewer gates; tester only after accept. Rapid 8K/16K first; 64K/128K only
+   after rapid is clean.
 4. Reviewer gates; tester only after accept.

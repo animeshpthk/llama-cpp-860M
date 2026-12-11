@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-11 10:15 IST**. Entry point after a context compaction. Read
+Updated **2026-12-11 10:50 IST**. Entry point after a context compaction. Read
 this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
 `HANDOVER.md` (project results and history).
 
@@ -26,18 +26,36 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
   - `main` `d699475c1c` — docs + harness, rebased onto master.
   - `kv/fastpath` `c10119e4e5` — PR #34371.
   - `sparse-prefill` `c0353ffc9d` — one commit off master (kernel gate + test).
+  - `igpu` `63dea6ee9` — master + KV PR + sparse; the local run/base branch.
+  - `vk/tune4` `63dea6ee9` — tuning branch off `igpu` (iteration 4).
   `igpu/core`, `igpu/full`, `vk-tune` and the redundant `base` branch are
-  deleted; local-only `backup/*` tags preserve them. Worktrees: `llama-kvfast`
-  (PR), `llama-sparse` (sparse build, verified), `llama-pr-base` (detached
-  control at `d3178706c4`).
+  deleted; local-only `backup/*` tags preserve them. Worktrees: `llama-igpu`
+  (base), `llama-tune4` (tuning), `llama-kvfast` (PR), `llama-sparse`,
+  `llama-pr-base` (detached control at `d3178706c4`).
+- **Bench stack (2026-12-11):** throughput is `llama-bench` pp512/tg128;
+  KLD/PPL is `llama-perplexity` via `kld_upstream.sh`; `llama-server` is only a
+  `/health` startup smoke. The tester runbook is `run_tuning_evidence.sh` v2
+  (old server runner archived at `archive/run_tuning_evidence-server.sh`).
+- **KLD cap:** full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32
+  bytes; on this 30 GiB host with the 19 GiB backbone the practical cap is ~4K
+  (512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB borderline, 16384 = 15.2 GiB
+  OOM). The sparse gate needs 12,306 KV at the default ratio, so 512/4K/8K do
+  not fire it. The 16K sparse path is covered by PPL equality + sparse FA cases;
+  a forced sparse KLD is `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096
+  --chunks 1` on both arms (numerics-only, not the production shape).
+- **Models:** renamed to the real split scheme
+  `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` (backbone) and
+  `-00002-of-00002.gguf` (engram); `--ple` is gone from `config.yaml`,
+  `models.ini`, `kld_upstream.sh`, and `prefill_ab.py`.
 - **Skills:** `vk-tuning-loop`, `vk-pr-gate` in `~/.config/opencode/skills`.
   The target repo's `skills/code-review/SKILL.md` is a hard pre-PR gate on the
   committed tip.
-- **Next:** watch #34371 CI/review; then the FA loop (24.4% at ~47% FP16), dense
-  q8_0/q5_K path selection, MoE structural.
+- **Next:** iteration 4 FA loop on `vk/tune4`; rapid 8K/16K first, then
+  64K/128K. Then dense q8_0/q5_K path selection, MoE structural. Watch #34371
+  CI/review.
 - **Host/model:** 860M gfx1152, 8 CU, UMA 22.35 GiB GTT, 30 GiB RAM, secureblue
   Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8. Qwen4 IQ4_XS 19.11 GiB + Q8_0
-  engram; Gemma4 QAT 13.27 GiB (Q4_0 tensors, hd=512 global layers).
+  engram (39.36 GiB combined); Gemma4 QAT 13.27 GiB (Q4_0 tensors, hd=512).
 
 ## Project state
 
@@ -45,7 +63,8 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
   fallback, because the fork schedule was not firing).
 - **Branches (2026-12-11 cleanup):** `main` `d699475c1c` (harness, docs, rebased
   onto master); `master` `d3178706c4` (upstream); `kv/fastpath` `c10119e4e5`
-  (PR #34371); `sparse-prefill` `c0353ffc9d` (one commit off master). The old
+  (PR #34371); `sparse-prefill` `c0353ffc9d` (one commit off master); `igpu`
+  `63dea6ee9` (master + KV PR + sparse); `vk/tune4` (tuning off `igpu`). The old
   `igpu/core` (`e3957a1be`), `igpu/full` (`a45768ad5`) and `vk-tune`
   (`cba4a8360`) branches are deleted and preserved only by local `backup/*` tags.
 - The sparse patch applies independently to current master and is the only

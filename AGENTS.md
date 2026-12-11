@@ -35,6 +35,24 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
      is **identical**; re-batching (`-ub` 128 vs 512) = **Mean KLD 0.011436 ±
      0.001126, max 0.465, top-p 97.549%**. The gate is "matches the same-binary
      control"; the floor is ~1e-2 mean KLD and ~2.5% top-1 flips.
+   - **KLD context cap (measured 2026-12-11).** The upstream tool buffers
+     `n_ctx * n_vocab * 4` bytes of f32 logits when `num_batches > 1`; the base
+     file is compact, but the in-memory logits are the peak. With Qwen4
+     (248,320 vocab, 19.1 GiB backbone, 30 GiB host) the practical full-vocab
+     KLD cap is **~4K**: 512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB
+     (borderline), 16384 = 15.2 GiB (OOM with the backbone). The cap is
+     `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
+   - **Sparse-path numeric check.** The sparse prefill gate starts at
+     `KV >= max(4096, ratio*n_kv_max)`. With Qwen4 (`n_kv_max ~ 2051`, default
+     ratio 6) that is 12,306, so 512/4K/8K never fire it. For a full-vocab KLD
+     on the sparse path, force the gate at 4K on both arms:
+     `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 kld_upstream.sh ... --ctx 4096 --chunks 1`.
+     This is a forced numerics gate, not the production 16K shape; the
+     production 16K sparse path is covered by 16K PPL equality plus the sparse
+     `FLASH_ATTN_EXT` cases. q8_0 is expected bit-identical at control level
+     (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
+     full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
+     use a top-k approximation.
    - **The custom KLD harness is archived** in `bench/archive/kld-custom/`
      (formerly `kld_full.py`, `kld_recompute.py`, `kld_corpus.py`,
      `quality_gate.py`, `noise_floor.py`, and the `run_kld_*` runners). Do not
