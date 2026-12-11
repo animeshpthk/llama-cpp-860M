@@ -124,6 +124,35 @@ after the current probe because the scripts hardcode `ROOT`.
 - Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
   user spot-check the official citations.
 
+## HIP spike (2026-12-11) — model-dependent, not a replacement
+
+ROCm 7.17 (HIP 10.2, clang 24) in the Arch `steambox` distrobox sees gfx1152;
+hipBLAS/hipBLASLt work. Built `hip/spike` from `igpu` `63dea6ee9` with the
+documented HIP args plus runtime `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1` (APU).
+
+Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
+
+| op | HIP | Vulkan |
+|---|---:|---:|
+| f32 4096³ | **0.484** | 3.232 |
+| f16 4096³ | 4.703 | 4.261 |
+| q8_0 4096³ | 5.471 | 5.386 |
+| q5_K 4096³ | 4.714 | 3.778 |
+| q6_K 4096³ | 4.455 | 4.133 |
+| q8_0 FFN | 5.324 | 4.845 |
+| q5_K FFN | 4.756 | 3.668 |
+| DRAM add | 93.9 GB/s | 102.3 GB/s |
+
+`llama-bench` pp128 @ d0, same flags:
+Gemma4 QAT Q4_K_XL: HIP **331.6** vs Vulkan 295.7 (**+12%**).
+Qwen4 IQ4_XS + CPU engram: HIP **139.8** vs Vulkan 206.3 (**-32%**).
+
+Reading: HIP's quantized MMQ is competitive or better (q5_K/q6_K +15–30%), but
+the f32 matmul path is pathological and the target Qwen4 loses badly — likely
+the many small f32/GDN/engram ops and missing Vulkan-specific patches, not the
+q8/q5 matmul. Not a drop-in replacement and not a PR. Next if pursued: profile
+Qwen4 HIP per op (f32, GDN, engram) at 8K/16K before judging; no 16K run yet.
+
 ## iter5.5 (queued after iter5): Vulkan SoA gather
 
 Revisit the q8_0 sparse gather with a **structure-of-arrays row layout**, not a

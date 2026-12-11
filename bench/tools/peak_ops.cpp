@@ -9,7 +9,11 @@
 #include "ggml.h"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
+#ifdef PEAK_HIP
+#include "ggml-cuda.h"
+#else
 #include "ggml-vulkan.h"
+#endif
 
 #include <algorithm>
 #include <cinttypes>
@@ -209,6 +213,15 @@ static bool run_dram_add(ggml_backend_t backend, int64_t n, int reps) {
 
 int main(int argc, char ** argv) {
     const int reps = argc > 1 ? std::atoi(argv[1]) : 10;
+#ifdef PEAK_HIP
+    if (ggml_backend_cuda_get_device_count() <= 0) {
+        std::fprintf(stderr, "no HIP device\n");
+        return 1;
+    }
+    char desc[256] = {0};
+    ggml_backend_cuda_get_device_description(0, desc, sizeof(desc));
+    ggml_backend_t backend = ggml_backend_cuda_init(0);
+#else
     if (ggml_backend_vk_get_device_count() <= 0) {
         std::fprintf(stderr, "no Vulkan device\n");
         return 1;
@@ -216,6 +229,7 @@ int main(int argc, char ** argv) {
     char desc[256] = {0};
     ggml_backend_vk_get_device_description(0, desc, sizeof(desc));
     ggml_backend_t backend = ggml_backend_vk_init(0);
+#endif
     if (!backend) { std::fprintf(stderr, "backend init failed\n"); return 1; }
 
     const std::string sclk0 = read_clock("/sys/class/drm/card0/device/pp_dpm_sclk");
