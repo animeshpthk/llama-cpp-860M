@@ -16,7 +16,9 @@ No evidence yet. Iter4 is archived.
 
 Numerics were clean; performance failed at every depth. FA per call: 16K
 40.76 vs 36.99 ms (+10.2%), 64K 49.09 vs 45.29 (+8.4%), 128K 53.52 vs 48.42
-(+10.5%). pp512: -2.0%, -3.9%, -2.0%. Branch deleted.
+(+10.5%). pp512: -2.0%, -3.9%, -2.0%. Reopened for root cause: the per-call
+time rises with depth at fixed `n_sel`, so the gather is not byte bound. Branch
+retained as `vk/tune4` `fda2f760a`; see the q4_0/q5_1/f16 sweep.
 
 ## Archive
 
