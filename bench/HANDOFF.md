@@ -124,13 +124,13 @@ after the current probe because the scripts hardcode `ROOT`.
 - Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
   user spot-check the official citations.
 
-## HIP spike (2026-12-11) — depth changes the ranking
+## HIP spike (2026-12-11) — depth and phase change the ranking
 
 ROCm 7.17 (HIP 10.2, clang 24) in the Arch `steambox` distrobox sees gfx1152;
 hipBLAS/hipBLASLt work. Built `hip/spike` from `igpu` `63dea6ee9` with the
 documented HIP args plus runtime `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1` (APU).
 All HIP runs were bounded by `timeout` because of the ROCm GTT spin bug; Qwen
-at 8K completed cleanly.
+at 8K and 16K completed cleanly.
 
 Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
 
@@ -145,33 +145,35 @@ Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
 | q5_K FFN | 4.756 | 3.668 |
 | DRAM add | 93.9 GB/s | 102.3 GB/s |
 
-**d0 / pp128 was misleading.** At d0, Gemma HIP was +12% and Qwen HIP -32%.
-At 8K (`pp2048 + tg128 @ d8192`, `-r 1`):
+**Case-separated, profiled, -r 3:**
 
-| model | HIP pp2048 | Vulkan pp2048 | HIP tg128 | Vulkan tg128 |
-|---|---:|---:|---:|---:|
-| Gemma4 QAT Q4_K_XL | 222.6 | **343.4** | **26.76** | 25.68 |
-| Qwen4 IQ4_XS + CPU engram | **310.6** | 282.5 | 20.19 | 20.32 |
+| run | Vulkan | HIP | winner |
+|---|---:|---:|---|
+| Gemma pp16384 @ d0 | **347.82 ± 0.68** | 230.30 ± 0.31 | Vulkan +51% |
+| Qwen pp16384 @ d0 | 287.98 ± 0.82 | **287.46 ± 0.40** | parity |
+| Gemma tg512 @ d0 | **29.34 ± 0.10** | 29.29 ± 0.54 | parity |
+| Qwen tg512 @ d0 | 21.33 ± 0.20 | **24.13 ± 0.47** | HIP +13% |
 
-The d0 ranking was short-batch/engram overhead, not the 8K behavior. The
-ranking is depth/model dependent.
+At 8K (`pp2048 + tg128 @ d8192`) Qwen HIP was +10% pp; at 16K it is parity.
+Gemma is the opposite: Vulkan +54% at 8K and +51% at 16K. The d0/pp128 ranking
+(Qwen HIP -32%) was short-batch/engram overhead, not representative.
 
-Per-op, HIP pp2048 window vs Vulkan aggregate (full logs in
-`results/logs/hip-perop/`):
+Per-op, pp16K (full logs in `results/logs/hip-perop/`):
 
-- Gemma HIP pp is 9.20 s vs Vulkan 5.96 s. The loss is `mul_mat_q<q4_0,32>`
-  3.46 s (193 calls) plus `flash_attn_tile` 2.01 s (17 calls); Vulkan's
-  `MUL_MAT_ID q4_0` + `FLASH_ATTN_EXT` are much faster. HIP tg is a q4_0
-  `mul_mat_vec_q` path (2.96 s), but total tg is at parity.
-- Qwen HIP pp is 6.59 s vs Vulkan 7.25 s. HIP wins on the MMQ paths
-  (IQ4_XS 0.77 s, q5_K 0.60 s, q8_0 0.48+0.26 s, q4_K 0.45 s); `gated_delta_net`
-  is 0.57 s, FA 0.81 s. Decode is `mul_mat_vec_q` q8/q14/q13/q23/q12 and is at
-  parity. The q5_K/IQ4_XS MMQ advantage outweighs the GDN loss at 8K.
+- Gemma: Vulkan total 185 s vs HIP 283 s. HIP's `mul_mat_q<q4_0,32>` is 135 s
+  vs Vulkan's `MUL_MAT_ID q4_0` 66 s, and HIP FA is 80 s vs Vulkan 53 s. Vulkan
+  wins both the q4_0 MoE and FA at 16K.
+- Qwen: Vulkan 212 s vs HIP 214 s. HIP wins the MMQ paths (IQ4_XS 33 vs 40 s,
+  q5_K 22 vs 26 s, q4_K 20 vs 23 s, q8_0 ~26 s vs ~27 s), but loses
+  `gated_delta_net` (20 vs 12 s), `dsv4` (15 vs 8 s), `concat` (5.4 vs 3.2 s)
+  and is level on FA (26 vs 27 s). That offsets the MMQ gain at 16K.
+- tg512: both are matvec-dominated. Gemma is parity (q4_0 `mul_mat_vec_q` 43 s
+  vs Vulkan 40 s). Qwen HIP wins q8/q6 matvec but loses q5_K; net +13%.
 
-Conclusion: HIP is a **real candidate for Qwen long-context prefill** (+10% at
-8K) but not a drop-in replacement: Gemma shows the q4_0 MMQ/FA path is weak, and
-the d0/pp128 ranking was noise. Do not switch or PR. Next: Qwen 16K (bounded,
-watch the GTT spin), then q4_0/GDN/FA per-op fixes if pursued.
+Conclusion: no switch. Qwen4 is parity at 16K, not a win; HIP's real MMQ
+advantage is offset by GDN/dsv4/concat, and Gemma shows the q4_0/FA path is
+weak. The next useful check is Qwen tg512 at depth 16384 (decode at 16K), then
+per-op GDN/dsv4 fixes if the HIP path is pursued. No 64K/128K run.
 
 ## iter5.5 (queued after iter5): Vulkan SoA gather
 
