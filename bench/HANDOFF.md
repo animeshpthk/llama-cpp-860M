@@ -73,7 +73,10 @@ one editable copy.
 AGENTS.md                # non-negotiable suite rules
 README.md                # what the fork is, build/run
 HANDOFF.md               # this file: current state and next
-docs/METHOD.md           # rooflines, hardware, KLD cap, harness, references
+docs/METHOD.md           # method, KLD cap, harness, references
+docs/HARDWARE-gfx1152.md # per-SKU hardware dossier, official vs measured
+docs/ROOFLINE.md         # measured peaks, protocol, deficit ranking
+docs/PROFILING.md        # perf logger, amdgpu_top, Vulkan counters, umr/RGP
 docs/TUNING-ROLES.md     # planner/implementer/reviewer/tester contract
 docs/HISTORY.md          # append-only history (project, plans, iterations)
 results/                 # per-iteration evidence and raw logs
@@ -102,6 +105,21 @@ after the current probe because the scripts hardcode `ROOT`.
    KLD is not feasible on this host.
 5. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
    tip before any PR.
+
+## Measurement build-out (before iter5 implementation)
+
+- `bench/tools/peak_ops.cpp`: f32/f16 GEMM, q8_0/q5_K/q6_K MMQ, DRAM stream,
+  FA. Settles the open int8 question (12.3 vs 6.144 TOPS) and refreshes the
+  measured peaks with date/driver/clocks.
+- `bench/tools/vk_pipeline_stats.cpp`: VGPR/SGPR/LDS/spills/occupancy from
+  `VK_KHR_pipeline_executable_properties`, keyed to shader/spec constants.
+- `bench/tools/vk_counters.cpp`: enumerate `VK_KHR_performance_query`; enable
+  around one dispatch if the counters are useful.
+- User-run (agent must not require root): mount debugfs, install `umr`
+  (`umr 1.0.11-4.fc45` is packaged), confirm `umr -l` lists gfx1152. Only if the
+  Vulkan counters are too shallow, capture SQ/TCP/TCC counters with `sudo umr`.
+- Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
+  user spot-check the official citations.
 
 ## iter5.5 (queued after iter5): Vulkan SoA gather
 
