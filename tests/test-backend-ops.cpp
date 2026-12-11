@@ -13094,6 +13094,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_dsv4_hc_post(31, 17, false, true, false));
     test_cases.emplace_back(new test_dsv4_hc_post(2048, 21, true, true, false)); // Qwen4-35B-A3B prompt
     test_cases.emplace_back(new test_dsv4_hc_post(2048, 1, true, true, false));  // Qwen4-35B-A3B decode
+    test_cases.emplace_back(new test_dsv4_hc_post(2048, 512, true, true, false)); // Qwen4-35B-A3B prefill, fused path
+    test_cases.emplace_back(new test_dsv4_hc_post(31, 4096, true, true, false));  // 31-wide partial block, fused on CI GPUs
+    test_cases.emplace_back(new test_dsv4_hc_post(2048, 512, true, true, false, GGML_TYPE_BF16)); // bf16 fused path
+    test_cases.emplace_back(new test_dsv4_hc_post(2048, 512, false, true, false, GGML_TYPE_BF16)); // bf16 fused, comb loop
     for (bool identity : {false, true}) {
         for (bool gated : {false, true}) {
             test_cases.emplace_back(new test_dsv4_hc_post(31, 17, identity, gated, true, GGML_TYPE_BF16));
