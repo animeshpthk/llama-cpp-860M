@@ -1,25 +1,50 @@
 #!/usr/bin/env bash
-# Tester runbook. Runs one tuning iteration's evidence and records it.
-# The tester must not analyse; the planner reads the evidence.
+# Tester runbook v2: llama-bench for prefill/decode, llama-perplexity for
+# KLD/PPL, llama-server only as a startup smoke test.
 #
-#   BASE_BIN=<keeper llama-server> TEST_BIN=<tuning llama-server> \
-#   TAG=iterN [DEEP=1] [OP=MUL_MAT_ID] bash run_tuning_evidence.sh
+#   BASE_BIN=<base>/llama-server TEST_BIN=<test>/llama-server TAG=iter4 \
+#   [DEEP=1] [OP=FLASH_ATTN_EXT] [REPS=2] [FLOOR=0] [HIP=1] bash run_tuning_evidence.sh
+#
+# Rapid (DEEP=0): 8K and 16K, two interleaved rounds.
+# Deep  (DEEP=1): adds 64K and 128K, one round (slower).
+#
+# HIP=1 swaps the Vulkan perf logger for a rocprofv3 kernel trace and bounds
+# every process with timeout; the memory guard falls back to an explicit run
+# when the container has no user systemd bus.
 #
 # Writes results/TUNING-EVIDENCE-<TAG>.md and results/tuning-evidence-<TAG>.log.
+# The tester runs this and reports exit codes and paths; no analysis.
 set -u
+
 ROOT=/var/home/fine/llama-swap/bench/direct
-BASE_BIN=${BASE_BIN:-$ROOT/src/llama-keeper-f7/build-keeper/bin/llama-server}
-TEST_BIN=${TEST_BIN:?set TEST_BIN}
+MODEL=${MODEL:-/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf}
+BASE_BIN=${BASE_BIN:?set BASE_BIN to the base llama-server}
+TEST_BIN=${TEST_BIN:?set TEST_BIN to the tuning llama-server}
 TAG=${TAG:?set TAG}
 DEEP=${DEEP:-0}
-OP=${OP:-MUL_MAT_ID}
+OP=${OP:-FLASH_ATTN_EXT}
+REPS=${REPS:-2}
+FLOOR=${FLOOR:-0}
+HIP=${HIP:-0}
+TIME_LIMIT=${TIME_LIMIT:-3600}
+
+BASE_DIR=$(dirname "$BASE_BIN")
+TEST_DIR=$(dirname "$TEST_BIN")
+BASE_LB=$BASE_DIR/llama-bench
+TEST_LB=$TEST_DIR/llama-bench
+BASE_PPL=$BASE_DIR/llama-perplexity
+TEST_PPL=$TEST_DIR/llama-perplexity
+BASE_SRV=$BASE_BIN
+TEST_SRV=$TEST_BIN
+
 OUT=$ROOT/results/TUNING-EVIDENCE-$TAG.md
 LOG=$ROOT/results/tuning-evidence-$TAG.log
+LOGD=$ROOT/results/logs
+mkdir -p "$LOGD"
 cd "$ROOT"
 exec >>"$LOG" 2>&1
 
-cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 3; }
-ev() { echo "$@" | tee -a "$OUT"; }
+ev()    { echo "$@" | tee -a "$OUT"; }
 stage() { echo; echo "=== $* $(date -Is)"; }
 
 : >"$OUT"
@@ -28,113 +53,201 @@ ev
 ev "Generated $(date -Is)"
 ev "BASE_BIN=$BASE_BIN"
 ev "TEST_BIN=$TEST_BIN"
-ev "DEEP=$DEEP OP=$OP"
+ev "MODEL=$MODEL"
+ev "DEEP=$DEEP OP=$OP REPS=$REPS FLOOR=$FLOOR HIP=$HIP"
 ev
+
+cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 2; }
+
+# One bounded runner for every measured process. HIP runs must be bounded
+# because a stuck kernel hits the ROCm GTT spin bug and never exits on its own.
+SCOPE=0
+systemd-run --user --scope -q true >/dev/null 2>&1 && SCOPE=1
+if [ "$HIP" != "1" ] && [ "$SCOPE" != "1" ]; then
+  ev "ABORT: no user systemd scope for the memory guard"; exit 2
+fi
+bounded() {
+  if [ "$HIP" = "1" ]; then
+    timeout --signal=INT --kill-after=120s "$TIME_LIMIT" "$@"
+  elif [ "$SCOPE" = "1" ]; then
+    systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
+      timeout --signal=INT --kill-after=60s "$TIME_LIMIT" "$@"
+  else
+    timeout --signal=INT --kill-after=60s "$TIME_LIMIT" "$@"
+  fi
+}
+bounded_bg() {
+  if [ "$HIP" = "1" ]; then
+    timeout --signal=INT --kill-after=30 900 "$@" &
+  else
+    "$@" &
+  fi
+}
 
 # --- preconditions -----------------------------------------------------------
 PP=$(cat /sys/firmware/acpi/platform_profile 2>/dev/null)
 DPM=$(cat /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null)
 if [ "$PP" != "balanced" ] || [ "$DPM" != "auto" ]; then
-  ev "ABORT: not stock (platform_profile=$PP dpm=$DPM)"
-  exit 2
+  ev "ABORT: not stock (platform_profile=$PP dpm=$DPM)"; exit 2
 fi
-if [ ! -x "$BASE_BIN" ] || [ ! -x "$TEST_BIN" ]; then
-  ev "ABORT: missing binary"; exit 2
+for b in "$BASE_LB" "$TEST_LB" "$BASE_PPL" "$TEST_PPL" "$TEST_DIR/test-backend-ops"; do
+  [ -x "$b" ] || { ev "ABORT: missing executable $b"; exit 2; }
+done
+[ -f "$MODEL" ] || { ev "ABORT: missing model $MODEL"; exit 2; }
+if pgrep -af '[l]lama-server.*--port 18080' >/dev/null 2>&1; then
+  ev "ABORT: a server is already on port 18080"; exit 2
 fi
-if pgrep -f '[l]lama-server.*--port 18080' >/dev/null 2>&1; then
-  ev "ABORT: a server is already on port 18080 (writer or stale run)"; exit 2
-fi
-if pgrep -f '[p]refill_ab\.py|[d]ecode_bench\.py|[l]lama-perplexity|[t]est-backend-ops' >/dev/null 2>&1; then
-  ev "ABORT: another bench/gate process is running (writer still active?)"; exit 2
+if pgrep -af '[l]lama-bench|[l]lama-perplexity|[t]est-backend-ops' >/dev/null 2>&1; then
+  ev "ABORT: another bench process is running"; exit 2
 fi
 
-# --- prefill A/B -------------------------------------------------------------
-pf() {
-  local label=$1 bin=$2 depth=$3 ctx=$4
+# --- startup smoke: server is a load test, never a benchmark -----------------
+smoke() {
+  local label=$1 srv=$2
+  local log=$LOGD/server-smoke-$TAG-$label.log
+  local ok=0 pid
   cleanup
-  stage "prefill $label"
-  LLAMA_SERVER_BIN="$bin" python3 prefill_ab.py --label "$label" \
-    --ctx "$ctx" --ckpt 8 --cache-ram 512 --no-warmup --depth "$depth" \
-    --reps 2 --cold-reps 0 --ctk q8_0 --ctv q8_0
-  ev "prefill $label rc=$?"
+  stage "startup smoke $label"
+  bounded_bg "$srv" -m "$MODEL" -c 8192 -fa on -lm mmap -lzm on \
+    -ot per_layer_token_embd=CPU -ngl 999 -t 7 \
+    --host 127.0.0.1 --port 18080 >"$log" 2>&1
+  pid=$!
+  for _ in $(seq 1 180); do
+    if curl -fsS -m 2 -o /dev/null http://127.0.0.1:18080/health; then ok=1; break; fi
+    sleep 1
+  done
+  ev "startup $label rc=$((1-ok)) (log $log)"
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  cleanup
+  return $((1-ok))
 }
-stage "prefill A/B 64K"
-pf "ev-$TAG-base-64k" "$BASE_BIN" 65536 131072
-pf "ev-$TAG-test-64k" "$TEST_BIN" 65536 131072
-if [ "$DEEP" = "1" ]; then
-  stage "prefill A/B 128K"
-  pf "ev-$TAG-base-128k" "$BASE_BIN" 131072 178688
-  pf "ev-$TAG-test-128k" "$TEST_BIN" 131072 178688
-fi
+smoke base "$BASE_SRV" || true
+smoke test "$TEST_SRV" || true
 
-# --- decode ------------------------------------------------------------------
-dec() {
+# --- llama-bench A/B ---------------------------------------------------------
+DEPTHS="8192,16384"
+if [ "$DEEP" = "1" ]; then DEPTHS="8192,16384,65536,131072"; fi
+if [ "$DEEP" = "1" ]; then ROUNDS=1; else ROUNDS=2; fi
+
+lb() {
   local label=$1 bin=$2
-  cleanup
-  stage "decode $label"
-  python3 decode_bench.py --label "$label" --bin "$bin" \
-    --ctx 131072 --depth 65536 --gen 128 --ctk q8_0 --ctv q8_0
-  ev "decode $label rc=$?"
+  local log=$LOGD/llama-bench-ev-$TAG-$label.log
+  stage "llama-bench $label depths=$DEPTHS reps=$REPS"
+  bounded "$bin" -m "$MODEL" -p 512 -n 128 -d "$DEPTHS" -r "$REPS" \
+      -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
+      -ctk q8_0 -ctv q8_0 >"$log" 2>&1
+  ev "llama-bench $label rc=$? (log $log)"
+  sed -n '/| model/,$p' "$log" | grep -E '^\| qwen4exp' | sed 's/^/  /' | tee -a "$OUT"
 }
-stage "decode A/B 64K"
-dec "ev-$TAG-dec-base" "$BASE_BIN"
-dec "ev-$TAG-dec-test" "$TEST_BIN"
-cleanup
 
-# --- KLD gate ----------------------------------------------------------------
-stage "KLD"
-BASE_PPL=$(dirname "$BASE_BIN")/llama-perplexity
-TEST_PPL=$(dirname "$TEST_BIN")/llama-perplexity
-bash "$ROOT/kld_upstream.sh" --base "$BASE_PPL" --test "$TEST_PPL" \
-  --tag "ev-$TAG" --ctx 512 --chunks 4 --force
-ev "KLD rc=$?"
-cleanup
+for r in $(seq 1 "$ROUNDS"); do
+  if [ "$r" = "1" ]; then
+    lb "base-r$r" "$BASE_LB"; lb "test-r$r" "$TEST_LB"
+  else
+    lb "test-r$r" "$TEST_LB"; lb "base-r$r" "$BASE_LB"
+  fi
+done
+
+# --- KLD / PPL ---------------------------------------------------------------
+# Full-vocab logits at 16K are ~15.2 GiB (16384 x 248320 x 4 B); with the ~19 GiB
+# backbone that does not fit in 30 GiB. The deep sparse check is PPL-only; the
+# ctx-512 KLD stays the full-vocab KLD gate.
+kld_run() {
+  local base=$1 test=$2 tag=$3 extra=$4 log=$5 ctx=${6:-512} chunks=${7:-4}
+  # shellcheck disable=SC2086
+  bounded bash "$ROOT/kld_upstream.sh" --base "$base" --test "$test" --tag "$tag" \
+      --ctx "$ctx" --chunks "$chunks" $extra >"$log" 2>&1
+}
+
+stage "KLD same-binary control (ctx 512)"
+kld_run "$BASE_PPL" "$BASE_PPL" "$TAG-ctl" "--force" "$LOGD/kld-$TAG-ctl.log" 512 4
+ev "KLD control rc=$? (log $LOGD/kld-$TAG-ctl.log)"
+
+stage "KLD base vs test (ctx 512)"
+[ -f "$ROOT/results/kld-base-$TAG-ctl.kld" ] && \
+  cp -f "$ROOT/results/kld-base-$TAG-ctl.kld" "$ROOT/results/kld-base-$TAG.kld"
+FLOOR_ARG=""; [ "$FLOOR" = "1" ] && FLOOR_ARG="--floor"
+kld_run "$BASE_PPL" "$TEST_PPL" "$TAG" "$FLOOR_ARG" "$LOGD/kld-$TAG.log" 512 4
+ev "KLD test rc=$? (log $LOGD/kld-$TAG.log)"
+for s in "$ROOT/results/kld-$TAG-ctl-summary.txt" "$ROOT/results/kld-$TAG-summary.txt"; do
+  [ -f "$s" ] && { echo "## $(basename "$s")" | tee -a "$OUT"; tail -12 "$s" | tee -a "$OUT"; }
+done
+
+# 16K q8_0 exercises the sparse gate; no --save-all-logits, so it fits.
+ppl_run() {
+  local label=$1 bin=$2
+  local log=$LOGD/ppl-$TAG-$label-16k.log
+  stage "PPL $label d=16384 q8_0"
+  bounded "$bin" -m "$MODEL" -f "$ROOT/results/ppl-sample.txt" -c 16384 --chunks 1 \
+      -fa on -ngl 999 -t 7 -lm mmap -lzm on -ot per_layer_token_embd=CPU \
+      -ctk q8_0 -ctv q8_0 >"$log" 2>&1
+  ev "PPL $label rc=$? (log $log)"
+  grep -E 'Final estimate: PPL' "$log" | tee -a "$OUT"
+}
+ppl_run base "$BASE_PPL"
+ppl_run test "$TEST_PPL"
 
 # --- correctness -------------------------------------------------------------
 stage "test-backend-ops $OP"
-"$(dirname "$TEST_BIN")/test-backend-ops" test -o "$OP" \
-  >"$ROOT/results/tuning-test-ev-$TAG.txt" 2>&1
+bounded "$TEST_DIR/test-backend-ops" test -o "$OP" >"$ROOT/results/tuning-test-ev-$TAG.txt" 2>&1
 ev "test-backend-ops rc=$? (log results/tuning-test-ev-$TAG.txt)"
 tail -3 "$ROOT/results/tuning-test-ev-$TAG.txt" | tee -a "$OUT"
 
-# --- per-op profile ----------------------------------------------------------
-stage "perf profile"
-cleanup
-GGML_VK_PERF_LOGGER=1 LLAMA_SERVER_BIN="$TEST_BIN" python3 prefill_ab.py \
-  --label "ev-$TAG-perf" --ctx 131072 --ckpt 8 --cache-ram 512 --no-warmup \
-  --depth 65536 --reps 1 --cold-reps 0 --ctk q8_0 --ctv q8_0
-cleanup
-python3 parse_vk_perf.py --glob "server-ev-$TAG-perf-*.log" \
-  --out "vulkan-attribution-ev-$TAG.txt" --raw "vulkan-timings-ev-$TAG.txt"
-ev "perf rc=$?"
-
-# --- mechanical summary ------------------------------------------------------
-{
-  echo
-  echo "## Raw results"
-  echo
-  python3 - "$TAG" "$DEEP" <<'PY'
-import json, os, statistics as st, sys
-tag, deep = sys.argv[1], sys.argv[2] == "1"
-rows = [json.loads(l) for l in open("results/runs.jsonl")]
-dec = [json.loads(l) for l in open("results/decode.jsonl")]
-for depth in ([65536, 131072] if deep else [65536]):
-    for who in ("base", "test"):
-        v = [r["pp"] for r in rows
-             if r.get("label") == f"ev-{tag}-{who}-{depth//1024}k"
-             and str(r.get("kind", "")).startswith("append")]
-        print(f"prefill {depth:6d} {who:5s} {[round(x,1) for x in v]} median={st.median(v) if v else 0:.1f}")
-for who in ("base", "test"):
-    v = [r.get("tg") or 0 for r in dec if r.get("label") == f"ev-{tag}-dec-{who}"]
-    print(f"decode 65536 {who:5s} {[round(x,2) for x in v]}")
-PY
-  echo
-  echo "## KLD"
-  tail -8 "results/kld-ev-$TAG-summary.txt" 2>/dev/null
-  echo
-  echo "## Perf, top 10"
-  head -10 "results/vulkan-attribution-ev-$TAG.txt" 2>/dev/null
-} | tee -a "$OUT"
+# --- attribution: separate, instrumented run ---------------------------------
+PERF_DEPTH=$([ "$DEEP" = "1" ] && echo 65536 || echo 16384)
+if [ "$HIP" = "1" ]; then
+  # rocprofv3 is attribution only; the gate stays the llama-bench A/B above.
+  ROCPROFV3=${ROCPROFV3:-rocprofv3}
+  hip_perf() {
+    local label=$1 bin=$2 depth=$3
+    local pref=$LOGD/hip-kernel-ev-$TAG-$label-$depth
+    local log=$LOGD/hip-ev-$TAG-$label-$depth.log
+    local out=$ROOT/results/hip-attribution-ev-$TAG-$label-$depth.txt
+    local csv
+    stage "hip kernel trace $label d=$depth"
+    rm -f "$pref"*.csv
+    bounded "$ROCPROFV3" --kernel-trace -f csv -o "$pref" -- \
+      "$bin" -m "$MODEL" -p 512 -n 0 -d "$depth" -r 1 \
+        -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
+        -ctk q8_0 -ctv q8_0 >"$log" 2>&1
+    ev "hip kernel trace $label rc=$? (log $log)"
+    csv=$(find "$LOGD" -maxdepth 2 -name "$(basename "$pref")*.csv" -print 2>/dev/null | head -1)
+    if [ -z "$csv" ]; then
+      ev "hip kernel trace $label: no csv under $(basename "$pref")*"
+      return
+    fi
+    python3 "$ROOT/tools/hip_perop.py" "$csv" --top 30 --mean-us -o "$out"
+    ev "hip attribution $label d=$depth -> $out (csv $csv)"
+    head -12 "$out" | tee -a "$OUT"
+    echo "## dsv4_hc_post $label d=$depth" | tee -a "$OUT"
+    grep 'dsv4_hc_post' "$out" | tee -a "$OUT"
+  }
+  hip_perf base "$BASE_LB" 8192
+  hip_perf test "$TEST_LB" 8192
+  hip_perf base "$BASE_LB" "$PERF_DEPTH"
+  hip_perf test "$TEST_LB" "$PERF_DEPTH"
+else
+perf() {
+  local label=$1 bin=$2 depth=$3
+  local log=$LOGD/llama-bench-ev-$TAG-perf-$label-$depth.log
+  stage "perf $label d=$depth"
+  GGML_VK_PERF_LOGGER=1 systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
+    "$bin" -m "$MODEL" -p 512 -n 0 -d "$depth" -r 1 \
+      -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
+      -ctk q8_0 -ctv q8_0 >"$log" 2>&1
+  ev "perf $label d=$depth rc=$? (log $log)"
+  python3 "$ROOT/parse_vk_perf.py" --glob "$(basename "$log")" --last \
+    --out "vulkan-attribution-ev-$TAG-$label-$depth.txt" \
+    --raw "vulkan-timings-ev-$TAG-$label-$depth.txt" | tee -a "$OUT"
+  echo "## FA per-op $label d=$depth" | tee -a "$OUT"
+  grep '^FLASH_ATTN_EXT' "$ROOT/results/vulkan-timings-ev-$TAG-$label-$depth.txt" | tee -a "$OUT"
+}
+# 8K is the real B1 guard: the window case is numerically correct on both paths.
+perf base "$BASE_LB" 8192
+perf test "$TEST_LB" 8192
+perf base "$BASE_LB" "$PERF_DEPTH"
+perf test "$TEST_LB" "$PERF_DEPTH"
+fi
 
 ev
 ev "Evidence written to $OUT"

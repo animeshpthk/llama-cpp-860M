@@ -111,10 +111,14 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Plan first
-   (`results/TUNING-PLAN-iter6.md`), one generic change at a time, target
-   Qwen4 16K. Rank the deficits: GDN, dsv4, concat, q4_0 `MUL_MAT_ID`, FA,
-   f32. Options and constraints in the HIP spike note below.
+1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Plan written:
+   `results/TUNING-PLAN-iter6.md` picks `DSV4_HC_POST` (Vulkan-style one
+   thread per `(i0, token)`, zero 64-bit index division; expected +2.3% pp16K,
+   bit-exact, decode unaffected by a fill guard). GDN is deferred to iter7
+   because the evidence does not name its mechanism. Implementer worktree
+   `src/llama-hip-tune` on `hip/iter6`; reviewer runs before any measurement.
+   The runbook now supports `HIP=1` (bounded runs, rocprofv3 +
+   `tools/hip_perop.py` attribution).
 2. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.

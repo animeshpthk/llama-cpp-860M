@@ -95,6 +95,24 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
 - The HIP backend shares `ggml/src/ggml-cuda` with CUDA. Keep changes generic
   and architecture-gated; no NVIDIA regression.
 
+## HIP evidence runbook
+
+`run_tuning_evidence.sh` takes `HIP=1`: every measured process is bounded by
+`timeout`, the user-scope memory guard falls back to a plain run when the
+container has no systemd bus, and the attribution stage runs
+`rocprofv3 --kernel-trace` and aggregates it with `tools/hip_perop.py`
+(count, total ms, mean us per kernel symbol).
+
+```bash
+BASE_BIN=src/llama-hip/build-hip/bin/llama-server \
+TEST_BIN=src/llama-hip-tune/build-hip/bin/llama-server \
+TAG=iter6 HIP=1 OP=DSV4_HC_POST REPS=3 bash run_tuning_evidence.sh
+```
+
+The profile run mixes ubatch shapes (512-token and larger depth-fill calls), so
+the e2e gate is the interleaved `llama-bench` A/B; use the profiler only for
+attribution, and compare the same profile invocation on both arms.
+
 ## Candidate kernel targets (choose one)
 
 1. **GDN** — `gated_delta_net_cuda` in `ggml/src/ggml-cuda` (find the exact
