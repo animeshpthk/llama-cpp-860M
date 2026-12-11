@@ -23,10 +23,21 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
   `iter4-direct-gather.patch`; it becomes a strong candidate again if the
   dequant instruction bottleneck is fixed. Root cause:
   `bench/results/archive/iter4/ROOT-CAUSE.md`.
-- **Next target**: dense `MUL_MAT q8_0` + `q5_K` (27% of the block at ~30% of
-  the real 12.3 int8 TOPS of this 8-CU part; 19% of the block deficit), then
-  the MoE structural change. Iter4 is archived; do not rebase or ship it until
-  the dequant instruction rate is solved.
+- **Vulkan is frozen for now.** iter5 (dense int8 A-prefetch) is planned but
+  mid-confidence, ~1.1-2.8% e2e; iter5.5 SoA gather is not started. There is no
+  pending large Vulkan win: iter4 failed, and the MMQ change is small.
+- **HIP is the chosen next iteration (iter6).** On gfx1152, HIP's q5_K/q6_K/q8
+  MMQ is competitive or better; Qwen4 is +10% pp at 8K, parity at 16K, -7% tg
+  at 16K; Gemma4 is a Vulkan win. Per-op 16K: HIP GDN 20 vs 12 s, dsv4 15 vs
+  8 s, concat 5.4 vs 3.2 s. q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30),
+  so Gemma's q4_0 loss is the MoE/`MUL_MAT_ID` dispatch. These are concrete,
+  upstreamable HIP fixes; see `results/logs/hip-perop/`.
+- **HRX is not usable for this target.** The current HRX/AMD branch builds and
+  runs TinyStories; `--list-devices` exposes HRX0 GPU only (no NPU); Gemma4
+  pp128 41 vs ~300; Qwen4 IQ4_XS fails to load. Research note only.
+- **Iter5 dense-int8 plan is ready** (`results/TUNING-PLAN-iter5.md`): A
+  prefetch load-only, bit-exact, expected +1.1-2.8% e2e. It is a small win, not
+  a reason to delay ROCm.
 
 ## Branch model
 
@@ -39,11 +50,15 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
 | `sparse-prefill` `c0353ffc9` | local sparse-prefill patch (no upstream PR yet) |
 | `archive/iter4-direct-gather` `fda2f760a` | archived 1.9x I/O-cut gather; blocked by dequant instruction rate |
 | `archive/iter4-staging-probe` `dc48e3749` | archived whole-row LDS probe; occupancy collapse |
+| `hip/spike` `63dea6ee9` | HIP backend experiment base; no commits; build in `src/llama-hip` |
 
 Per-PR branches base on the pinned `master`, not on `igpu`, so the upstream PR
 does not contain the other patches. `igpu` cherry-picks accepted PRs only.
-Worktrees: `llama-igpu`, `llama-tune4`, `llama-kvfast`, `llama-sparse`,
-`llama-pr-base` (detached control at `d3178706c4`).
+Worktrees: `llama-igpu`, `llama-tune4`, `llama-hip` (`hip/spike`),
+`llama-kvfast`, `llama-sparse`, `llama-pr-base` (detached at `d3178706c4`).
+HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
+`src/llama-hrx-amd` (AMD-Ecosystem 4c6ce60), SDK `/var/home/fine/hrx-src`
+(e8275) + `/var/home/fine/hrx-install`; not part of `igpu`.
 
 ## Bench stack
 
@@ -95,15 +110,19 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. Start the dense int8 MMQ loop (`MUL_MAT q8_0` + `q5_K`, 27% of time at
-   ~14% of the int8 peak), then the MoE structural change. Iter4 is archived;
-   its 16K gate failed and no 64K/128K run was made for it.
-2. Keep watching #34371.
-3. `main` now has the `igpu-release` workflow (rebase, Vulkan build, release,
+1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Plan first
+   (`results/TUNING-PLAN-iter6.md`), one generic change at a time, target
+   Qwen4 16K. Rank the deficits: GDN, dsv4, concat, q4_0 `MUL_MAT_ID`, FA,
+   f32. Options and constraints in the HIP spike note below.
+2. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
+   only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
+   behind it; E0 is the first gate.
+3. Keep watching #34371.
+4. `main` has the `igpu-release` workflow (rebase, Vulkan build, release,
    failure issue); enable Actions and run it once manually to seed the release.
-4. Keep the forced 4K sparse KLD for the next sparse change; a 16K full-vocab
-   KLD is not feasible on this host.
-5. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
+5. Keep the forced 4K sparse KLD for sparse changes; a 16K full-vocab KLD is
+   not feasible on this host.
+6. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
    tip before any PR.
 
 ## Measurement build-out (before iter5 implementation)
