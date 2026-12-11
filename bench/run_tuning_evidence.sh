@@ -10,7 +10,9 @@
 #
 # HIP=1 swaps the Vulkan perf logger for a rocprofv3 kernel trace and bounds
 # every process with timeout; the memory guard falls back to an explicit run
-# when the container has no user systemd bus.
+# when the container has no user systemd bus. Set
+# GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 on APUs: GTT keeps RSS ~16-19 GiB, managed
+# memory costs ~28 GiB and hides the allocation from GTT monitoring.
 #
 # Writes results/TUNING-EVIDENCE-<TAG>.md and results/tuning-evidence-<TAG>.log.
 # The tester runs this and reports exit codes and paths; no analysis.

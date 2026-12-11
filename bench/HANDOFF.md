@@ -18,6 +18,10 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
   `ggml-vulkan.cpp` and not the pipeline registration. Pending reviewer
   `ggerganov`. No competing PR on these shaders (#34352 is iq4_nl mat-vec and
   only shares aux files).
+- **iter6 (HIP `DSV4_HC_POST`) closed, kept local; iter7 `GATED_DELTA_NET` is
+  next.** Verdict `results/TUNING-VERDICT-iter6.md`; patch export
+  `results/iter6-dsv4-hc-post.patch`. Op 1.84x/2.37x, prefill +0.82%/+1.23%,
+  decode parity, KLD identical, 33/33. Runtime is `UM=0` (see HIP note).
 - **Iteration 4 (FA sparse direct gather): closed and archived; instruction-bound.**
   Numerics are clean (16K PPL identical 1.3573, ctx-512 KLD bit-identical, mean
   0, max 4.6e-5, top-p 100%, FLASH_ATTN_EXT 6159/6159). The patch removes the
@@ -119,26 +123,29 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter6: ROCm/HIP `DSV4_HC_POST` — evidence complete under `UM=0`.**
-   Verdict: `results/TUNING-VERDICT-iter6.md`. Op **1.84x @8K / 2.37x @16K**
-   (share 4.9/4.7% -> 2.7/2.1%), prefill **+0.82% @8K / +1.23% @16K**
-   (interleaved), decode parity (-0.03%), KLD identical (max 2e-6, top-p
-   100%), 8K PPL 1.8425 both, tests 33/33. 64K/128K are single ordered runs
-   (-3.6% / +0.5%), below the measurement floor; 128K runs at ~92 t/s on HIP.
-   16K PPL is not runnable (OOM; also killed llama-swap/pipewire). CUDA is
-   CI-only. **Decision pending:** PR if a ~1% e2e, bit-exact parity fix is
-   worth it; otherwise keep local and move to iter7. GDN is iter7 (2.0 s/pass,
-   diagnosis first). The runbook supports `HIP=1` (bounded runs, rocprofv3 +
-   `tools/hip_perop.py` attribution).
-2. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
+1. **iter7: HIP `GATED_DELTA_NET` (2.0 s/pass at 16K) — go.** Planner first, then
+   implementer/reviewer/tester. This is a diagnosis iteration, not a patch:
+   compare HIP and Vulkan ISA for the scan, try `lanes_per_column` 8 -> 16/32
+   (HIP hardcodes `gdn_cols_per_warp = 4`), check the DPP width-8 reduction
+   against Vulkan's `subgroupClusteredAdd`, and confirm the prologue fusion is
+   active. Evidence: `results/logs/hip-perop/summary-{hip,vk}-qwen-pp16k.txt`.
+   Runtime **`UM=0`**; 8K/16K A/B; one generic change; KLD gate; bounded runs.
+2. **iter6 is closed and kept local; no PR for now** (user chose iter7).
+   Evidence: `results/TUNING-VERDICT-iter6.md`; patch export
+   `results/iter6-dsv4-hc-post.patch`; worktree `src/llama-hip-tune` on
+   `hip/iter6` (uncommitted, reviewed). Op 1.84x/2.37x, prefill
+   +0.82%/+1.23%, decode parity, KLD identical, 33/33; 64K/128K below the
+   measurement floor; 16K PPL unsafe. If a PR is wanted later, the diff is
+   ready; CUDA is CI-only. Do not rebuild iter6 numbers without `UM=0`.
+3. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.
-3. Keep watching #34371.
-4. `main` has the `igpu-release` workflow (rebase, Vulkan build, release,
+4. Keep watching #34371.
+5. `main` has the `igpu-release` workflow (rebase, Vulkan build, release,
    failure issue); enable Actions and run it once manually to seed the release.
-5. Keep the forced 4K sparse KLD for sparse changes; a 16K full-vocab KLD is
+6. Keep the forced 4K sparse KLD for sparse changes; a 16K full-vocab KLD is
    not feasible on this host.
-6. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
+7. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
    tip before any PR.
 
 ## Measurement build-out (before iter5 implementation)
