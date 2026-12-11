@@ -188,6 +188,28 @@ HRX is not applicable: `docs/build.md` targets TinyStories-15M and supports
 only MUL_MAT q4_0 x f32, SET_ROWS/CPY/DUP/CONT/FILL; it is not a Qwen/Gemma
 path and has no NPU device selection. Dropped.
 
+## HRX spike (2026-12-11) — experimental, not usable for the target
+
+The old `docs/build.md` HRX section is stale. The current general backend is the
+AMD-Ecosystem `llama.cpp` branch `hrx-integration` (4c6ce60, June 2026) against
+`ROCm/hrx` `e8275fbb` (June 2026); it has kernels for q4_K/q5_K/q6_K/q8_0,
+FA decode/prefill, GDN, MoE and SwiGLU. Built the HRX SDK and `llama-bench` for
+gfx1152; `--list-devices` shows only `HRX0` (GPU). No NPU device is exposed:
+the HRX runtime has XDNA/NPU support, but the llama backend enumerates
+`hrx_gpu_device_count` only.
+
+Results on HRX0:
+- TinyStories-15M q4_0 (backend validation): pp128 6702 t/s, tg32 508 t/s.
+- Gemma4 QAT Q4_K_XL: pp128 **41.3** t/s, tg32 **13.9** t/s (Vulkan/HIP are
+  ~300 pp / ~25 tg). The HRX path is experimental and far from competitive.
+- Qwen4 IQ4_XS + CPU engram: **failed to load** ("failed to load model");
+  IQ4_XS/split/engram is not supported by this backend path.
+
+HRX is not a switch candidate. It also needs an exact llama-branch/HRX-SDK
+pairing; the ROCm/llama.cpp CI pin and the HRX source do not agree on the API
+(`constant_count`, stream flags, `hrx_gpu_shutdown`), and the docs are behind.
+No PR; keep it as a research note only.
+
 ## iter5.5 (queued after iter5): Vulkan SoA gather
 
 Revisit the q8_0 sparse gather with a **structure-of-arrays row layout**, not a
