@@ -203,6 +203,63 @@ static __global__ void dsv4_hc_post(
     dst[i0*sd0 + idst*sd1 + it*sd2] = ggml_cuda_cast<T>(sum);
 }
 
+// one thread per (i0, token) writes all hc outputs, x is loaded once
+template <bool has_comb, bool gated, typename T>
+static __global__ void dsv4_hc_post_fused(
+        const T * x,
+        const T * residual,
+        const T * post,
+        const T * comb,
+        T * dst,
+        int64_t n_embd,
+        int64_t hc,
+        int64_t n_tokens,
+        int64_t sx0,
+        int64_t sx1,
+        int64_t sr0,
+        int64_t sr1,
+        int64_t sr2,
+        int64_t sp0,
+        int64_t sp1,
+        int64_t sc0,
+        int64_t sc1,
+        int64_t sc2,
+        int64_t sd0,
+        int64_t sd1,
+        int64_t sd2,
+        float gate_scale_in,
+        float gate_scale_out) {
+    ggml_cuda_pdl_lc();
+    const int64_t i0 = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t it = (int64_t) blockIdx.y;
+
+    ggml_cuda_pdl_sync();
+
+    if (i0 >= n_embd) {
+        return;
+    }
+
+    const float xv = ggml_cuda_cast<float>(x[i0*sx0 + it*sx1]);
+
+    for (int64_t idst = 0; idst < hc; ++idst) {
+        float p = ggml_cuda_cast<float>(post[idst*sp0 + it*sp1]);
+        if constexpr (gated) {
+            p = gate_scale_out * (1.0f / (1.0f + expf(-(gate_scale_in * p))));
+        }
+
+        float sum = xv * p;
+        if constexpr (has_comb) {
+            for (int64_t isrc = 0; isrc < hc; ++isrc) {
+                sum += ggml_cuda_cast<float>(residual[i0*sr0 + isrc*sr1 + it*sr2]) * ggml_cuda_cast<float>(comb[idst*sc0 + isrc*sc1 + it*sc2]);
+            }
+        } else {
+            sum += ggml_cuda_cast<float>(residual[i0*sr0 + idst*sr1 + it*sr2]);
+        }
+
+        dst[i0*sd0 + idst*sd1 + it*sd2] = ggml_cuda_cast<T>(sum);
+    }
+}
+
 // fused dst = scale_out*sigmoid(x*scale_in + base) + bias_out
 static __global__ void dsv4_hc_weights_f32(
         const float * x,
@@ -376,12 +433,23 @@ static void dsv4_hc_post_cuda(ggml_backend_cuda_context & ctx, ggml_tensor * dst
 
     const int block_size = 256;
     const int64_t nr = n_embd * hc * n_tokens;
+    const int nsm = ggml_cuda_info().devices[ctx.device].nsm;
+
+    const uint64_t blocks = ((uint64_t) (n_embd + block_size - 1) / block_size) * (uint64_t) n_tokens;
+    // >= 4 blocks of 256 threads per reported unit, the fused mapping does hc times the work per thread
+    const bool fuse = blocks >= 4ull * (uint64_t) nsm && n_tokens <= 65535; // grid.y limit
+
     const dim3 block_dims(block_size, 1, 1);
-    const dim3 grid_dims((nr + block_size - 1) / block_size, 1, 1);
+    const dim3 grid_dims = fuse
+        ? dim3((n_embd + block_size - 1) / block_size, (unsigned) n_tokens, 1)
+        : dim3((nr + block_size - 1) / block_size, 1, 1);
     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(grid_dims, block_dims, 0, ctx.stream());
 
-    auto kernel = comb ? (gated ? dsv4_hc_post<true,  true, T> : dsv4_hc_post<true,  false, T>)
-                       : (gated ? dsv4_hc_post<false, true, T> : dsv4_hc_post<false, false, T>);
+    auto kernel = fuse
+        ? (comb ? (gated ? dsv4_hc_post_fused<true,  true, T> : dsv4_hc_post_fused<true,  false, T>)
+                : (gated ? dsv4_hc_post_fused<false, true, T> : dsv4_hc_post_fused<false, false, T>))
+        : (comb ? (gated ? dsv4_hc_post<true,  true, T> : dsv4_hc_post<true,  false, T>)
+                : (gated ? dsv4_hc_post<false, true, T> : dsv4_hc_post<false, false, T>));
     ggml_cuda_kernel_launch(kernel, launch_params,
             (const T *) x->data, (const T *) residual->data,
             (const T *) post->data, comb ? (const T *) comb->data : nullptr, (T *) dst->data,
