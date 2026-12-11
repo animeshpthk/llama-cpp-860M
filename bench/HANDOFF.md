@@ -143,6 +143,8 @@ Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
 | q6_K 4096³ | 4.455 | 4.133 |
 | q8_0 FFN | 5.324 | 4.845 |
 | q5_K FFN | 4.756 | 3.668 |
+| q4_0 4096³ | 5.860 | 5.683 |
+| q4_0 FFN | **6.098** | 5.302 |
 | DRAM add | 93.9 GB/s | 102.3 GB/s |
 
 **Case-separated, profiled, -r 3:**
@@ -153,6 +155,7 @@ Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
 | Qwen pp16384 @ d0 | 287.98 ± 0.82 | **287.46 ± 0.40** | parity |
 | Gemma tg512 @ d0 | **29.34 ± 0.10** | 29.29 ± 0.54 | parity |
 | Qwen tg512 @ d0 | 21.33 ± 0.20 | **24.13 ± 0.47** | HIP +13% |
+| Qwen tg512 @ d16384 | **20.06 ± 0.13** | 18.69 ± 0.11 | Vulkan +7.3% |
 
 At 8K (`pp2048 + tg128 @ d8192`) Qwen HIP was +10% pp; at 16K it is parity.
 Gemma is the opposite: Vulkan +54% at 8K and +51% at 16K. The d0/pp128 ranking
@@ -170,10 +173,20 @@ Per-op, pp16K (full logs in `results/logs/hip-perop/`):
 - tg512: both are matvec-dominated. Gemma is parity (q4_0 `mul_mat_vec_q` 43 s
   vs Vulkan 40 s). Qwen HIP wins q8/q6 matvec but loses q5_K; net +13%.
 
-Conclusion: no switch. Qwen4 is parity at 16K, not a win; HIP's real MMQ
-advantage is offset by GDN/dsv4/concat, and Gemma shows the q4_0/FA path is
-weak. The next useful check is Qwen tg512 at depth 16384 (decode at 16K), then
-per-op GDN/dsv4 fixes if the HIP path is pursued. No 64K/128K run.
+The q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30, square 5.86 vs 5.68), so
+Gemma's q4_0 loss is the MoE/`MUL_MAT_ID` dispatch, not the q4_0 ceiling. That
+is a concrete, upstreamable HIP fix.
+
+Qwen decode does not survive depth: HIP is +13% at d0 but -7% at d16384; the
+depth penalty is -22.5% (HIP) vs -6.0% (Vulkan). Vulkan wins 16K decode.
+
+Conclusion: no switch. Qwen4 is parity at 16K prefill, Vulkan wins 16K decode,
+Gemma is a Vulkan prefill win, and HIP's MMQ advantage is offset by
+GDN/dsv4/concat and the MoE/ID path. No 64K/128K run.
+
+HRX is not applicable: `docs/build.md` targets TinyStories-15M and supports
+only MUL_MAT q4_0 x f32, SET_ROWS/CPY/DUP/CONT/FILL; it is not a Qwen/Gemma
+path and has no NPU device selection. Dropped.
 
 ## iter5.5 (queued after iter5): Vulkan SoA gather
 
