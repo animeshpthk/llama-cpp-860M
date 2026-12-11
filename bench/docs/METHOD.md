@@ -38,7 +38,12 @@ Host: secureblue Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8, 30 GiB RAM.
 
 ## Roofline rules
 
-- FP32 6.144 TFLOPS, FP16 12.3 TFLOPS, int8 dot 24.6 TOPS, DRAM 128 GB/s.
+- FP32 3.072 TFLOPS, FP16 6.144 TFLOPS, int8 dot 12.3 TOPS, DRAM 128 GB/s.
+  This is the 8 CU / 512 SP part at 3.0 GHz: 512 x 2 FLOP = 3.072 TF FP32,
+  FP16 2x = 6.144, int8 dot 2x FP16 = 12.3. The earlier 6.144/12.3/24.6 set
+  was the 16 CU (890M-class) value, exactly 2x. `amdgpu_top`'s "Peak FP32
+  6144" is a generic table value, not this SKU; the measured f32 GEMM is
+  2.31 TF (75% of 3.072), which corroborates the lower peak.
 - Compute-bound (GEMM, MMQ, FA): use the FP16/int8/FP32 peak for the kernel's
   actual arithmetic.
 - Matvec/MoE (`n` small): bandwidth-bound. Achieved fraction is against

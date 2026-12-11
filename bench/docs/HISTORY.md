@@ -679,3 +679,14 @@ the failed probe is `archive/iter4-staging-probe` (`dc48e3749`). It is a strong
 candidate again if a future dequant path (packed LDS, 16 elements/lane) makes
 the per-element instruction cost cheap. Revisit at 16K first; ask before any
 64K/128K run. Root cause: `bench/results/archive/iter4/ROOT-CAUSE.md`.
+
+
+## 2026-12-11: roofline correction — 8 CU, not 16
+
+`METHOD.md` carried FP32 6.144 TF / FP16 12.3 TF / int8 24.6 TOPS, exactly 2x the
+real 8 CU / 512 SP part (3.072 / 6.144 / 12.3 at 3.0 GHz). The error came from
+using 16-CU (890M-class) numbers. Consequence: dense int8 MMQ is at ~30% of this
+device's int8 peak, not ~14%; the absolute deficit is unchanged but the headroom
+is 3.3x, not 6.5x. `amdgpu_top` reports a generic 6144 GFLOPS FP32 table value;
+the measured f32 GEMM (2.31 TF = 75% of 3.072) corroborates the lower peak. The
+iter5 planner caught this from the 16K perf log; the fix is canonical now.

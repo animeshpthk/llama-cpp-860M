@@ -23,9 +23,10 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
   `iter4-direct-gather.patch`; it becomes a strong candidate again if the
   dequant instruction bottleneck is fixed. Root cause:
   `bench/results/archive/iter4/ROOT-CAUSE.md`.
-- **Next target**: dense `MUL_MAT q8_0` + `q5_K` (27% of time at ~14% of the
-  int8 peak), then the MoE structural change. Iter4 is archived; do not rebase
-  or ship it until the dequant instruction rate is solved.
+- **Next target**: dense `MUL_MAT q8_0` + `q5_K` (27% of the block at ~30% of
+  the real 12.3 int8 TOPS of this 8-CU part; 19% of the block deficit), then
+  the MoE structural change. Iter4 is archived; do not rebase or ship it until
+  the dequant instruction rate is solved.
 
 ## Branch model
 
