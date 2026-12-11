@@ -10,7 +10,7 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
   `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
   Open, MERGEABLE, blocked pending checks/review, maintainer edits allowed.
   Base `master` `d3178706c4`; head `animeshpthk:kv/fastpath` `c10119e4e5`;
-  7 files +160/-15. Labeler CI passed; the rest queued/running.
+  7 files +160/-15.
 - **KV PR evidence:** 64K interleaved pp512 q5_1 106.6 -> 174.6 (+63.9%),
   q4_1 107.4 -> 183.0 (+70.4%), q5_0 100.9 -> 176.4 (+74.9%), iq4_nl
   103.4 -> 177.1 (+71.3%); q8_0 anchor +3.5%. Gemma hd=512 32K: q5_1 +8.7%,
@@ -21,16 +21,20 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
   with the 1D k_tile; the 64K gain collapsed to +1.1% and 128K to +0.1%. No PR
   opened; the dead `pr/indexer-bt32` branch and worktrees are removed. Old SHAs
   (b60c864df, 34d59bc3f, d48091ad3, 3339e85ce, bfb16e51c7) are historical.
-- **Branches:** fork `master` `d3178706c4`; `main` `7d65ec30c` (harness/docs);
-  `vk-tune` `c1b7e7377` (iter1 + iter3, historical); `igpu/core` `e3957a1be`,
-  `igpu/full` `a45768ad5` (f7-era 7 patches). Worktrees: `llama-kvfast` (PR),
-  `llama-pr-base` (master arm d3178706c4), `llama-keeper-f7`, `llama-base-f7`,
-  `llama-vk-tune`.
+- **Branches (minimal set, cleaned 2026-12-11):**
+  - `master` `d3178706c4` — upstream, tracked 1:1.
+  - `main` `d699475c1c` — docs + harness, rebased onto master.
+  - `kv/fastpath` `c10119e4e5` — PR #34371.
+  - `sparse-prefill` `c0353ffc9d` — one commit off master (kernel gate + test).
+  `igpu/core`, `igpu/full`, `vk-tune` and the redundant `base` branch are
+  deleted; local-only `backup/*` tags preserve them. Worktrees: `llama-kvfast`
+  (PR), `llama-sparse` (sparse build, verified), `llama-pr-base` (detached
+  control at `d3178706c4`).
 - **Skills:** `vk-tuning-loop`, `vk-pr-gate` in `~/.config/opencode/skills`.
   The target repo's `skills/code-review/SKILL.md` is a hard pre-PR gate on the
   committed tip.
 - **Next:** watch #34371 CI/review; then the FA loop (24.4% at ~47% FP16), dense
-  q8_0/q5_K path selection, MoE structural. Deferred: vk-tune/igpu decisions.
+  q8_0/q5_K path selection, MoE structural.
 - **Host/model:** 860M gfx1152, 8 CU, UMA 22.35 GiB GTT, 30 GiB RAM, secureblue
   Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8. Qwen4 IQ4_XS 19.11 GiB + Q8_0
   engram; Gemma4 QAT 13.27 GiB (Q4_0 tensors, hd=512 global layers).
@@ -39,11 +43,13 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
 
 - **Base `f7c9e791e`.** `master` tracks upstream 1:1 (schedule + a push-to-`main`
   fallback, because the fork schedule was not firing).
-- **Branches:** `main` `7d65ec30c` (harness, docs); `master` `d3178706c4`
-  (upstream); `igpu/core` `e3957a1be`; `igpu/full` `a45768ad5`; `vk-tune`
-  `c1b7e7377` (iteration 1 `66a923970`, iteration 3 BT=32, historical).
-- All seven patches apply to `f7c9e791e`; the sparse patch applies
-  independently. No upstream PR opened.
+- **Branches (2026-12-11 cleanup):** `main` `d699475c1c` (harness, docs, rebased
+  onto master); `master` `d3178706c4` (upstream); `kv/fastpath` `c10119e4e5`
+  (PR #34371); `sparse-prefill` `c0353ffc9d` (one commit off master). The old
+  `igpu/core` (`e3957a1be`), `igpu/full` (`a45768ad5`) and `vk-tune`
+  (`cba4a8360`) branches are deleted and preserved only by local `backup/*` tags.
+- The sparse patch applies independently to current master and is the only
+  locally carried kernel patch; there is no upstream PR for it yet.
 - **Comments posted, no replies yet:**
   - #33836: https://github.com/ggml-org/llama.cpp/issues/33836#issuecomment-7573085436
   - #30738: https://github.com/ggml-org/llama.cpp/pull/30738#issuecomment-7573464009
@@ -63,8 +69,10 @@ this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
   is clean at `66a923970`, the experiment diff is saved as
   `results/vk-tune2-narrow-tile-rejected.diff`, and the record is
   `results/vk-tune2-summary.txt`. The four-role loop starts at iteration 3.
-- Worktree: `src/llama-vk-tune` (detached at `origin/vk-tune`). Build flags in
-  the handover. Baseline for A/B: `src/llama-keeper-f7/build-keeper/bin/llama-server`.
+- Worktree: `src/llama-vk-tune` was removed in the 2026-12-11 cleanup (rebuild
+  from the local `backup/vk-tune` tag if ever needed). The old A/B baseline was
+  the local keeper build; "keeper" is just the name of the local run branch and
+  nothing is archived.
 - **Iteration 1** (`66a923970`): MMQ `MUL_MAT_ID` dead-row skip. MoE gate_up
   -11.2% per op (single-op -14.0%), q4_K down -2.4% (single-op -11.0%),
   end-to-end +0.5% (noise), GPU time -1.2%, KLD control-identical, 1518/1518
