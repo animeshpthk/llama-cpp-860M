@@ -56,6 +56,11 @@ Worktrees: `llama-igpu`, `llama-tune4`, `llama-kvfast`, `llama-sparse`,
 
 ## Docs map
 
+Canonical copies live on `main`: `AGENTS.md`, `README.md`,
+`bench/HANDOFF.md`, `bench/docs/{METHOD,TUNING-ROLES,HISTORY}.md`,
+`bench/results/README.md`. The direct suite symlinks these paths, so there is
+one editable copy.
+
 ```
 AGENTS.md                # non-negotiable suite rules
 README.md                # what the fork is, build/run
@@ -68,6 +73,15 @@ results/drafts/          # PR/issue drafts; do not commit to the fork
 results/archive/         # older iteration artifacts
 ```
 
+`main` also carries `.github/workflows/igpu-release.yml`: scheduled + manual;
+it rebases `igpu` onto `master`, builds Vulkan, pushes `igpu`, publishes an
+`igpu-<sha>` prerelease, and opens an issue on a conflict/build failure. Enable
+Actions in the fork; the upstream self-hosted jobs do not run.
+
+The harness scripts/results are still a snapshot under `bench/` on `main`; the
+direct tree is the working harness. A physical worktree move is deferred until
+after the current probe because the scripts hardcode `ROOT`.
+
 ## Next
 
 1. Read the 64K/128K probe: does the q8_0 gather ever beat the f16 scratch?
@@ -75,8 +89,8 @@ results/archive/         # older iteration artifacts
    If yes, gate the direct gather at the measured ratio, re-review, and test
    the 64K/128K matrix before it becomes a per-PR branch and `igpu` patch.
 2. Keep watching #34371.
-3. Add the `main` GitHub Actions workflow for the `igpu` release (rebase,
-   Vulkan build, release, failure notification).
+3. `main` now has the `igpu-release` workflow (rebase, Vulkan build, release,
+   failure issue); enable Actions and run it once manually to seed the release.
 4. Run the forced 4K sparse KLD as the sparse numerics check; do not claim a
    16K full-vocab KLD.
 5. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
