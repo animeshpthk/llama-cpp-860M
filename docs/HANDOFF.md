@@ -1,17 +1,47 @@
 # HANDOFF — current state
 
-Updated **2026-12-10 13:37 IST**. Entry point after a context compaction. Read
-this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
-(project results and history).
+Updated **2026-12-11 10:15 IST**. Entry point after a context compaction. Read
+this first, then the sections below, `docs/VK-TUNING-HANDOVER.md` and
+`HANDOVER.md` (project results and history).
+
+## CURRENT STATE (read first)
+
+- **Open PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
+  `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
+  Open, MERGEABLE, blocked pending checks/review, maintainer edits allowed.
+  Base `master` `d3178706c4`; head `animeshpthk:kv/fastpath` `c10119e4e5`;
+  7 files +160/-15. Labeler CI passed; the rest queued/running.
+- **KV PR evidence:** 64K interleaved pp512 q5_1 106.6 -> 174.6 (+63.9%),
+  q4_1 107.4 -> 183.0 (+70.4%), q5_0 100.9 -> 176.4 (+74.9%), iq4_nl
+  103.4 -> 177.1 (+71.3%); q8_0 anchor +3.5%. Gemma hd=512 32K: q5_1 +8.7%,
+  iq4_nl -1.4%. KLD means around the floor 0.0114: q5_1 0.0126/0.0091,
+  q4_1 0.0135, q5_0 0.0095, iq4_nl 0.0120; controls 0. FLASH_ATTN_EXT
+  6155/6155. PR body `results/pr-body-kvfast.md`; raw `results/kvfast-raw-dump.txt`.
+- **Indexer BT=32 is dead**: #33937 merged (`88405c1af`) and rewrote the shader
+  with the 1D k_tile; the 64K gain collapsed to +1.1% and 128K to +0.1%. No PR
+  opened; the dead `pr/indexer-bt32` branch and worktrees are removed. Old SHAs
+  (b60c864df, 34d59bc3f, d48091ad3, 3339e85ce, bfb16e51c7) are historical.
+- **Branches:** fork `master` `d3178706c4`; `main` `7d65ec30c` (harness/docs);
+  `vk-tune` `c1b7e7377` (iter1 + iter3, historical); `igpu/core` `e3957a1be`,
+  `igpu/full` `a45768ad5` (f7-era 7 patches). Worktrees: `llama-kvfast` (PR),
+  `llama-pr-base` (master arm d3178706c4), `llama-keeper-f7`, `llama-base-f7`,
+  `llama-vk-tune`.
+- **Skills:** `vk-tuning-loop`, `vk-pr-gate` in `~/.config/opencode/skills`.
+  The target repo's `skills/code-review/SKILL.md` is a hard pre-PR gate on the
+  committed tip.
+- **Next:** watch #34371 CI/review; then the FA loop (24.4% at ~47% FP16), dense
+  q8_0/q5_K path selection, MoE structural. Deferred: vk-tune/igpu decisions.
+- **Host/model:** 860M gfx1152, 8 CU, UMA 22.35 GiB GTT, 30 GiB RAM, secureblue
+  Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8. Qwen4 IQ4_XS 19.11 GiB + Q8_0
+  engram; Gemma4 QAT 13.27 GiB (Q4_0 tensors, hd=512 global layers).
 
 ## Project state
 
 - **Base `f7c9e791e`.** `master` tracks upstream 1:1 (schedule + a push-to-`main`
   fallback, because the fork schedule was not firing).
-- **Branches:** `main` (harness, corrected attribution, report, four-role
-  runbook); `igpu/core` `e3957a1be` (sparse + #30738); `igpu/full` `a45768ad5`
-  (7 patches); `vk-tune` `c1b7e7377` (iteration 1 `66a923970`, iteration 2 rejected,
-  iteration 3 BT=32 indexer tile, four-role docs and source links).
+- **Branches:** `main` `7d65ec30c` (harness, docs); `master` `d3178706c4`
+  (upstream); `igpu/core` `e3957a1be`; `igpu/full` `a45768ad5`; `vk-tune`
+  `c1b7e7377` (iteration 1 `66a923970`, iteration 3 BT=32, historical).
 - All seven patches apply to `f7c9e791e`; the sparse patch applies
   independently. No upstream PR opened.
 - **Comments posted, no replies yet:**
@@ -27,7 +57,7 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   top-p 100%, PPL 1.992636; re-batching floor mean 0.011436, max 0.465,
   top-p 97.549%. Stock balanced, `power_dpm=auto`. No power tuning in the repo.
 
-## Active tuning
+## Tuning history (iterations 1-3, historical)
 
 - **Writer subagent:** idle. Iteration 2 (MoE stream) is **rejected**; the tree
   is clean at `66a923970`, the experiment diff is saved as
@@ -177,6 +207,14 @@ this, then `docs/VK-TUNING-HANDOVER.md` (the active tuning) and `HANDOVER.md`
   is rejected). The first iteration's op-level 11% is real; the end-to-end is
   small because the op is 11% of prefill.
 
+## Skills (persistent loop)
+
+- `vk-tuning-loop` and `vk-pr-gate` live in
+  `~/.config/opencode/skills/<id>/SKILL.md` and are loaded as OpenCode skills.
+  Load `vk-tuning-loop` at the start of every tuning iteration and `vk-pr-gate`
+  before any upstream PR. They reference this file and
+  `docs/TUNING-ROLES.md` as the source of truth.
+
 ## Pre-PR gate
 
 Every PR must pass the target repo's `skills/code-review/SKILL.md` on the
@@ -255,6 +293,81 @@ Do not run 1-4 concurrently with the writer; the tester requires an idle GPU.
   fallback.
 - **The custom KLD harness is archived** (`archive/kld-custom/`); the only gate is
   upstream `llama-perplexity --kl-divergence` via `kld_upstream.sh`.
+
+## KV fast-path PR (open)
+
+- **PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
+  `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
+  Open, MERGEABLE, maintainer edits allowed, base `master` d3178706c4, head
+  `animeshpthk:kv/fastpath` `c10119e4e5` (7 files +160/-15). CI labeler jobs
+  passed; the rest are queued/running.
+- **Branches freshened:** fork `master` is d3178706c4; the dead
+  `pr/indexer-bt32` branch and its worktree are gone, `llama-keeper-pr33412`
+  and `llama-pr33412` removed, `git worktree prune` done. Remaining worktrees:
+  `llama-base-f7`, `llama-keeper-f7`, `llama-kvfast` (PR), `llama-pr-base`
+  (master arm), `llama-vk-tune`.
+- **Still to decide:** `vk-tune` (docs + iteration-1 MMQ on old igpu/full) and
+  `igpu/core`/`igpu/full` (base f7; #30738/#32585/#33007 now upstream, so a
+  fresh sparse-prefill branch off current master, not a blind rebase).
+- Next tuning loop: FA (24.4% at ~47% FP16), then dense q8_0/q5_K path
+  selection, then the structural MoE change.
+
+## KV fast-path loop (active)
+
+- **Master moved:** `757b728aa` -> `d3178706c4` (11 commits). Only #33779
+  (scalar FA narrow KV) touched our paths: `ggml-vulkan.cpp` +3 and
+  `tests/test-backend-ops.cpp` +12; no conflict. KV branch rebased to
+  `efea217ec`. Both arms are rebuilding at `d3178706c4`; a short FA test +
+  interleaved A/B + KLD re-run follows. #30665 (scratch planner) is still open
+  but stale (Oct 23); it moves the selection function, not the registration.
+  #30738 is merged, so the floor-level KLD trade is accepted as precedent.
+- **Evidence at d3178706c4** (branch `efea217ec`, rebased clean over #33779).
+  64K interleaved pp512: q5_1 106.6 -> 174.6 (+63.9%), q4_1 107.4 -> 183.0
+  (+70.4%), q5_0 100.9 -> 176.4 (+74.9%), iq4_nl 103.4 -> 177.1 (+71.3%);
+  q8_0 anchors 174.6/180.8 (+3.5% drift). Gemma hd=512 32K: q5_1 +8.7%,
+  iq4_nl -1.4% (within noise); the old +26% was pre-#33779 and is stale.
+  KLD q5_1 identical at d317: mean 0.0126 (512), 0.0091 (2148), top-p
+  97.3-97.9%, controls 0. KLD for q4_1/q5_0/iq4_nl is running. The f16 scratch
+  rounds K/V, same trade as merged q8_0/q4_0. KLD for all four at -c 512:
+  q5_1 0.0126, q4_1 0.0135, q5_0 0.0095, iq4_nl 0.0120; controls 0.
+  Branch `kv/fastpath` pushed at `c10119e4e5` (base d3178706c4), 7 files
+  +160/-15. Commit message and PR body corrected per the final gate (6155 tests,
+  d317 numbers, neq1 gate, floor maxima, block layouts) and verified by the
+  reviewer. FA log saved as results/kvfast-fa-test-bfb16e51c.log. PR body at
+  /tmp/opencode/pr-body-kvfast.md and results/pr-body-kvfast.md. Ready to open
+  on explicit approval. Ready to open
+  on explicit approval; master may move again, re-check at open time.
+- Plan: `results/TUNING-PLAN-kvfast.md`; implementer diff `results/kvfast.diff`
+  in `src/llama-kvfast` (`kv/fastpath`, HEAD 757b728aa, uncommitted, 7 files
+  +163/-15). Reviewer **ACCEPT** (`results/TUNING-VERDICT-kvfast.md`), with one
+  required evidence check: Gemma4 head-size-512 layers with q5_1/iq4_nl at
+  d0/d32768, because the plan's -ctk q8_0 control was already fast-pathed.
+- R1 fixed: generator condition split to <=120 cols; rebuild rc 0,
+  FLASH_ATTN_EXT 6151/6151.
+- Base arm `src/llama-pr-base` and test both at 757b728aa. Tester
+  `ses_d9f42789bffeCCsMSYkYWWmg11` is running the Gemma check, the Qwen4 64K
+  A/B (q8_0 + four targets) and KLD with controls.
+- Decision: if a type regresses on Gemma hd=512, drop it (SUBSET) and defer the
+  head-size gate. If the A/B holds, commit, run `vk-pr-gate`, then open.
+
+## Branch freshening (after the KV PR loop)
+
+Do this only when no loop/worktree is active:
+
+1. `git fetch https://github.com/ggml-org/llama.cpp.git master`; update the
+   fork's `master` (sync service or push) to the current upstream SHA.
+2. Delete the dead `pr/indexer-bt32` branch (local + remote) and its
+   `src/llama-pr-master` worktree; keep a note of `b60c864df` in the archive.
+3. Prune stale worktrees: `src/llama-keeper-pr33412` (rejected #33412) and any
+   other unused ones; `git worktree prune`.
+4. Keep `src/llama-pr-base` as the master arm and rebuild it at the new master.
+5. Decide `vk-tune`: it is docs + iteration-1 MMQ on the old `igpu/full` base.
+   Rebase the docs onto current master if the iteration-1 change is still
+   wanted; otherwise park it as an archive.
+6. Re-evaluate `igpu/core`/`igpu/full` (base f7c9e791e): #30738, #32585 and
+   #33007 are now upstream, so the 7-patch set needs a fresh sparse-prefill
+   branch off current master, not a blind rebase.
+7. Re-run the code-review pre-PR gate on whatever is revived.
 
 ## Next actions
 
