@@ -93,6 +93,15 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
   profile `balanced`/`dpm=auto`.
 - HIP runs can hit the ROCm GTT spin bug: every run must be bounded by
   `timeout --signal=INT --kill-after=...`.
+- **HIP memory failure mode.** With `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1`,
+  buffers go through `hipMallocManaged`; managed pages overcommit, so the
+  allocation succeeds and the process is SIGKILLed later at page touch when
+  host RAM is exhausted (observed at 16K PPL: 21.2 GiB resident plus the tool's
+  7.6 GiB f32 logits buffer). This HIP stack reports `NO_VMM=1`, so there is no
+  virtual-memory pool to grow or free; without managed memory the same
+  allocation would fail at init instead. Never rely on the allocator to fail
+  cleanly: size `-c` from sysfs and, where a user systemd bus exists, cap the
+  run with `MemoryMax` so the kill is confined to the run.
 - The HIP backend shares `ggml/src/ggml-cuda` with CUDA. Keep changes generic
   and architecture-gated; no NVIDIA regression.
 

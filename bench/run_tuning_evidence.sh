@@ -68,7 +68,12 @@ if [ "$HIP" != "1" ] && [ "$SCOPE" != "1" ]; then
 fi
 bounded() {
   if [ "$HIP" = "1" ]; then
-    timeout --signal=INT --kill-after=120s "$TIME_LIMIT" "$@"
+    if [ "$SCOPE" = "1" ]; then
+      systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
+        timeout --signal=INT --kill-after=120s "$TIME_LIMIT" "$@"
+    else
+      timeout --signal=INT --kill-after=120s "$TIME_LIMIT" "$@"
+    fi
   elif [ "$SCOPE" = "1" ]; then
     systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
       timeout --signal=INT --kill-after=60s "$TIME_LIMIT" "$@"
