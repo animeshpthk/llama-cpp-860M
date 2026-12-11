@@ -20,31 +20,10 @@
 
 ## Current host state (2026-12-11)
 
-- debugfs is **not available**: it is absent from `/proc/filesystems`, there is
-  no module, and the secureblue kernel `7.3.8-300` ships with `CONFIG_DEBUG_FS`
-  off. `mount -t debugfs` fails with "unknown filesystem type 'debugfs'".
-- `umr` is **not installed**, and the Fedora 45 package (`umr 1.0.11-4.fc45`)
-  cannot work without debugfs. Do not chase it on this kernel.
-- `/dev/kfd` and `/dev/dri/renderD128` are world-writable; `/dev/dri/card0` is
-  `root:video` with an ACL. The user is not in `video`/`render`; use the render
-  node or add the group if a tool insists on card0.
-- `rgp` is not installed.
-
-## umr / RGP: unavailable on this kernel
-
-`debugfs` is compiled out, so `umr` cannot read registers or performance
-counters. The rootless path is `VK_KHR_performance_query` plus
-`VK_KHR_pipeline_executable_properties`; that is the plan.
-
-If deep SQ/TCP/TCC counters become essential, the options are a stock Fedora
-kernel with `CONFIG_DEBUG_FS=y` (security tradeoff, not recommended) or a
-capture on another machine with the same GPU. The agent will not require root.
-
-## RGP
-
-RGP is a GUI tied to AMD's proprietary Linux graphics stack; RADV counter
-support is uncertain, and without debugfs it is not a path here. Do not block
-the loop on it.
+debugfs is not feasible on this host, so `umr` and `RGP` are out. The rootless
+path is `VK_KHR_performance_query` plus `VK_KHR_pipeline_executable_properties`
+and calibrated timestamps. Deep SQ/TCP/TCC counters would need a different host
+or kernel; not pursued.
 
 ## What to capture for one op
 

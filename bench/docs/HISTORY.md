@@ -690,3 +690,15 @@ device's int8 peak, not ~14%; the absolute deficit is unchanged but the headroom
 is 3.3x, not 6.5x. `amdgpu_top` reports a generic 6144 GFLOPS FP32 table value;
 the measured f32 GEMM (2.31 TF = 75% of 3.072) corroborates the lower peak. The
 iter5 planner caught this from the 16K perf log; the fix is canonical now.
+
+
+## 2026-12-11: peak-op measurement corrects the roofline again
+
+`peak_ops` (burn + one case, ~2.9 GHz) measured f32 3.23–3.61 TF, f16 4.26–4.34
+TF, q8_0 MMQ 4.89–5.47 TF, DRAM add 102.3 GB/s. The 3.072 FP32 peak is
+disproven by f32 >3.072 at 2.9 GHz; the vendor/third-party peaks are FP32 6.14,
+FP16 12.29, INT8 12.29, INT4 24.58 (TechPowerUp). The kernels sit at 52–59%
+FP32, 35% FP16, 40–44% int8-class. Balanced vs performance is within 2%, so
+stock balanced stays the evidence config. Size sweep: 4096³ is representative
+for q8_0 (5.47), 2048³ is too small (4.35), 8192³ is not better (5.36); q5_K FFN
+throttles inside the case (1.79 GHz) and must be clock-normalized.

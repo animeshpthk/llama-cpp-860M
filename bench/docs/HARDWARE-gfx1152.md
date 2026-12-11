@@ -23,10 +23,16 @@ Derived from 512 SP at 3.0 GHz. The previous `METHOD.md` values
 
 | precision | derived peak | official/AMD | measured toy op | status |
 |---|---:|---:|---:|---|
-| FP32 | 3.072 TFLOPS | derived | 2.23–2.31 TF (f32 GEMM, 73–75%) | measured, shape-dependent |
-| FP16 | 6.144 TFLOPS | derived | 3.44–4.91 TF (FA lines; not a pure GEMM) | pending GEMM |
-| int8 dot | 12.3 TOPS | derived (2x FP16) | 3.54–3.65 TF (q5_K line / weighted MMQ) | **open: 12.3 vs 6.144** |
-| DRAM | 128 GB/s (128-bit LPDDR5, 8 Gb/s effective) | `amdgpu_top` | pending stream test | pending |
+| FP32 | 6.14 TFLOPS | TechPowerUp (third-party; 8 CU, dual-issue at 3.0 GHz) | 3.23–3.61 TF (4096³/2048³) | 52–59% at ~2.9 GHz |
+| FP16 | 12.29 TFLOPS | TechPowerUp | 4.26–4.34 TF (4096³) | 35% |
+| int8 dot | 12.29 TOPS | TechPowerUp | 4.89–5.47 TF (q8_0 MMQ, 2048³/4096³) | 40–44%; q8_0×f32 is not a pure int8 dot |
+| int4 | 24.58 TOPS | TechPowerUp | not measured | — |
+| DRAM | 128 GB/s (128-bit LPDDR5, 8 Gb/s effective) | `amdgpu_top` | 102.3 GB/s (f32 add) | 80% |
+
+The 3.072 FP32 / 6.144 FP16 set was derived from 2 FLOP/SP and is **wrong**:
+the measured f32 GEMM is 3.23 TF at 2.9 GHz, already above 3.072. The earlier
+24.6 int8 figure was also 2x: TechPowerUp lists 12.29 TOPS. Measured values are
+single-case, 8 s burn, melded balanced/performance (within 2%).
 
 `amdgpu_top` reports "Peak FP32 6144 GFLOPS"; that is a generic table value, not
 this SKU. The 8-CU arithmetic and the measured f32 GEMM corroborate 3.072.
@@ -90,6 +96,12 @@ static peak.
   `MUL_MAT f32 m=256 n=512 k=2048 ... 2234.05 GFLOPS/s`,
   `MUL_MAT q5_K m=12288 n=512 k=2048 ... 3540.56 GFLOPS/s`,
   dense `FLASH_ATTN_EXT ... 4907.87 GFLOPS/s`.
-- The 3.072/6.144/12.3 set is **derived** (512 SP x 2 x 3.0 GHz, then 2x for
-  FP16, 2x again for int8 dot); the official pages do not quote an iGPU int8
-  TOPS. The toy `q8_0` MMQ is the measurement that decides 12.3 vs 6.144.
+- Peaks: TechPowerUp `https://www.techpowerup.com/gpu-specs/radeon-860m.c4289`
+  (INT4 24.58 TOPS, INT8 12.29 TOPS, FP16/BF16 12.29 TFLOPS); AMD/ROCm for the
+  8 CU / 512 SP / 3.0 GHz / 128-bit table. The toy ops measure the achieved
+  fraction, not the vendor peak.
+- Balanced vs performance: within 2% (f32 3.23/3.18, f16 4.26/4.34, q8
+  5.39/5.47); balanced already reaches ~2.9 GHz in a single-case burn. Keep
+  stock balanced/auto; do not use performance for evidence.
+- q5_K FFN throttles inside the case (1.79 GHz, 3.67 TF) — per-op power, not a
+  warmup failure; record per-case clocks.

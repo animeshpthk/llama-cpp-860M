@@ -22,15 +22,32 @@ sanity bound; measured numbers are the denominator.
 
 | class | peak used | source | measured | % | notes |
 |---|---:|---|---:|---:|---|
-| FP32 | 3.072 TF | 512 SP x 2 x 3.0 GHz | 2.23–2.31 TF | 73–75% | f32 GEMM lines, 16K log |
-| FP16 | 6.144 TF | 2x FP32 | 3.44–4.91 TF | 56–80% | FA lines, not GEMM |
-| int8 | 12.3 TOPS | 2x FP16, derived | 3.54–3.65 TF | 29–30% | q5_K line / weighted MMQ |
-| DRAM | 128 GB/s | 128-bit LPDDR5 | pending | — | stream test |
+| FP32 | 6.14 TF | TechPowerUp | 3.23–3.61 TF | 52–59% | 4096³/2048³, ~2.9 GHz |
+| FP16 | 12.29 TF | TechPowerUp | 4.26–4.34 TF | 35% | 4096³ |
+| int8 | 12.29 TOPS | TechPowerUp | 4.89–5.47 TF | 40–44% | q8_0 MMQ; not a pure dot |
+| DRAM | 128 GB/s | `amdgpu_top` | 102.3 GB/s | 80% | f32 add |
 
-The int8 row is the open question: if the real dot peak is 6.144 TOPS, the
-same 3.65 TF is 59%, and the MMQ headroom is much smaller. The toy `q8_0` MMQ
-plus a raw `v_dot4` microbench settle it. Until then, label the 12.3 figure
-**derived, not measured**.
+The 3.072/6.144 FP32/FP16 set is disproven: f32 measures 3.23 TF at 2.9 GHz,
+already above 3.072. The 24.6 int8 figure was 2x the TechPowerUp 12.29 TOPS.
+The remaining open item is the *achieved* MMQ fraction: q8_0×f32 is an MMQ
+with dequant, not a raw int8 dot, so 5.47 TF is the practical toy ceiling.
+
+### Size sweep (performance, 8 s burn, ~2.9 GHz)
+
+| type | 2048³ | 4096³ | 8192³ |
+|---|---:|---:|---:|
+| f32 | 3.61 | 3.18 | 3.26 |
+| f16 | 4.31 | 4.34 | 3.85 |
+| q8_0 | 4.35 | 5.47 | 5.36 |
+
+4096³ is representative; 2048³ is too small for q8_0; 8192³ is not better.
+The f32→f16→q8_0 ratios are 1.3–1.7x, not 2x, because all three kernels sit at
+35–59% of the vendor peak. Use the measured toy values as the practical
+roofline, and the vendor values as the upper bound.
+
+Balanced vs performance was within 2%; keep stock `balanced`/`auto` for all
+evidence. q5_K FFN throttles inside the case (1.79 GHz), so record per-case
+clocks and do not compare its 3.67 TF to a 2.8 GHz case.
 
 ## Deficit ranking
 

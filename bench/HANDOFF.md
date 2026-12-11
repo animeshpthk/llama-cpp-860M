@@ -115,10 +115,12 @@ after the current probe because the scripts hardcode `ROOT`.
   `VK_KHR_pipeline_executable_properties`, keyed to shader/spec constants.
 - `bench/tools/vk_counters.cpp`: enumerate `VK_KHR_performance_query`; enable
   around one dispatch if the counters are useful.
-- `umr`/RGP are unavailable on secureblue: debugfs is off in kernel
-  `7.3.8-300` (`/proc/filesystems` has no debugfs; no module). Use
-  `VK_KHR_performance_query` + pipeline properties. Deep counters would need a
-  stock kernel or another machine; not worth the security tradeoff now.
+- `peak_ops` is built and measured (2026-12-11): f32 3.23–3.61, f16 4.26–4.34,
+  q8_0 4.89–5.47 TF, DRAM add 102.3 GB/s at ~2.9 GHz. Vendor peaks: FP32 6.14,
+  FP16 12.29, INT8 12.29, INT4 24.58 (TechPowerUp). Balanced vs performance
+  within 2%; keep stock balanced.
+- `VK_KHR_performance_query` + pipeline properties are the profiling path.
+  debugfs is not feasible here, so umr/RGP are out.
 - Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
   user spot-check the official citations.
 
