@@ -26,6 +26,7 @@ Raw 16K HIP traces are large and remain in the `steambox` container under
 |---|---|
 | GPU | Radeon 860M, gfx1152, GC 11.5.0, RDNA3.5 APU |
 | CUs / SP | 8 CU / 512 SP (64 SP/CU) |
+| HIP `multiProcessorCount` | **4** for this APU; ggml copies it into `nsm`, so `nsm`-scaled guards are 2x smaller than the CU count suggests |
 | Clocks (stock) | sclk up to 3000 MHz (~2.7–2.9 GHz under load), mclk 1000 MHz |
 | LDS | 128 KiB per WGP; 64 KiB per Vulkan workgroup |
 | L1/L2 | 32 KiB L0 vector per CU; 256 KiB GL1 per shader array; 1 MiB L2 |

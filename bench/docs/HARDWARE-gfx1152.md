@@ -10,6 +10,7 @@ separate. A measured value without a date, clock and driver is not a roofline.
 | GPU | Radeon 860M, gfx1152, GC 11.5.0, RDNA3.5, APU | `amdgpu_top -d -J`; ROCm GPU specs |
 | CUs / WGP / shader engines | 8 CU / 4 WGP / 1 SE / 2 shader arrays | `amdgpu_top` |
 | Stream processors | 512 (64 per CU, 2 SIMD32) | 8 CU x 64 |
+| HIP `multiProcessorCount` | **4** (ggml's `nsm` gets 4) | `hipDeviceProp_t` probe, 2026-12-11 |
 | Wavefront | wave32 native; RADV reports subgroup 64, subgroup-size control available | `vulkaninfo` |
 | Max clocks | sclk 600–3000 MHz, mclk 400–1000 MHz | `pp_dpm_sclk`, `pp_dpm_mclk` |
 | Stock under load | sclk ~2670 MHz, mclk ~998 MHz, uclk ~998 MHz, fclk ~1300–1400 | measured, iter4/iter5 runs |
