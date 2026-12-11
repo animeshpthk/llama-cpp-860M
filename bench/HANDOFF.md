@@ -102,6 +102,35 @@ after the current probe because the scripts hardcode `ROOT`.
 5. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
    tip before any PR.
 
+## iter5.5 (queued after iter5): Vulkan SoA gather
+
+Revisit the q8_0 sparse gather with a **structure-of-arrays row layout**, not a
+change to `block_q8_0` (34 B: f16 scale + 32 int8, 8.5 bpw). A 256-element row is
+still 272 B as `f16 d[8]` + `int8 qs[256]`, but `qs` is 16 B aligned and one
+16 B load covers 16 elements. This attacks the actual instruction bottleneck
+without changing the file format.
+
+Three tests, in order:
+
+1. **E0 timing diagnostic (throwaway):** replace `dequantize4` with a plain load
+   (garbage math) and measure at 16K. If FA falls to the f16 floor (~37.8 ms),
+   dequant instruction cost is the target; if it stays ~41 ms, the layout
+   rewrite will not pay.
+2. **E1 SoA scratch (upstreamable):** convert the q8 KV cache to an SoA q8
+   scratch once per layer/ubatch (same 272 B/row, half the bytes of the f16
+   scratch), then gather with 16 B/lane loads and dequantize 16 elements/lane.
+   Same dequant formula and f32 accumulation; KLD gate unchanged.
+3. **E2 global KV SoA layout (fork-only, `igpu`):** store the KV cache directly
+   in the SoA layout, removing the conversion pass. This is a homegrown
+   performance patch for the `igpu` release, not an upstream proposal: it
+   changes the KV representation seen by other ops. Still generic across models,
+   still KLD-gated, documented and reversible.
+
+Rules: 16K first; no 64K/128K until a clear 16K win and explicit approval. Keep
+E1 on a PR-shaped branch; keep E2 off upstream branches and only merge it into
+`igpu` with a manifest entry and task tag after evidence. iter4 stays archived and
+untouched.
+
 ## Host
 
 Radeon 860M gfx1152, 8 CU, UMA 22.35 GiB GTT, 30 GiB RAM, secureblue Fedora 45,
