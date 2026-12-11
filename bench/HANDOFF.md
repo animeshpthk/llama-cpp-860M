@@ -92,6 +92,7 @@ docs/METHOD.md           # method, KLD cap, harness, references
 docs/HARDWARE-gfx1152.md # per-SKU hardware dossier, official vs measured
 docs/ROOFLINE.md         # measured peaks, protocol, deficit ranking
 docs/PROFILING.md        # perf logger, amdgpu_top, Vulkan counters, umr/RGP
+docs/HIP-RESOURCES.md   # HIP/gfx1152 data, build env, external docs
 docs/TUNING-ROLES.md     # planner/implementer/reviewer/tester contract
 docs/HISTORY.md          # append-only history (project, plans, iterations)
 results/                 # per-iteration evidence and raw logs
@@ -145,7 +146,7 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## HIP spike (2026-12-11) — depth and phase change the ranking
 
-ROCm 7.17 (HIP 10.2, clang 24) in the Arch `steambox` distrobox sees gfx1152;
+ROCm 10.2 stack (`hipconfig --version` reports HIP 7.17.0; clang 24) in the Arch `steambox` distrobox sees gfx1152;
 hipBLAS/hipBLASLt work. Built `hip/spike` from `igpu` `63dea6ee9` with the
 documented HIP args plus runtime `GGML_CUDA_ENABLE_UNIFIED_MEMORY=1` (APU).
 All HIP runs were bounded by `timeout` because of the ROCm GTT spin bug; Qwen
