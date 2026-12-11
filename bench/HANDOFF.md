@@ -119,14 +119,17 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter6: ROCm/HIP kernel tuning on gfx1152.** Patch implemented, reviewed,
-   and measured under `UM=1`: op 1.87x, prefill +3.9% @16K / +2.8% @8K,
-   `tg512` parity (-0.09%), KLD identical, 8K PPL identical, tests 33/33.
-   **Re-validate under `UM=0`** (the correct runtime): 8K/16K prefill A/B,
-   `tg512`, op-level, 16K PPL (now fits: 16.6 GiB + 7.6 GiB logits), and a 128K
-   row. Then write `results/TUNING-VERDICT-iter6.md`. GDN is deferred to iter7;
-   the evidence does not name its mechanism. The runbook supports `HIP=1`
-   (bounded runs, rocprofv3 + `tools/hip_perop.py` attribution).
+1. **iter6: ROCm/HIP `DSV4_HC_POST` — evidence complete under `UM=0`.**
+   Verdict: `results/TUNING-VERDICT-iter6.md`. Op **1.84x @8K / 2.37x @16K**
+   (share 4.9/4.7% -> 2.7/2.1%), prefill **+0.82% @8K / +1.23% @16K**
+   (interleaved), decode parity (-0.03%), KLD identical (max 2e-6, top-p
+   100%), 8K PPL 1.8425 both, tests 33/33. 64K/128K are single ordered runs
+   (-3.6% / +0.5%), below the measurement floor; 128K runs at ~92 t/s on HIP.
+   16K PPL is not runnable (OOM; also killed llama-swap/pipewire). CUDA is
+   CI-only. **Decision pending:** PR if a ~1% e2e, bit-exact parity fix is
+   worth it; otherwise keep local and move to iter7. GDN is iter7 (2.0 s/pass,
+   diagnosis first). The runbook supports `HIP=1` (bounded runs, rocprofv3 +
+   `tools/hip_perop.py` attribution).
 2. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.
