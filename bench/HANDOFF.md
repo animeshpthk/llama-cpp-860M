@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-11**. Entry point after a context compaction. Read this, then
+Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 `docs/METHOD.md` (stable method), `docs/TUNING-ROLES.md` (loop contract), and
 `docs/HISTORY.md` (append-only history).
 
@@ -18,8 +18,21 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
   `ggml-vulkan.cpp` and not the pipeline registration. Pending reviewer
   `ggerganov`. No competing PR on these shaders (#34352 is iq4_nl mat-vec and
   only shares aux files).
-- **iter6 (HIP `DSV4_HC_POST`) closed, kept local; iter7 `GATED_DELTA_NET` is
-  next.** Verdict `results/TUNING-VERDICT-iter6.md`; patch export
+- **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
+  (`47800484c`, on top of `c17dc2e32` which is iter6). It declines the fused GDN
+  prologue for multi-token non-replay launches on HIP, so q/k RMS-norm+scale,
+  the gate softplus and the beta sigmoid run once per element instead of being
+  recomputed 32x per (head, token). Prefill **+2.13% @16K / +1.72% @8K**
+  (bracket +1.50..+2.13 / +1.21..+1.72), decode +0.24%, KLD byte-identical to
+  the control, 8K PPL 1.8425 both, tests 10/11/94/8. Group **1.29x**
+  (5.07 -> 3.94 ms/call): removing 60% of the instructions bought only 26% of
+  the time, so the scan is **latency-bound, not issue-bound**. The plan's
+  1.5x op gate was therefore missed while every e2e gate passed; the reviewer
+  accepted on the e2e + bit-exact evidence. Verdict
+  `results/TUNING-VERDICT-iter7.md`; patch `results/iter7-gdn-unfuse.patch`.
+  No PR.
+- **iter6 (HIP `DSV4_HC_POST`) closed, kept local.** Verdict
+  `results/TUNING-VERDICT-iter6.md`; patch export
   `results/iter6-dsv4-hc-post.patch`. Op 1.84x/2.37x, prefill +0.82%/+1.23%,
   decode parity, KLD identical, 33/33. Runtime is `UM=0` (see HIP note).
 - **Iteration 4 (FA sparse direct gather): closed and archived; instruction-bound.**
@@ -38,12 +51,14 @@ Updated **2026-12-11**. Entry point after a context compaction. Read this, then
 - **Vulkan is frozen for now.** iter5 (dense int8 A-prefetch) is planned but
   mid-confidence, ~1.1-2.8% e2e; iter5.5 SoA gather is not started. There is no
   pending large Vulkan win: iter4 failed, and the MMQ change is small.
-- **HIP is the chosen next iteration (iter6).** On gfx1152, HIP's q5_K/q6_K/q8
-  MMQ is competitive or better; Qwen4 is +10% pp at 8K, parity at 16K, -7% tg
-  at 16K; Gemma4 is a Vulkan win. Per-op 16K: HIP GDN 20 vs 12 s, dsv4 15 vs
-  8 s, concat 5.4 vs 3.2 s. q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30),
-  so Gemma's q4_0 loss is the MoE/`MUL_MAT_ID` dispatch. These are concrete,
-  upstreamable HIP fixes; see `results/logs/hip-perop/`.
+- **HIP is the chosen track (iter6 and iter7 landed).** On gfx1152, HIP's
+  q5_K/q6_K/q8 MMQ is competitive or better; Qwen4 is +10% pp at 8K, parity at
+  16K, -7% tg at 16K; Gemma4 is a Vulkan win. Per-op 16K baseline: HIP GDN 20
+  vs 12 s, dsv4 15 vs 8 s, concat 5.4 vs 3.2 s. iter6 fixed dsv4 post, iter7 cut
+  the GDN group 1.29x; `concat_non_cont` is the largest remaining per-op gap.
+  q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30), so Gemma's q4_0 loss is the
+  MoE/`MUL_MAT_ID` dispatch. These are concrete, upstreamable HIP fixes; see
+  `results/logs/hip-perop/`.
 - **HRX is not usable for this target.** The current HRX/AMD branch builds and
   runs TinyStories; `--list-devices` exposes HRX0 GPU only (no NPU); Gemma4
   pp128 41 vs ~300; Qwen4 IQ4_XS fails to load. Research note only.
@@ -123,20 +138,25 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter7: HIP `GATED_DELTA_NET` (2.0 s/pass at 16K) — go.** Planner first, then
-   implementer/reviewer/tester. This is a diagnosis iteration, not a patch:
-   compare HIP and Vulkan ISA for the scan, try `lanes_per_column` 8 -> 16/32
-   (HIP hardcodes `gdn_cols_per_warp = 4`), check the DPP width-8 reduction
-   against Vulkan's `subgroupClusteredAdd`, and confirm the prologue fusion is
-   active. Evidence: `results/logs/hip-perop/summary-{hip,vk}-qwen-pp16k.txt`.
-   Runtime **`UM=0`**; 8K/16K A/B; one generic change; KLD gate; bounded runs.
-2. **iter6 is closed and kept local; no PR for now** (user chose iter7).
-   Evidence: `results/TUNING-VERDICT-iter6.md`; patch export
-   `results/iter6-dsv4-hc-post.patch`; worktree `src/llama-hip-tune` on
-   `hip/iter6` (uncommitted, reviewed). Op 1.84x/2.37x, prefill
-   +0.82%/+1.23%, decode parity, KLD identical, 33/33; 64K/128K below the
-   measurement floor; 16K PPL unsafe. If a PR is wanted later, the diff is
-   ready; CUDA is CI-only. Do not rebuild iter6 numbers without `UM=0`.
+1. **iter8: HIP `concat_non_cont` — plan next.** In the iter7 trace it is
+   `concat_non_cont<unsigned int, 0>` **1054 calls, 1393 ms, 2.6% of the pass,
+   1322 us/call**: the same one-element-per-thread copy idiom iter6 fixed for
+   dsv4, and the file already has `fast_div_modulo` plus a `_flat` variant this
+   shape does not take. Second candidate `dsv4_hc_pre<true, float>` (2696 calls,
+   1118 ms, 2.1%, 415 us/call), the sibling of the iter6 post kernel. GDN
+   follow-ups are **dropped/devalued**: the LDS-shared prologue and gate-only
+   unfuse both assumed the instruction model that iter7 just falsified (the
+   prologue was overlapping scan stalls). GDN has ~1.86 ms/call left, ~2.8% of
+   wall, and it is latency, not issue. Gemma4 q4_0 `MUL_MAT_ID` stays third.
+   Re-rank from `results/logs/iter7-trace-{ctl,test}_kernel_trace.csv`.
+2. **iter7 is landed locally; iter6 is closed and also kept local. No PRs for
+   either** (user chose iter7 over a PR for iter6). Evidence:
+   `results/TUNING-VERDICT-iter7.md`, `results/iter7-gdn-unfuse.patch`,
+   `results/TUNING-VERDICT-iter6.md`, `results/iter6-dsv4-hc-post.patch`.
+   Worktrees `src/llama-hip-iter7` (`hip/iter7`, working tree clean) and
+   `src/llama-hip-tune` (`hip/iter6`, uncommitted). If a PR is wanted later the
+   diffs are ready; CUDA is CI-only. Do not rebuild either number without
+   `UM=0`.
 3. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.

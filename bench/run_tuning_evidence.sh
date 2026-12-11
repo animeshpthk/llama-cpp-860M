@@ -3,10 +3,11 @@
 # KLD/PPL, llama-server only as a startup smoke test.
 #
 #   BASE_BIN=<base>/llama-server TEST_BIN=<test>/llama-server TAG=iter4 \
-#   [DEEP=1] [OP=FLASH_ATTN_EXT] [REPS=2] [FLOOR=0] [HIP=1] bash run_tuning_evidence.sh
+#   [DEEP=1] [OP=FLASH_ATTN_EXT] [REPS=2] [FLOOR=0] [HIP=1] [PPL16=1] bash run_tuning_evidence.sh
 #
 # Rapid (DEEP=0): 8K and 16K, two interleaved rounds.
 # Deep  (DEEP=1): adds 64K and 128K, one round (slower).
+# PPL is 8K by default; 16K PPL OOMs this host, so it needs PPL16=1.
 #
 # HIP=1 swaps the Vulkan perf logger for a rocprofv3 kernel trace and bounds
 # every process with timeout; the memory guard falls back to an explicit run
@@ -28,6 +29,7 @@ OP=${OP:-FLASH_ATTN_EXT}
 REPS=${REPS:-2}
 FLOOR=${FLOOR:-0}
 HIP=${HIP:-0}
+PPL16=${PPL16:-0}
 TIME_LIMIT=${TIME_LIMIT:-3600}
 
 BASE_DIR=$(dirname "$BASE_BIN")
@@ -56,7 +58,7 @@ ev "Generated $(date -Is)"
 ev "BASE_BIN=$BASE_BIN"
 ev "TEST_BIN=$TEST_BIN"
 ev "MODEL=$MODEL"
-ev "DEEP=$DEEP OP=$OP REPS=$REPS FLOOR=$FLOOR HIP=$HIP"
+ev "DEEP=$DEEP OP=$OP REPS=$REPS FLOOR=$FLOOR HIP=$HIP PPL16=$PPL16"
 ev
 
 cleanup() { pkill -f 'llama-server.*--port 18080' >/dev/null 2>&1 || true; sleep 2; }
@@ -180,25 +182,40 @@ for s in "$ROOT/results/kld-$TAG-ctl-summary.txt" "$ROOT/results/kld-$TAG-summar
   [ -f "$s" ] && { echo "## $(basename "$s")" | tee -a "$OUT"; tail -12 "$s" | tee -a "$OUT"; }
 done
 
-# 16K q8_0 exercises the sparse gate; no --save-all-logits, so it fits.
+# 8K q8_0 is the default PPL stage. 16K PPL is off by default: its in-memory
+# logits are 15.2 GiB, which with the ~19 GiB backbone OOMs this host and has
+# taken services down. Set PPL16=1 only on a host with the headroom.
 ppl_run() {
-  local label=$1 bin=$2
-  local log=$LOGD/ppl-$TAG-$label-16k.log
-  stage "PPL $label d=16384 q8_0"
-  bounded "$bin" -m "$MODEL" -f "$ROOT/results/ppl-sample.txt" -c 16384 --chunks 1 \
+  local label=$1 bin=$2 ctx=$3
+  local log=$LOGD/ppl-$TAG-$label-$((ctx / 1024))k.log
+  stage "PPL $label d=$ctx q8_0"
+  bounded "$bin" -m "$MODEL" -f "$ROOT/results/ppl-sample.txt" -c "$ctx" --chunks 1 \
       -fa on -ngl 999 -t 7 -lm mmap -lzm on -ot per_layer_token_embd=CPU \
       -ctk q8_0 -ctv q8_0 >"$log" 2>&1
-  ev "PPL $label rc=$? (log $log)"
+  ev "PPL $label (d=$ctx) rc=$? (log $log)"
   grep -E 'Final estimate: PPL' "$log" | tee -a "$OUT"
 }
-ppl_run base "$BASE_PPL"
-ppl_run test "$TEST_PPL"
+ppl_run base "$BASE_PPL" 8192
+ppl_run test "$TEST_PPL" 8192
+if [ "$PPL16" = "1" ]; then
+  ppl_run base "$BASE_PPL" 16384
+  ppl_run test "$TEST_PPL" 16384
+fi
 
 # --- correctness -------------------------------------------------------------
-stage "test-backend-ops $OP"
-bounded "$TEST_DIR/test-backend-ops" test -o "$OP" >"$ROOT/results/tuning-test-ev-$TAG.txt" 2>&1
-ev "test-backend-ops rc=$? (log results/tuning-test-ev-$TAG.txt)"
-tail -3 "$ROOT/results/tuning-test-ev-$TAG.txt" | tee -a "$OUT"
+# always cover the GDN prologue/cache suites in addition to OP; a single -o $OP
+# leaves the fusion change untested when the plan only names another op.
+SUITES="$OP GDN_PROLOGUE GATED_DELTA_NET GATED_DELTA_NET_CACHE_FUSION"
+seen=""
+for suite in $SUITES; do
+  case " $seen " in *" $suite "*) continue ;; esac
+  seen="$seen $suite"
+  suite_log=$ROOT/results/tuning-test-ev-$TAG-$(echo "$suite" | tr '[:upper:]_' '[:lower:]-').txt
+  stage "test-backend-ops $suite"
+  bounded "$TEST_DIR/test-backend-ops" test -o "$suite" >"$suite_log" 2>&1
+  ev "test-backend-ops $suite rc=$? (log ${suite_log#"$ROOT"/})"
+  tail -3 "$suite_log" | tee -a "$OUT"
+done
 
 # --- attribution: separate, instrumented run ---------------------------------
 PERF_DEPTH=$([ "$DEEP" = "1" ] && echo 65536 || echo 16384)
