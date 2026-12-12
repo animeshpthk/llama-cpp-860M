@@ -141,18 +141,20 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter8: choose between `concat_non_cont` and `dsv4_hc_pre` — plan next.**
-   16K (iter7 trace): concat `concat_non_cont<unsigned int, 0>` 1054 calls,
-   1393 ms, 2.6%, 1322 us/call; dsv4 pre 2696 calls, 1118 ms, 2.1%, 415 us/call.
-   Master 64K: concat 4030 calls, 5798 ms, **1.80%**, 1439 us/call; dsv4 pre
-   10304 calls, 5080 ms, **1.58%**, 493 us/call. Both are ~1% e2e targets at
-   long context. `dsv4_hc_pre` is the lower-risk one (iter6 already validated
-   the one-thread-per-`(i0, token)` mapping on the post sibling, 2.37x);
-   `concat_non_cont` needs the `fast_div_modulo`/`_flat` path but has more
-   headroom at 16K. GDN follow-ups remain dropped (latency-bound, §10 of the
-   iter7 plan result).
-   Evidence: `results/logs/iter7-trace-{ctl,test}_kernel_trace.csv`,
-   `results/logs/iter7lc-attr-master64k.txt`, `results/LONGCTX-iter7.md`.
+1. **Bottleneck analysis is done: `results/BOTTLENECK-ANALYSIS-2026-12-12.md`.
+   Pick iter8 from it.** Ranking (share of wall 16K/64K, expected e2e):
+   (1) **FA long-KV efficiency** 20.5%/49.7%, +2.1..4.1%/+5.0..9.9%,
+   med-low confidence, high risk (256 VGPR + spills; iter4's FA attempts
+   regressed); (2) **`concat_non_cont`** 2.0%/1.2%, +1.1..1.4%, **high**
+   confidence, 1 day, bit-exact; (3) **q8_0 `m=260 k=8192`** 4.0%/2.2%,
+   +1.0..1.4%, med. `dsv4_hc_pre` is already at 1.11x Vulkan parity (~10% left)
+   and is **dropped**; MoE, dense GEMMs, iter4 FA gather and iter7 LDS are
+   closed with measured reasons. Two cheap probes decide the order:
+   (a) 64K q8_0 vs f16 KV + trace, to test whether the top-k mask is really
+   skipped (turns FA's sparse variant from +3-7% speculation into a target);
+   (b) 16K `-ot` removed vs kept + one trace, to attribute the ~185 ms/pass
+   (9.5%) non-kernel gap (PLE on CPU is the suspect, H1). Do (b) at 16K only;
+   (a) at 64K, bounded, `UM=0`. Do not start iter8 before those two.
 2. **iter7 is landed locally; iter6 is closed and also kept local. No PRs for
    either** (user chose iter7 over a PR for iter6). Evidence:
    `results/TUNING-VERDICT-iter7.md`, `results/iter7-gdn-unfuse.patch`,
