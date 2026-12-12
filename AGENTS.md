@@ -69,6 +69,9 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
    22.35 GiB free while >21 GiB is in use. Size `-c` explicitly from sysfs GTT.
 3. **Prefill metric is not TTFT.** `prompt_per_second` excludes tokenization,
    queueing, HTTP and checkpoint restore. Say "prefill", not "TTFT".
+   **Headline shape is `pp2048`** at depth, with `tg128` for decode. `pp512`
+   spreads the fixed per-prefill cost over a quarter of the tokens and
+   over-reports the amortized rate; do not publish it as the headline.
 4. **Same-batch comparisons only.** Thermal drift is ±2–3%; A/Bs must be
    interleaved or run back-to-back, and include a same-binary control arm.
 5. **Every patch needs a manifest entry** in `patches/manifest.tsv` and an
