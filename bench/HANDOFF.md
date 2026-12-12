@@ -4,6 +4,25 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 `docs/METHOD.md` (stable method), `docs/TUNING-ROLES.md` (loop contract), and
 `docs/HISTORY.md` (append-only history).
 
+## Compaction state (2026-12-12)
+
+- **Active focus: choose iter8** from `results/BOTTLENECK-ANALYSIS-2026-12-12.md`
+  (§14) and `results/RECONCILE-2026-12-12.md`. FA long-KV sparsity (the RDNA
+  sparse guard) is the only 10%+ lever; `concat_non_cont` is the safe +1.2%.
+- **PR #34371 is updated and waiting on review/CI.** Do not push or comment
+  again unless the reviewer asks.
+- **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
+  duplicate; it is upstream, not Arch.
+- Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
+  **16K** (a 64K trace hard-crashed the host), **16K PPL is unsafe** (OOM), stock
+  config only, one GPU owner.
+- Worktrees kept: `src/llama-kvfast` (PR, `kv/fastpath` `401b7c766`),
+  `src/llama-latest` (stock upstream `a48159cd9`, for A/B), `src/llama-hip`
+  (base), `src/llama-hip-iter7`, `src/llama-hip-tune` (iter6), `src/llama-igpu`
+  (release), `src/llama-sparse`, `src/llama-tune4`, `src/llama-pr-base`.
+  Removed the temporary arms (`llama-pr-latest`, `llama-pr34371-base`,
+  `llama-hip-iter7only`).
+
 ## Current state
 
 - **Open PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
@@ -22,7 +41,14 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   not run** (first-time contributor gate, `action_required`), so a maintainer
   must approve workflows. Pending reviewer `ggerganov`; no competing PR on
   these shaders.
-- **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
+- **rocBLAS/hipBLASLt gfx1152 f32 GEMM issue filed**:
+  https://github.com/ROCm/rocm-libraries/issues/17726. Both ROCm libraries
+  select tiny Tensile tiles: rocBLAS `MT32x32x8` at 0.563 TF, hipBLASLt
+  `MT8x8`/`MT16x16` best 0.322 TF at 4096³, while RADV f32 does 3.377 TF and
+  ROCm f16 5.0 TF. Upstream `therock-10.2` SGEMM logic has one solution and
+  `develop` is byte-identical; verified not an Arch packaging issue. Evidence:
+  `results/ROCBLAS-CEILINGS-2026-12-12.md`, `results/ROCM-ISSUE-DRAFT.md`,
+  `results/hipblaslt_f32.cpp`, environment gist linked in the issue.
 - **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
   (`47800484c`, on top of `c17dc2e32` which is iter6). It declines the fused GDN
   prologue for multi-token non-replay launches on HIP, so q/k RMS-norm+scale,
@@ -177,7 +203,9 @@ after the current probe because the scripts hardcode `ROOT`.
 3. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
    only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
    behind it; E0 is the first gate.
-4. Keep watching #34371.
+4. **#34371 is updated and awaiting review/CI** (rebased onto `a48159cd9`,
+   2 commits, reply posted 2026-12-12). No further push or comment until the
+   reviewer or a maintainer responds.
 5. `main` has the `igpu-release` workflow (rebase, Vulkan build, release,
    failure issue); enable Actions and run it once manually to seed the release.
 6. Keep the forced 4K sparse KLD for sparse changes; a 16K full-vocab KLD is
