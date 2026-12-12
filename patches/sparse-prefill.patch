@@ -1,6 +1,27 @@
+From 63dea6ee9d829a68e73903e75a2ec4a3ddced202 Mon Sep 17 00:00:00 2001
+From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:57:06 +0530
+Subject: [PATCH] vulkan: sparse prefill in the GQA layout for large batches
+
+With the sparse FA mask hint, a large batch also takes the GQA layout (one
+token's heads per workgroup), so each token gathers only its own <= n_kv_max
+positions instead of the dense kernel scanning all KV for every row tile.
+
+Host-side gate only; env GGML_VK_FA_SPARSE_PREFILL_DISABLE disables it. The
+test case adds a prompt-shaped sparse case (N=512, kv=8192) so the compact
+row-list path is actually taken.
+
+(cherry picked from commit c0353ffc9d2d85cc5e6b33f6adf1b35319bd6048)
+---
+ ggml/src/ggml-vulkan/ggml-vulkan.cpp | 18 +++++++++++++++++-
+ tests/test-backend-ops.cpp           |  6 ++++++
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index ff6886e25..93c586914 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -9677,7 +9677,23 @@
+@@ -9768,7 +9768,23 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
          }
      }
  
@@ -25,9 +46,11 @@
          qk_ratio * nek2 == neq2 && nek2 == nev2 && nem2 <= 1) {
          tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, gqa_group, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
          // Retuning can shrink the tile to fit in shared memory.
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 6fa84f80d..f568a4eac 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -15972,6 +15972,12 @@
+@@ -16111,6 +16111,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 17, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
      test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 113, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
  
@@ -40,3 +63,6 @@
      // mixed quant and Q1_0 test cases
      test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0));
      test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_F16));
+-- 
+2.56.1
+

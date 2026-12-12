@@ -4,11 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+SRC=${SRC:-.}
 BUILD=${BUILD:-build-igpu}
 TARGET=${AMDGPU_TARGETS:-gfx1152}
 JOBS=${JOBS:-$(nproc)}
 
-cmake -S . -B "$BUILD" -G Ninja \
+cmake -S "$SRC" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DGGML_NATIVE=ON \
   -DGGML_VULKAN=ON \

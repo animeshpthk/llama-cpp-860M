@@ -1,7 +1,7 @@
 # role	file	ref	note
 # Only the live locally-carried patch is tracked. The merged/rejected diffs that
 # used to live here were removed in the 2026-12-11 branch cleanup.
-core	sparse-prefill.patch	issue:33836	No PR yet; rebased on d3178706c4 (branch sparse-prefill, c0353ffc9d). Host-side gate only. Env: GGML_VK_FA_SPARSE_PREFILL_DISABLE. +14.8% at 64K, +21.3% at 128K here; +27-56% on 890M per author.
+core	sparse-prefill.patch	issue:33836	format-patch of 63dea6ee9; applies on a48159cd9 after the #34371 commits. Host-side gate only. Env: GGML_VK_FA_SPARSE_PREFILL_DISABLE. +14.8% at 64K, +21.3% at 128K here; +27-56% on 890M per author.
 hip	hip-iter6-dsv4-hc-post.patch	no-pr	iter6: dsv4 hc post, one thread per (i0, token). Accepted locally (+2.13% @16K with iter7); no upstream PR.
 hip	hip-iter7-gdn-nofuse.patch	no-pr	iter7: no GDN prologue fusion for multi-token non-replay HIP launches. +2.13% @16K, +1.72% @8K, +0.24% decode, bit-exact; group 1.29x. No upstream PR.
 core	vulkan-fa-kv-dequant-transpose-1.patch	pr:34371	FA KV dequant+transpose for Q5_1/Q5_0/Q4_1/IQ4_NL: +64-72% at 64K, 6155/6155.

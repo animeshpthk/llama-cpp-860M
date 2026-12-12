@@ -5,56 +5,70 @@
 # The branch is rolling: every upstream bump rebuilds it. Anything that needs a
 # stable base pins the tag (igpu-YYYYMMDD), never the branch.
 #
+# The candidate is built in a scratch worktree, so this checkout (and bench/)
+# is never disturbed — the base commit does not carry patches/.
+#
 # Usage:
-#   bench/igpu_update.sh              # resolve + apply + build-check, no push (dry run)
+#   bench/igpu_update.sh              # apply + build-check, no push (dry run)
 #   bench/igpu_update.sh --push       # also force-push igpu and tag
-#   BASE=upstream/master|origin/master|a48159cd9
+#   BASE=upstream/master|origin/master|<sha>
 #   SKIP_BUILD=1                      # patch-application check only
+#   KEEP=1                            # keep the worktree (conflict debugging)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT=$PWD
 
 PUSH=0
 [ "${1:-}" = "--push" ] && PUSH=1
 
 BASE=${BASE:-upstream/master}
-SERIES=${SERIES:-patches/series}
+WORK=${WORK:-"$ROOT/../igpu-build"}
+BRANCH=${BRANCH:-igpu-next}
 DATE=$(date +%Y%m%d)
 TAG="igpu-$DATE"
-WORK=igpu-next
+
+# Read the series before touching any checkout.
+mapfile -t PATCHES < <(grep -v '^\s*#' patches/series | grep -v '^\s*$')
+[ "${#PATCHES[@]}" -gt 0 ] || { echo "empty patches/series" >&2; exit 1; }
 
 git fetch -q upstream --prune
 base_sha=$(git rev-parse --short=10 "$BASE")
-echo "base: $BASE ($base_sha)"
+echo "base: $BASE ($base_sha), ${#PATCHES[@]} patches"
 
-# Build the candidate on a scratch branch. Nothing touches igpu until the checks pass.
-git checkout -q -B "$WORK" "$BASE"
-git reset -q --hard "$BASE"
+# Scratch worktree; --force replaces a previous failed attempt's branch.
+git worktree remove --force "$WORK" 2>/dev/null || true
+git worktree prune
+git worktree add -q -f -B "$BRANCH" "$WORK" "$BASE"
 
-while read -r p; do
-  case "$p" in ''|\#*) continue;; esac
+for p in "${PATCHES[@]}"; do
   [ -f "patches/$p" ] || { echo "missing patches/$p" >&2; exit 1; }
   echo "apply: $p"
-  git am -q --3way "patches/$p" || {
+  if ! git -C "$WORK" am -q --3way "$ROOT/patches/$p"; then
     echo "FAIL: $p does not apply on $BASE ($base_sha)" >&2
-    echo "igpu is unchanged; resolve the conflict on $WORK and re-run." >&2
+    echo "igpu is unchanged. Worktree kept at $WORK for resolution." >&2
     exit 1
-  }
-done < "$SERIES"
+  fi
+done
 
-echo "series applies: $(git rev-list --count "$BASE"..HEAD) commits"
+echo "series applies: $(git -C "$WORK" rev-list --count "$BASE"..HEAD) commits"
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
-  BUILD=${BUILD:-build-igpu} JOBS=${JOBS:-$(nproc)} bash bench/build_igpu.sh
+  SRC="$WORK" BUILD="$ROOT/build-igpu" JOBS=${JOBS:-$(nproc)} bash bench/build_igpu.sh
 fi
 
 if [ "$PUSH" = 1 ]; then
   old=$(git rev-parse origin/igpu)
-  git push --force-with-lease="igpu:$old" origin "$WORK:igpu"
+  git -C "$WORK" push --force-with-lease="igpu:$old" origin "$BRANCH:igpu"
   git tag -f -a "$TAG" -m "igpu autobuild $TAG
 base $BASE $base_sha
-series: $(tr '\n' ' ' < "$SERIES")"
+series: ${PATCHES[*]}" "$(git -C "$WORK" rev-parse HEAD)"
   git push -f origin "$TAG"
-  echo "igpu -> $(git rev-parse --short=10 HEAD) tagged $TAG"
+  echo "igpu -> $(git -C "$WORK" rev-parse --short=10 HEAD) tagged $TAG"
+  echo "next: check out src/llama-igpu at $TAG and rebuild it"
 else
-  echo "dry run: re-run with --push to move igpu (and rebuild the llama-igpu worktree)"
+  echo "dry run: re-run with --push to move igpu"
+fi
+
+if [ "${KEEP:-0}" != 1 ] && [ "$PUSH" = 1 ]; then
+  git worktree remove --force "$WORK"
 fi
