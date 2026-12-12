@@ -15,11 +15,10 @@ Method: `bench/docs/METHOD.md`. History: `bench/docs/HISTORY.md`. Numbers: `BENC
 Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one binary per backend, same host.
 Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 
-| 64K prefill `pp2048` | t/s | vs same tree without sparse |
+| 64K prefill `pp2048` | t/s | dense, same tree |
 |---|---:|---:|
-| HIP (`igpu-20261213`) | **237.3** | 152.4 (+61 %) |
-| Vulkan (`igpu-20261212`) | 232.9 | 175.0 (+33 %) |
-| stock HIP (dense, for reference) | 152.4 | - |
+| HIP (`igpu-20261213`) | **221.5** | 147.0 (+51 %) |
+| Vulkan (`igpu-20261213`) | **241.8** | 173.0 (+40 %) |
 
 | other | value |
 |---|---:|

@@ -5,8 +5,8 @@ current detail tables. If a change is accepted, this file and the headline table
 in `README.md` are updated in the same working session (`AGENTS.md` rule 9);
 a stale number here is treated as a bug.
 
-**Last updated: 2026-12-13** (awaiting the `igpu-20261213` checklist; cells marked
-`-` are not measured yet).
+**Last updated: 2026-12-13** (after the `igpu-20261213` checklist). Cells marked
+`-` are not measured; a drift note follows each table.
 
 ## Host and shape
 
@@ -34,13 +34,20 @@ stock power profile. Thermal drift on this box is ±2-3 %.
 |---:|---:|---:|---|
 | 0 | - | - | |
 | 8K | - | - | |
-| 16K | - | - | checklist in flight |
+| 16K | 274 | 270 | dual; +/-5 % between rounds |
 | 32K | - | - | |
-| 64K | **237.3** | - | Vulkan pending; prior tag was 232.9 |
+| 64K | **221.5** | **241.8** | sparse on |
 
-Same-tree sparse control at 64K: **152.4 t/s** without the sparse path,
-**245.6 t/s** with it on the `0528f5a21c` base (+61 %). The 237.3 above is the
-same code on the newer base; the 3.4 % delta is upstream drift (see notes).
+Same-tree sparse control at 64K `pp2048` (two runs each):
+
+| | dense | sparse | gain |
+|---|---:|---:|---:|
+| HIP | 147.0 (147.79 / 146.26) | 221.5 | **+50.7 %** |
+| Vulkan | 173.0 (173.41 / 172.52) | 241.8 | **+39.8 %** |
+
+At `pp512` the same pair was 152.4 -> 245.6 for HIP (+61 %). The longer prompt
+shrinks the relative gain and removes HIP's lead: at `pp2048` HIP is 8.4 %
+behind Vulkan at 64K, while at 16K it is ahead by ~1.5 %.
 
 ### Decode, `tg128` (t/s)
 
@@ -65,13 +72,13 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 | date | tag | base | shape | HIP 64K | Vulkan 64K | change |
 |---|---|---|---|---:|---:|---|
 | 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
-| 2026-12-13 | `igpu-20261213` | `5b65817405` | pp2048 | pending | pending | + PR #32741 sparse tile FA on RDNA |
+| 2026-12-13 | `igpu-20261213` | `5b65817405` | pp2048 | 221.5 | 241.8 | + PR #32741 sparse tile FA on RDNA (+50.7 % HIP) |
 
 ## Notes
 
-- The 64K dense-vs-dense HIP/Vulkan gap was 19 % (146.7 vs 175.0). Once Vulkan's
-  sparse path is enabled it is 232.9, and HIP with #32741 lands at 237.3: HIP now
-  leads the shipping Vulkan by ~2 % at 64K.
+- At `pp2048` the 64K dense gap is 15 % (147.0 vs 173.0). With sparse both
+  improve and Vulkan stays ahead: 241.8 vs 221.5. HIP led only at the shorter
+  `pp512` shape, which is why `pp512` is no longer the headline.
 - `#33585` (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape. It is a
   correctness fix, so the base is not pinned to recover the speed.
 - iter6/iter7 are worth +8.8 % at 64K once FA is sparse (225.7 -> 245.6 at a
