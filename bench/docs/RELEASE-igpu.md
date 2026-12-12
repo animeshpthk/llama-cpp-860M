@@ -101,8 +101,11 @@ CI is a **build gate only** — runners have no gfx1152.
 Both backends, same binary, same shape:
 
 1. `llama-bench --list-devices` shows Vulkan0 **and** ROCm0.
-2. 16K `pp2048` on each device within 1 % of that backend's single-backend
-   baseline. A dual build must not cost either backend.
+2. 16K `pp2048` on each device against that backend's single-backend baseline,
+   **within `max(2 %, 2 x combined standard error)`**. A dual build must not cost
+   either backend, but a fixed 1 % gate is below this box's noise: the same pair
+   measured 267.27 +/- 2.89 vs 270.34 +/- 1.91 (0.89 sigma) and same-binary
+   repeats spread 2.3-3.4 %. Do not tighten this back to 1 %.
 3. `test-backend-ops -o FLASH_ATTN_EXT` on each device: 6155/6155.
 4. 8K PPL on each device equals that backend's single-backend number to printed
    precision.
