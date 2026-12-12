@@ -7,8 +7,14 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 ## Compaction state (2026-12-12)
 
 - **Active focus: choose iter8** from `results/BOTTLENECK-ANALYSIS-2026-12-12.md`
-  (§14) and `results/RECONCILE-2026-12-12.md`. FA long-KV sparsity (the RDNA
-  sparse guard) is the only 10%+ lever; `concat_non_cont` is the safe +1.2%.
+  (§14) and `results/RECONCILE-2026-12-12.md`, **corrected by
+  `results/FA-BACKEND-GAP-2026-12-12.md`**: at 64K Vulkan is +19.3 % over HIP
+  *dense* (174.97 vs 146.65); upstream's sparse gather is −1.5 % there; the
+  historical +13.7 % is the sparse-prefill layout patch, not the gather. f16 KV
+  on HIP is +2.4 % at 16K and 0 at 64K, so 64K FA is compute-bound: byte-side
+  work (in-place dequant/SoA) is out for long context. The lever is FA
+  efficiency (1.9 vs 3.9-4.1 TF) or sparse (cuts work); `concat_non_cont` stays
+  the safe +1.2 %.
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
 - **igpu release prep**: `igpu` is a **rolling autobuild** — upstream master +
