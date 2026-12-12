@@ -211,3 +211,45 @@ hard-crashed this host).
 
 Both mechanisms are compatible with the same patch only if the knee is shallow.
 This sweep is what tells the planner which one to write.
+
+## Gate audit — what gfx1152 actually has (compile/assembler probed)
+
+Done before iter9 so the patch is not blocked by a hidden `#ifdef` later.
+
+| gate | state | evidence |
+|---|---|---|
+| `RDNA3`, `RDNA3_5` defined | **yes** | `vendors/hip.h:225-236`; `RDNA3_0` not defined |
+| `AMD_WMMA_AVAILABLE` (256B) | **yes** | same file |
+| wmma `f32_16x16x16_f16_w32`, `bf16`, `i32_iu8` | **yes** | clang `__has_builtin` probe |
+| wmma `32x32x8` | **no** | probe |
+| `mfma_*` | **no** | probe; `AMD_MFMA_AVAILABLE` is CDNA-only |
+| `CP_ASYNC_AVAILABLE` | **no** | NVIDIA-only define; `cp-async.cuh` bodies are `NO_DEVICE_CODE` |
+| global→LDS direct (`buffer_load_* ... lds`) | **no** | `llvm-mc -mcpu=gfx1152` rejects the `lds` operand |
+| `ds_bpermute` | yes | probe |
+
+**Design consequence:** a prefetch cannot bypass the VGPRs. The current kernel
+already uses 256 VGPR/thread with 812 B of spill, so there is no budget for a
+second 32 KiB tile in registers either. The pipelined variant must **shrink the
+tile first** (32 rows) to free LDS *and* registers, then software-pipeline the
+copy. This is the structural reason the config sweep could not win: every
+knob that reduced work also removed parallelism, and nothing could overlap.
+
+## Still unverified (cheap, none blocking)
+
+1. **LDS bandwidth** (B/cycle/CU) — bounds how fast a 32-row tile can be staged.
+2. **Pure WMMA 16x16x16 throughput** — the compute ceiling the pipeline aims at
+   (Vulkan reaches 4.73 TF, so it is at least that).
+3. **`__syncthreads()` cost per iteration** — the pipeline adds one barrier per
+   stage; if it is large, the overlap gain shrinks.
+4. Whether the compiler already hoists some loads (the 78 % wait says mostly no).
+
+## Docs that would help (and why they are not needed to start)
+
+- **AMD RDNA3.5 ISA reference**: LDS/L2 bandwidth tables and WMMA issue rates —
+  turns items 1–2 above from microbenchmarks into arithmetic.
+- **LLVM AMDGPUUsage**: the per-target builtin list — already superseded for our
+  questions by the clang/llvm-mc probes above.
+- **RDNA3 whitepaper**: cache hierarchy / LDS sizing — confirms the 64 KiB wall.
+
+None of them changes a decision already made; they would only refine the
+pipeline's expected gain.
