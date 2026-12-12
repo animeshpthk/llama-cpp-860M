@@ -165,3 +165,22 @@ serialization — a planner must account for both, not just prefetch.
 headroom). For f32 the ROCm libraries are broken on this APU (verified, issue
 #17726), and for FA the right reference is the Vulkan shader on the same device,
 not any library.
+
+## Analytics limits on this part (measured)
+
+`rocprofv3 -L` lists many `SQ_*` counters, but for agent gfx1152:
+
+- **collected successfully:** `SQ_WAVE_CYCLES`, `SQ_WAIT_ANY`, `SQ_INSTS_VALU`
+- **rejected** (`Unable to find all counters for agent 1 (gfx1152)`):
+  `EA_BUSY`, `SQ_INSTS`, `SQ_INSTS_FLAT_LOAD`, `SQ_INST_CYCLES_LDS`
+- **no L2/DRAM counters exist** (no `TCC_*`/`TCP_*` in the available set)
+
+Consequence: memory-stall attribution cannot be measured directly on this host.
+The substitutes are the wait fraction (0.76-0.78) plus the **TF-vs-depth curve**
+(peak 4.07 TF near 9K, 3.47 at 16K, 3.10 at 64K), which locates the working-set
+knee without counters.
+
+If more precision is wanted before kernel work, the cheapest addition is a
+**working-set sweep at one shape** (fixed `n_q=512`, `n_kv` = 2K/4K/8K/16K/32K/64K,
+`rocprofv3 --kernel-trace` at <=16K, untraced e2e above) to pin the knee and
+separate "latency per iteration" from "capacity miss growth".
