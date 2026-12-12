@@ -30,7 +30,10 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   1.5x op gate was therefore missed while every e2e gate passed; the reviewer
   accepted on the e2e + bit-exact evidence. Verdict
   `results/TUNING-VERDICT-iter7.md`; patch `results/iter7-gdn-unfuse.patch`.
-  No PR.
+  **Long context** (`results/LONGCTX-iter7.md`): +0.80% @64K, 128K inside the
+  single-pass spread; iter6 has no measurable long-context effect. Master
+  64K profile: FA 35.3%, MMQ 32.4%, GDN 6.54%, dsv4 post 3.26%, concat 1.80%,
+  dsv4 pre 1.58%. No PR.
 - **iter6 (HIP `DSV4_HC_POST`) closed, kept local.** Verdict
   `results/TUNING-VERDICT-iter6.md`; patch export
   `results/iter6-dsv4-hc-post.patch`. Op 1.84x/2.37x, prefill +0.82%/+1.23%,
@@ -138,17 +141,18 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **iter8: HIP `concat_non_cont` — plan next.** In the iter7 trace it is
-   `concat_non_cont<unsigned int, 0>` **1054 calls, 1393 ms, 2.6% of the pass,
-   1322 us/call**: the same one-element-per-thread copy idiom iter6 fixed for
-   dsv4, and the file already has `fast_div_modulo` plus a `_flat` variant this
-   shape does not take. Second candidate `dsv4_hc_pre<true, float>` (2696 calls,
-   1118 ms, 2.1%, 415 us/call), the sibling of the iter6 post kernel. GDN
-   follow-ups are **dropped/devalued**: the LDS-shared prologue and gate-only
-   unfuse both assumed the instruction model that iter7 just falsified (the
-   prologue was overlapping scan stalls). GDN has ~1.86 ms/call left, ~2.8% of
-   wall, and it is latency, not issue. Gemma4 q4_0 `MUL_MAT_ID` stays third.
-   Re-rank from `results/logs/iter7-trace-{ctl,test}_kernel_trace.csv`.
+1. **iter8: choose between `concat_non_cont` and `dsv4_hc_pre` — plan next.**
+   16K (iter7 trace): concat `concat_non_cont<unsigned int, 0>` 1054 calls,
+   1393 ms, 2.6%, 1322 us/call; dsv4 pre 2696 calls, 1118 ms, 2.1%, 415 us/call.
+   Master 64K: concat 4030 calls, 5798 ms, **1.80%**, 1439 us/call; dsv4 pre
+   10304 calls, 5080 ms, **1.58%**, 493 us/call. Both are ~1% e2e targets at
+   long context. `dsv4_hc_pre` is the lower-risk one (iter6 already validated
+   the one-thread-per-`(i0, token)` mapping on the post sibling, 2.37x);
+   `concat_non_cont` needs the `fast_div_modulo`/`_flat` path but has more
+   headroom at 16K. GDN follow-ups remain dropped (latency-bound, §10 of the
+   iter7 plan result).
+   Evidence: `results/logs/iter7-trace-{ctl,test}_kernel_trace.csv`,
+   `results/logs/iter7lc-attr-master64k.txt`, `results/LONGCTX-iter7.md`.
 2. **iter7 is landed locally; iter6 is closed and also kept local. No PRs for
    either** (user chose iter7 over a PR for iter6). Evidence:
    `results/TUNING-VERDICT-iter7.md`, `results/iter7-gdn-unfuse.patch`,
