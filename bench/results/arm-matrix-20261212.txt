@@ -1,0 +1,38 @@
+patched all arms
+== build p32741
+build p32741 ok
+# NOTE: arm "ours32741" failed to take pr32741 (git apply --3way refuses an
+# unstaged tree); its result is ours-only on the tag base. Combined arm rebuilt
+# separately below.
+== build ours
+build ours ok
+ours-q8 q8_0 231.26
+== build ours32741
+build ours32741 ok
+ours32741-q8 q8_0 227.49
+== build p33992
+build p33992 ok
+p33992-q8 q8_0 228.76
+p33992-f16 f16 MISSING
+ppl8k r1 off 1.8425
+ppl8k r1 on 1.8386
+ppl8k r2 off 1.8425
+ppl8k r2 on 1.8386
+p32741-q8 q8_0 249.36
+p33992-f16 f16 235.95
+DONE
+dense-base-q8 q8_0 152.38
+p32741-q8-r2 q8_0 241.87
+kld4k base rc=127
+kld4k test rc=0
+DONE2
+kld4k base rc=0 size=1016654860
+kld4k test rc=0
+Mean PPL(Q)/PPL(base)         :   1.000472 ±   0.000477
+Mean PPL(Q)-PPL(base)         :   0.000891 ±   0.000908
+Mean    KLD:  -0.000004 ±   0.000000
+Maximum KLD:   0.000004
+Same top p: 100.000 ± 0.000 %
+d0 ours 345.11
+d0 p32741 349.54
+DONE3
