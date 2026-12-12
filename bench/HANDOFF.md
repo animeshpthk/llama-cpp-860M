@@ -6,6 +6,15 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 
 ## Compaction state (2026-12-12)
 
+**Start here after compaction** — two independent tracks:
+
+- *Research:* read `results/iter9-PLAN-INPUT.md`, run `bash bench/run_ws_sweep.sh`,
+  apply its decision rule (capacity vs per-iteration latency), then open iter9
+  with fan-out planning (3 lenses + master planner).
+- *Release:* run the dual-build checklist below; only then
+  `bash bench/igpu_update.sh --push`.
+
+
 - **Active focus: choose iter8** from `results/BOTTLENECK-ANALYSIS-2026-12-12.md`
   (§14) and `results/RECONCILE-2026-12-12.md`, **corrected by
   `results/FA-BACKEND-GAP-2026-12-12.md`**: at 64K Vulkan is +19.3 % over HIP
@@ -52,7 +61,13 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   3.33 TF), and the sparse tile body is `#ifndef GCN → NO_DEVICE_CODE`, so
   sparse on RDNA is a port, not a gate. Evidence:
   `results/TUNING-EVIDENCE-iter8.md`.
-- **igpu release prep**: `igpu` is a **rolling autobuild** — upstream master +
+- **igpu release prep**: CI green since 2026-12-12 — `build-igpu` succeeded on
+  `00495d2e` with **both** `libggml-vulkan.so` and `libggml-hip.so` in the
+  artifact, and `igpu-rebase-check` replays **5/5 patches onto upstream
+  `0528f5a21c`**. `CI (apple - daily)` and the old `igpu-release.yml` are
+  disabled on the fork; `sync-master` now warns instead of failing (it needs a
+  `SYNC_TOKEN` PAT with the `workflow` scope to mirror workflow files).
+  `igpu` is a **rolling autobuild** — upstream master +
   `patches/series` (PR #34371 ×2, Vulkan sparse prefill, HIP iter6, HIP iter7),
   rebuilt by `bench/igpu_update.sh`, tagged `igpu-YYYYMMDD`, built by
   `.github/workflows/build-igpu.yml`. Docs must pin a tag, not the branch. The
