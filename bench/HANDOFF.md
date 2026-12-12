@@ -11,8 +11,10 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 - *Research:* read `results/iter9-PLAN-INPUT.md`, run `bash bench/run_ws_sweep.sh`,
   apply its decision rule (capacity vs per-iteration latency), then open iter9
   with fan-out planning (3 lenses + master planner).
-- *Release:* run the dual-build checklist below; only then
-  `bash bench/igpu_update.sh --push`.
+- *Release:* **done 2026-12-12** — `igpu-20261212` (`bf20001a4`) is pushed and
+  the release worktree is built at the tag (dual backend, both devices). Re-run
+  `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the next
+  upstream move.
 
 
 - **Active focus: choose iter8** from `results/BOTTLENECK-ANALYSIS-2026-12-12.md`
@@ -49,8 +51,8 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   Decisions already taken: (1) FA pipeline approved, (2) fork-only patches may
   live in `patches/series` with env-off defaults, (3) fan-out planning at target
   ranking only, (4) `igpu` moves only after the dual-build checklist, (5) 64K/128K
-  runs allowed when needed (safety limits unchanged), (6) delete
-  `release/igpu-20261212` after the move.
+  runs allowed when needed (safety limits unchanged), (6) **done** — the move
+  shipped as `igpu-20261212` and `release/igpu-20261212` is deleted.
 - **Subagent loop policy**: fan-out planning (2-3 planners, different mandates,
   shared evidence pack) then one master planner; single implementer/reviewer;
   one GPU owner (tester only). See `bench/docs/TUNING-ROLES.md` §Subagent
@@ -61,18 +63,25 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   3.33 TF), and the sparse tile body is `#ifndef GCN → NO_DEVICE_CODE`, so
   sparse on RDNA is a port, not a gate. Evidence:
   `results/TUNING-EVIDENCE-iter8.md`.
-- **igpu release prep**: CI green since 2026-12-12 — `build-igpu` succeeded on
-  `00495d2e` with **both** `libggml-vulkan.so` and `libggml-hip.so` in the
-  artifact, and `igpu-rebase-check` replays **5/5 patches onto upstream
-  `0528f5a21c`**. `CI (apple - daily)` and the old `igpu-release.yml` are
+- **igpu release prep**: **moved 2026-12-12 to `igpu-20261212`**
+  (`bf20001a4` = upstream `0528f5a21c` + 5 patches + the CI workflow commit),
+  dual Vulkan+HIP. Checklist **PASS** with single-backend baselines built from
+  the same tree: 16K pp512 Vulkan −0.72 %, HIP +0.27 % (≤1 %); 8K PPL identical
+  per backend (Vulkan 1.8378, HIP 1.8425); FA ops pass, dual runs exactly the
+  same case set as single (VK 6156/6156, HIP 4532/4532 — HIP's 1678 skips are
+  types it does not implement, not failures). 64K pp512: Vulkan 232.56, HIP
+  145.55. Evidence `results/igpu-CHECKLIST-20261212.md`; runner
+  `bench/check_igpu_release.sh`. CI green on `00495d2e` before the move, and
+  `igpu-rebase-check` replays **5/5 patches onto `0528f5a21c`**.
+  `CI (apple - daily)` and the old `igpu-release.yml` are
   disabled on the fork; `sync-master` now warns instead of failing (it needs a
   `SYNC_TOKEN` PAT with the `workflow` scope to mirror workflow files).
   `igpu` is a **rolling autobuild** — upstream master +
   `patches/series` (PR #34371 ×2, Vulkan sparse prefill, HIP iter6, HIP iter7),
   rebuilt by `bench/igpu_update.sh`, tagged `igpu-YYYYMMDD`, built by
-  `.github/workflows/build-igpu.yml`. Docs must pin a tag, not the branch. The
-  branch is still at `63dea6ee9` (Vulkan only, old base) and moves only after
-  the per-device checklist passes; spec: `bench/docs/RELEASE-igpu.md`.
+  `.github/workflows/build-igpu.yml`. Docs must pin a tag, not the branch.
+  The tag also carries `build-igpu.yml` itself: GitHub only runs a workflow that
+  exists on the pushed ref. Spec: `bench/docs/RELEASE-igpu.md`.
 - **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
   duplicate; it is upstream, not Arch.
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
@@ -173,12 +182,12 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 |---|---|
 | `master` `d3178706c4` | read-only upstream mirror; never commit; `sync-master.yml` fast-forwards |
 | `main` | harness + tests + docs; no source patches; this suite lives here |
-| `igpu` `63dea6ee9` | release payload: pinned master + accepted patches/PRs; build target; tag it |
+| `igpu` `bf20001a4` (`igpu-20261212`) | release payload: pinned master + accepted patches/PRs; build target; tag it |
 | `kv/fastpath` `c10119e4e5` | PR #34371 |
 | `sparse-prefill` `c0353ffc9` | local sparse-prefill patch (no upstream PR yet) |
 | `archive/iter4-direct-gather` `fda2f760a` | archived 1.9x I/O-cut gather; blocked by dequant instruction rate |
 | `archive/iter4-staging-probe` `dc48e3749` | archived whole-row LDS probe; occupancy collapse |
-| `hip/spike` `63dea6ee9` | HIP backend experiment base; no commits; build in `src/llama-hip` |
+| `hip/spike` `63dea6ee9` | HIP backend experiment base (pre-`igpu-20261212` base); no commits; build in `src/llama-hip` |
 
 Per-PR branches base on the pinned `master`, not on `igpu`, so the upstream PR
 does not contain the other patches. `igpu` cherry-picks accepted PRs only.

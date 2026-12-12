@@ -80,7 +80,8 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
 
 - Container: `distrobox enter steambox` (Arch), ROCm 10.2 stack (`hipconfig --version` reports HIP 7.17.0),
   clang/amdclang 24, hipBLAS/hipBLASLt, rocprofv3 installed.
-- Source: `src/llama-hip` on branch `hip/spike` (base `igpu` 63dea6ee9).
+- Source: `src/llama-hip` on branch `hip/spike` (base `igpu` tag `igpu-20261212`,
+  branch commit `bf20001a4`).
 - Build:
   ```bash
   cmake -S . -B build-hip -G "Unix Makefiles" \

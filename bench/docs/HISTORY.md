@@ -702,3 +702,39 @@ FP32, 35% FP16, 40–44% int8-class. Balanced vs performance is within 2%, so
 stock balanced stays the evidence config. Size sweep: 4096³ is representative
 for q8_0 (5.47), 2048³ is too small (4.35), 8192³ is not better (5.36); q5_K FFN
 throttles inside the case (1.79 GHz) and must be clock-normalized.
+
+## 2026-12-12: igpu moves to `igpu-20261212` (first dual Vulkan+HIP release)
+
+`igpu` had been frozen at `63dea6ee9` (Vulkan only, base `a48159cd9`). It now
+tracks the doc's model: upstream `0528f5a21c` + the five patches in
+`patches/series` + one CI commit that adds `.github/workflows/build-igpu.yml`.
+
+| check | dual | single-backend | delta |
+|---|---:|---:|---:|
+| 16K pp512 Vulkan0 | 258.86 | 260.74 | −0.72 % |
+| 16K pp512 ROCm0 | 258.89 | 258.20 | +0.27 % |
+| 8K PPL Vulkan0 | 1.8378 | 1.8378 | 0 |
+| 8K PPL ROCm0 | 1.8425 | 1.8425 | 0 |
+| FA ops Vulkan0 | 6156/6156 | 6156/6156 | equal |
+| FA ops ROCm0 | 4532/4532 | 4532/4532 | equal |
+
+64K pp512 (record only): Vulkan 232.56, ROCm 145.55. The single-backend
+baselines were built from the same tree so the 1 % gate is not confounded by the
+24 upstream commits since `a48159cd9`. Evidence
+`results/igpu-CHECKLIST-20261212.md`.
+
+Two findings worth keeping:
+
+- **The workflow commit is load-bearing.** GitHub only runs a workflow that
+  exists on the pushed ref, and the base is upstream `master`, which has no
+  `build-igpu.yml`. The previous release had it as a branch-only commit, so the
+  next autobuild would have silently shipped a branch with no CI. Now
+  `igpu_update.sh` copies and commits it every time.
+- **HIP skips FA cases instead of failing them.** `test-backend-ops -o
+  FLASH_ATTN_EXT` reports 4532/4532 on HIP and 6156/6156 on Vulkan; 1678 HIP
+  cases are `not supported`. The gate is equality with the single-backend build,
+  not a fixed denominator, and dual matches single exactly. The older
+  "6155/6155 per device" note was the total case count of that revision.
+
+Tooling added: `bench/check_igpu_release.sh` (serially runs the runbook
+checklist, device-bounded, writes `summary.txt`/`verdict.txt`).

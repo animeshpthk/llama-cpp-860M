@@ -118,7 +118,7 @@ Do not code, build or bench.
 ## Implementer (high effort)
 
 Read the plan, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Work only in
-`src/llama-tune4` (branch `vk/tune4`, based on `igpu`). Implement exactly the
+`src/llama-tune4` (branch `vk/tune4`, based on `igpu` at tag `igpu-20261212`). Implement exactly the
 plan, no scope creep.
 
 - Build with the flags in the handover:
@@ -151,6 +151,7 @@ variant the provider offers (`#low` on the current provider); the prompt must
 also forbid analysis, because a low variant can still reason. Run exactly:
 
 ```bash
+# src/llama-igpu is checked out at tag igpu-20261212 (dual Vulkan+HIP build).
 BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-igpu/build/bin/llama-server \
 TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-tune4/build/bin/llama-server \
 TAG=<iter> [DEEP=1] [OP=FLASH_ATTN_EXT] \
