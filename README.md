@@ -8,7 +8,7 @@ This is not a distribution. It is a patch staging ground plus a reproducible
 measurement harness. `main` holds the harness, the docs and the patch series;
 the llama.cpp source lives in worktrees, and the release is the `igpu` branch
 built from upstream master plus `patches/series`. Current state: `HANDOFF.md`.
-Method: `docs/METHOD.md`. History: `docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
+Method: `bench/docs/METHOD.md`. History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
 ## Headline numbers
 
@@ -82,12 +82,12 @@ loads resident and OOMs the session.
   only; thermal drift is ±2-3%.
 - Quality: upstream `llama-perplexity --kl-divergence` against a same-binary
   control. A sparse path must be **forced** for the KLD, otherwise the gate
-  compares dense to dense (`docs/METHOD.md`).
+  compares dense to dense (`bench/docs/METHOD.md`).
 - Any FA patch gets a decode number as well; prefill alone hides half the story.
 - Every accepted change updates `BENCHMARKS.md` and the table above, dated, with
   the tag and base. Stale numbers are a bug.
 - Every patch needs a manifest entry and an upstream PR/issue, or a written
-  justification in `docs/HISTORY.md`.
+  justification in `bench/docs/HISTORY.md`.
 - Do not commit model files, binaries, or PR/issue drafts.
 
 ## Upstream relationship

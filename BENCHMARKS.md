@@ -78,5 +78,5 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
   fixed base), not the +0.8 % their dense-era numbers showed.
 - Sparse loses on short context: it only engages above `KV = max(4096,
   2*n_kv_max)` (about 4-7K here). Below that the dense kernel runs unchanged.
-- Method: `results/TUNING-VERDICT-iter9.md` for how these were measured and what
+- Method: `bench/results/TUNING-VERDICT-iter9.md` for how these were measured and what
   was rejected (our own MMA sparse path: +52 % but decode halved to 7.4 t/s).
