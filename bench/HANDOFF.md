@@ -11,13 +11,12 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   sparse guard) is the only 10%+ lever; `concat_non_cont` is the safe +1.2%.
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
-- **igpu release prep**: `release/igpu-20261212` composes the whole release on
-  upstream `a48159cd9` — PR #34371 commits (`cc9c971d3`, `401b7c766`), Vulkan
-  sparse prefill (`fd6a602ae`), HIP iter6 (`40206e60d`) and iter7
-  (`0b5fbd913`) — plus a dual-backend CI (`.github/workflows/build-igpu.yml`).
-  Local dual build not yet run. Spec: `bench/docs/RELEASE-igpu.md`; build:
-  `bench/build_igpu.sh`. `igpu` itself is still at `63dea6ee9` (Vulkan only,
-  old base, no iter6/7) and must not be moved until the checklist passes.
+- **igpu release prep**: `igpu` is a **rolling autobuild** — upstream master +
+  `patches/series` (PR #34371 ×2, Vulkan sparse prefill, HIP iter6, HIP iter7),
+  rebuilt by `bench/igpu_update.sh`, tagged `igpu-YYYYMMDD`, built by
+  `.github/workflows/build-igpu.yml`. Docs must pin a tag, not the branch. The
+  branch is still at `63dea6ee9` (Vulkan only, old base) and moves only after
+  the per-device checklist passes; spec: `bench/docs/RELEASE-igpu.md`.
 - **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
   duplicate; it is upstream, not Arch.
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than

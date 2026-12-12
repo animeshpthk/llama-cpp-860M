@@ -1,0 +1,7 @@
+# igpu autobuild patch series, applied in order on the upstream base.
+# Used by bench/igpu_update.sh; do not reorder.
+vulkan-fa-kv-dequant-transpose-1.patch
+vulkan-fa-kv-dequant-transpose-2.patch
+sparse-prefill.patch
+hip-iter6-dsv4-hc-post.patch
+hip-iter7-gdn-nofuse.patch

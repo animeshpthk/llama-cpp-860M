@@ -1,92 +1,97 @@
-# igpu release branch
+# igpu — rolling autobuild branch
 
-Status: **spec, 2026-12-12.** The branch is `release/igpu-20261212`; `igpu`
-moves to it only after the local dual-backend build passes the checklist below.
+Status: **live, 2026-12-12.** `igpu` is not a frozen branch. It is rebuilt from
+**upstream master + `patches/series`** whenever upstream moves, and every build
+is tagged. Anything that needs a stable base pins the **tag**, never the branch.
 
-## What it is
+## Model
 
-One branch that carries **every accepted local patch for both backends**, so a
-single build can run Qwen4 on either Vulkan (RADV) or ROCm (HIP) without
-switching trees:
+```
+upstream/master
+   + patches/series (in order)     -> bench/igpu_update.sh
+   -> build (Vulkan + HIP, gfx1152) -> checklist
+   -> force-push igpu, tag igpu-YYYYMMDD
+   -> CI builds the same thing and attaches an artifact
+```
 
-| # | commit | scope | status |
-|---|---|---|---|
-| 1 | `cc9c971d3` | vulkan: dequant+transpose for Q5_1/Q5_0/Q4_1/IQ4_NL KV | PR #34371, open |
-| 2 | `401b7c766` | vulkan: single `dequant_transpose.comp`, ±65504 clamp | PR #34371, open |
-| 3 | `fd6a602ae` | vulkan: sparse prefill in the GQA layout | local, `core`, issue #33836 |
-| 4 | `40206e60d` | hip: dsv4 hc post, one thread per (i0, token) (iter6) | local, accepted |
-| 5 | `0b5fbd913` | hip: no GDN prologue fusion for multi-token launches (iter7) | local, accepted |
+The patch series (`patches/series`):
 
-Base upstream: `a48159cd9`. Nothing else goes in without a measured win and a
-manifest entry.
+1. `vulkan-fa-kv-dequant-transpose-1.patch` — PR #34371, fast path
+2. `vulkan-fa-kv-dequant-transpose-2.patch` — PR #34371, single shader + clamp
+3. `sparse-prefill.patch` — Vulkan sparse prefill, issue #33836
+4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
 
-**Not in the release:** fork-only experiments (`iter4` direct gather, `E2` KV SoA
-layout) stay on their archive branches. If one is ever promoted it gets a
-manifest row with `fork-only` in the note and is off by default.
+A patch that no longer applies is a **stop**: the update script leaves `igpu`
+where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
+without a manifest entry.
 
-## Dual-backend meaning
+## Update loop
+
+```bash
+bench/igpu_update.sh            # fetch upstream, apply series, build, verify, no push
+bench/igpu_update.sh --push     # same, then force-push igpu and tag igpu-YYYYMMDD
+BASE=a48159cd9 bench/igpu_update.sh   # pin a specific base (reproduce an old build)
+```
+
+Run the per-device checks before `--push`; the script builds but cannot benchmark.
+
+## Build
 
 One binary, both backends compiled in. Device selection is runtime:
 
 ```bash
-llama-bench --list-devices          # expect Vulkan0 and ROCm0
-llama-bench ... --device Vulkan0    # RADV
-llama-bench ... --device ROCm0      # HIP
+llama-bench --list-devices      # Vulkan0 and ROCm0
+llama-bench ... --device Vulkan0
+llama-bench ... --device ROCm0
 ```
 
-The launcher (llama-swap) picks the backend it wants; no rebuild, no second
-directory.
+Local (authoritative): `bench/build_igpu.sh`. CI: `.github/workflows/build-igpu.yml`
+(`ubuntu-24.04` + `rocm/dev-ubuntu-24.04`, `gfx1152`, uploads an artifact).
+CI is a **build gate only** — runners have no gfx1152.
 
-## Build (authoritative: this host)
+## Checklist before every move
 
-```bash
-cmake -S . -B build-igpu -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_NATIVE=ON -DGGML_VULKAN=ON -DGGML_HIP=ON \
-  -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 \
-  -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
-cmake --build build-igpu -j16
-```
+Both backends, same binary, same shape:
 
-Run via `bench/build_igpu.sh` (same flags + packaging + smoke checks).
+1. `llama-bench --list-devices` shows Vulkan0 **and** ROCm0.
+2. 16K `pp512` on each device within 1 % of that backend's single-backend
+   baseline. A dual build must not cost either backend.
+3. `test-backend-ops -o FLASH_ATTN_EXT` on each device: 6155/6155.
+4. 8K PPL on each device equals that backend's single-backend number to printed
+   precision.
+5. 64K `pp512` on each device recorded in the tag message (no PPL at 64K).
 
-## CI: `.github/workflows/build-igpu.yml`
+## Reference contract
 
-Purpose: **prove the branch builds both backends and publish artifacts.**
-It is not a performance or quality gate — GitHub runners have no gfx1152, and
-the repo rule stands: CI can only build.
+The branch moves, so **docs and A/Bs must name a tag**.
 
-- Trigger: `workflow_dispatch` (inputs `rocm_image`, `amdgpu_targets`), push to
-  `igpu` / `release/igpu-*`, PRs into `igpu`.
-- Runner: `ubuntu-24.04` with `container: rocm/dev-ubuntu-24.04` (hipcc).
-  The image tag is an input because the host runs ROCm 10.2 while the public
-  `dev` tags lag; a tag that cannot compile gfx1152 is a CI bug, not a code bug.
-- Build: `-DGGML_VULKAN=ON -DGGML_HIP=ON -DGGML_NATIVE=OFF`,
-  `-DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152`.
-- Checks (build-time only):
-  1. `libggml-vulkan.so` and `libggml-hip.so` both exist,
-  2. `llama-bench --version` runs,
-  3. the artifact contains `llama-bench`, `llama-cli`, `llama-server` + backends.
-- Artifact: `llama-igpu-<rocm-tag>-<target>-<sha>` (~7 days retention).
+| what | must say | not |
+|---|---|---|
+| baseline binary | `llama-igpu` worktree checked out at `igpu-YYYYMMDD` | "igpu" |
+| patch base | the tag or the upstream sha | "igpu" |
+| `TUNING-ROLES.md` `BASE_BIN` | path + tag note | bare path |
+| HISTORY.md | one appended entry per move | edits to old entries |
 
-## Verification checklist (before `igpu` moves)
+Live references to update whenever `igpu` moves:
 
-1. Local build is clean; `llama-bench --list-devices` shows **both** devices.
-2. Same build, both devices, 16K `pp512`: Vulkan and ROCm each within 1 % of
-   their single-backend baselines. A dual build must not cost either backend.
-3. `test-backend-ops -o FLASH_ATTN_EXT` on each device (6155/6155).
-4. 8K PPL on each device equals its single-backend number to printed precision.
-5. `git diff release/igpu-20261212 igpu --stat` is empty after the move;
-   `igpu` is force-pushed with `--force-with-lease` and tagged.
+- `bench/docs/TUNING-ROLES.md:77` (base for `src/llama-tune4`) and `:110` (`BASE_BIN`).
+- `bench/docs/HIP-RESOURCES.md:83` (base of `hip/spike`).
+- `bench/HANDOFF.md` compaction-state bullet.
+- `bench/docs/HISTORY.md` — **append only**, one entry per move.
 
-## Tagging
+Archived results (`bench/results/archive/**`, `bench/results/*.md`) keep the
+`igpu` sha they were measured against. Those are historical statements; do not
+rewrite them, and do not treat their "base igpu <sha>" as the current branch.
 
-`igpu-YYYYMMDD` for the tip, plus `igpu-YYYYMMDD-<sha7>` for rebuilds. Tag
-message lists the five commits above and the base; a release is only valid for
-the base it was measured on.
+## Rollback
+
+Previous tags stay pushed. `git checkout igpu-<old>` reproduces the old release;
+`igpu_update.sh --push` with `BASE=<old sha>` reproduces the old branch.
 
 ## Open items
 
-- PR #34371 is still open; if the PR head changes, the release re-pins commit 2
-  and re-runs the checklist. Do not track `kv/fastpath` by branch name.
-- The CI ROCm image must be pinned once a tag with gfx1152 support is confirmed.
-- The manifest (`patches/manifest.tsv`) needs rows for iter6/iter7 (no PR).
+- PR #34371 is open: if the review changes it, regenerate
+  `vulkan-fa-kv-dequant-transpose-*.patch` from the new head and bump the
+  release tag. Never track `kv/fastpath` by branch name.
+- Pin the CI ROCm image once a tag with gfx1152 support is confirmed.
