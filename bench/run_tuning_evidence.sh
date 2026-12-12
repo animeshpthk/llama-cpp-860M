@@ -218,12 +218,19 @@ for suite in $SUITES; do
 done
 
 # --- attribution: separate, instrumented run ---------------------------------
-PERF_DEPTH=$([ "$DEEP" = "1" ] && echo 65536 || echo 16384)
+# A rocprofv3 kernel trace at 64K hard-crashed this host on 2026-12-12 (desktop
+# IPC died at 08:32, no kernel log, reboot). Attribution is capped at 16K;
+# 64K/128K stay untraced e2e. Do not raise this.
+PERF_DEPTH=16384
 if [ "$HIP" = "1" ]; then
   # rocprofv3 is attribution only; the gate stays the llama-bench A/B above.
   ROCPROFV3=${ROCPROFV3:-rocprofv3}
   hip_perf() {
     local label=$1 bin=$2 depth=$3
+    if [ "${depth:-0}" -gt 16384 ]; then
+      ev "REFUSE hip kernel trace $label d=$depth: >16384 crashed the host on 2026-12-12"
+      return
+    fi
     local pref=$LOGD/hip-kernel-ev-$TAG-$label-$depth
     local log=$LOGD/hip-ev-$TAG-$label-$depth.log
     local out=$ROOT/results/hip-attribution-ev-$TAG-$label-$depth.txt
