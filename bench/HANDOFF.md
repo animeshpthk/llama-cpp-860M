@@ -37,27 +37,23 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   `.github/workflows/igpu-rebase-check.yml`). Patches are therefore designed as
   new files + one small env-gated hook, default off. Fork-only features are
   allowed under the same KLD/test gates. See `bench/docs/RELEASE-igpu.md`.
-- **iter9 open, mid-diagnosis.** Target: HIP FA at 64K (the whole 19 % gap;
-  3.1 vs 4.73 TF, bytes ruled out). Evidence pack for the planners:
-  `results/iter9-PLAN-INPUT.md`. A rocprofv3 PMC run
-  (`SQ_WAVE_CYCLES/SQ_WAIT_ANY/SQ_INSTS_VALU/EA_BUSY`, 16K, FA only) was
-  started 2026-12-12 ~19:13 to decide **latency-bound vs issue-bound** before
-  writing any kernel. Worktree `src/llama-hip-fa`, branch `hip/iter8`
-  (`build-fa`), carries two env experiments: `GGML_HIP_FA_FORCE_TILE`,
-  `GGML_HIP_FA_SPARSE_RDNA`. Neither is in the series.
-  **Step 0 is done (2026-12-12): per-iteration latency → pipeline patch.**
-  `bench/run_ws_sweep_e2e.sh` (untraced differential grid) shows marginal FA
-  cost flat from 4K to 64K (2.79 ± 0.46 µs/row = 3.0 TF, no depth trend), so the
-  64K tail is a plateau, not a capacity cliff; locality would only target 2-4K.
-  Evidence `results/iter9-WS-SWEEP-2026-12-12.md`. The rocprofv3 half of
-  `run_ws_sweep.sh` is **invalid** (shape-less `deepest`, 10x TF bug) and marked
-  superseded. Fan-out planning (roofline / structure / risk) is running; the
-  master plan lands in `results/TUNING-PLAN-iter9.md`.
-  Decisions already taken: (1) FA pipeline approved, (2) fork-only patches may
-  live in `patches/series` with env-off defaults, (3) fan-out planning at target
-  ranking only, (4) `igpu` moves only after the dual-build checklist, (5) 64K/128K
-  runs allowed when needed (safety limits unchanged), (6) **done** — the move
-  shipped as `igpu-20261212` and `release/igpu-20261212` is deleted.
+- **iter9 CLOSED (2026-12-13): sparse attention ships as PR #32741.**
+  Verdict `results/TUNING-VERDICT-iter9.md`. Path: the working-set sweep killed
+  the capacity hypothesis (marginal FA cost flat 4K..64K), the roofline capped a
+  pipeline at 1.24x, then the real finding: Qwen4 attention is selected-key, and
+  HIP compiled the sparse path out on RDNA (no MFMA). Vulkan already exploited it
+  (+30 % at 64K in our own A/B). Arm matrix at 64K pp512, q8_0, same base:
+  dense 152.4; our MMA enablement 231.3 (+52 %, but 8K PPL shifted and **decode
+  halved to 7.4 t/s**); PR #33992 kv_rows 228.8; **PR #32741 sparse tile
+  225.7-249.4 (+48..64 %), exact numerics, decode unchanged**. #32741 is now
+  `patches/hip-sparse-tile-rdna.patch` (9 commits, `pr:32741`) and the local MMA
+  path is dropped from the series (kept in `src/llama-hip-fa` as an experiment).
+  Re-measured under sparse, **iter6/7 are worth +8.8 %** (225.7 -> 245.6 at a
+  fixed base), not the +0.8 % their dense-era e2e suggested: keep them. Base
+  drift costs 3.4 % (current master + series = 237.3); the delta includes
+  `#33585`, a q8_0 signedness fix, so the base is not pinned.
+  Method fixes recorded: force the sparse gate for KLD (`..._RATIO=0
+  ..._MIN_KV=0`), always measure decode, rank by absolute ms not old percentages.
 - **Prior-art rule (2026-12-13)**: before implementing, search upstream open
   PRs/issues and `halo-box/strix-llama.cpp`, and test an open PR as an arm
   instead of writing our own. `AGENTS.md` rule 8, `docs/TUNING-ROLES.md`
