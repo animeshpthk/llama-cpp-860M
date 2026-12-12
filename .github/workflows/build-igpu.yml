@@ -49,6 +49,11 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates cmake ninja-build git libvulkan-dev glslc pkg-config
+          # ggml-vulkan does find_package(SPIRV-Headers CONFIG REQUIRED); Ubuntu
+          # has no CONFIG package, so install the headers from source.
+          git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git /tmp/spirv-headers
+          cmake -S /tmp/spirv-headers -B /tmp/spirv-headers/build -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --install /tmp/spirv-headers/build
           cmake --version
           hipcc --version | head -1
 
