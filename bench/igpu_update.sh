@@ -26,12 +26,22 @@ WORK=${WORK:-"$ROOT/../igpu-build"}
 BRANCH=${BRANCH:-igpu-next}
 DATE=$(date +%Y%m%d)
 TAG="igpu-$DATE"
+TAG_NOTE=${TAG_NOTE:-}
+
+# Network calls go through host-spawn when running inside a distrobox: the
+# container's DNS is flaky on this host, and a release must not die after a
+# successful build. Everything else stays in the container so hipcc is found.
+if [ -n "${CONTAINER_ID:-}" ] && command -v host-spawn >/dev/null 2>&1; then
+  net_git() { local d=$1; shift; host-spawn git -C "$d" "$@"; }
+else
+  net_git() { local d=$1; shift; git -C "$d" "$@"; }
+fi
 
 # Read the series before touching any checkout.
 mapfile -t PATCHES < <(grep -v '^\s*#' patches/series | grep -v '^\s*$')
 [ "${#PATCHES[@]}" -gt 0 ] || { echo "empty patches/series" >&2; exit 1; }
 
-if ! git fetch -q upstream --prune; then
+if ! net_git "$ROOT" fetch -q upstream --prune; then
   echo "WARNING: git fetch upstream failed; using the local $BASE ref" >&2
 fi
 base_sha=$(git rev-parse --short=10 "$BASE")
@@ -72,11 +82,12 @@ fi
 
 if [ "$PUSH" = 1 ]; then
   old=$(git rev-parse origin/igpu)
-  git -C "$WORK" push --force-with-lease="igpu:$old" origin "$BRANCH:igpu"
+  net_git "$WORK" push --force-with-lease="igpu:$old" origin "$BRANCH:igpu"
   git tag -f -a "$TAG" -m "igpu autobuild $TAG
 base $BASE $base_sha
-series: ${PATCHES[*]}" "$(git -C "$WORK" rev-parse HEAD)"
-  git push -f origin "$TAG"
+series: ${PATCHES[*]}${TAG_NOTE:+
+$TAG_NOTE}" "$(git -C "$WORK" rev-parse HEAD)"
+  net_git "$ROOT" push -f origin "$TAG"
   echo "igpu -> $(git -C "$WORK" rev-parse --short=10 HEAD) tagged $TAG"
   echo "next: check out src/llama-igpu at $TAG and rebuild it"
 else

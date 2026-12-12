@@ -65,7 +65,13 @@ in the note, an env switch, and the same KLD/test gates as everything else.
 bench/igpu_update.sh            # fetch upstream, apply series, build, verify, no push
 bench/igpu_update.sh --push     # same, then force-push igpu and tag igpu-YYYYMMDD
 BASE=a48159cd9 bench/igpu_update.sh   # pin a specific base (reproduce an old build)
+TAG_NOTE="$(cat results/igpu-CHECKLIST-$(date +%Y%m%d).md)" bench/igpu_update.sh --push
 ```
+
+`--push` runs the network calls through `host-spawn` when the script is inside
+`distrobox`, because the container's DNS is flaky here; the build still runs in
+the container. `TAG_NOTE` is appended to the tag message — use it for the 64K
+`pp512` numbers the checklist requires in the tag.
 
 Run the per-device checks before `--push`; the script builds but cannot benchmark.
 The checks are scripted: `bench/check_igpu_release.sh` (dual binary + the two
