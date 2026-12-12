@@ -45,9 +45,14 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   writing any kernel. Worktree `src/llama-hip-fa`, branch `hip/iter8`
   (`build-fa`), carries two env experiments: `GGML_HIP_FA_FORCE_TILE`,
   `GGML_HIP_FA_SPARSE_RDNA`. Neither is in the series.
-  **First action next session: run `bench/run_ws_sweep.sh`** (working-set sweep
-  2K..64K, ~20 min) and apply its decision rule: flat-then-falling = capacity
-  (locality patch); falling from 2K = per-iteration latency (pipeline patch).
+  **Step 0 is done (2026-12-12): per-iteration latency → pipeline patch.**
+  `bench/run_ws_sweep_e2e.sh` (untraced differential grid) shows marginal FA
+  cost flat from 4K to 64K (2.79 ± 0.46 µs/row = 3.0 TF, no depth trend), so the
+  64K tail is a plateau, not a capacity cliff; locality would only target 2-4K.
+  Evidence `results/iter9-WS-SWEEP-2026-12-12.md`. The rocprofv3 half of
+  `run_ws_sweep.sh` is **invalid** (shape-less `deepest`, 10x TF bug) and marked
+  superseded. Fan-out planning (roofline / structure / risk) is running; the
+  master plan lands in `results/TUNING-PLAN-iter9.md`.
   Decisions already taken: (1) FA pipeline approved, (2) fork-only patches may
   live in `patches/series` with env-off defaults, (3) fan-out planning at target
   ranking only, (4) `igpu` moves only after the dual-build checklist, (5) 64K/128K

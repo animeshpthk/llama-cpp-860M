@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# SUPERSEDED 2026-12-12 by bench/run_ws_sweep_e2e.sh — do not use the numbers.
+#
+# Run against gfx1152 it produced values that contradict the known 16K and 64K
+# points, for two reasons (see results/iter9-WS-SWEEP-2026-12-12.md):
+#   1. `deepest` is not a shape: the trace mixes depth-fill kernels with the
+#      measured-prompt kernels and the CSV carries no shapes;
+#   2. the e2e TF was 10x low (per-layer FLOPs divided by whole-prefill time).
+# Kept only for the record; the decision came from the untraced differential
+# grid in run_ws_sweep_e2e.sh.
+#
 # iter9 step 0: FA efficiency vs working set. One shape, six depths.
 #   <=16K: rocprofv3 kernel trace -> deepest FA call ms/TF (hard cap: no trace above 16K)
 #   >16K : untraced e2e; FA is implied as (512/t - non_FA), non_FA = 1.719 s (HIP, 64K profile)
@@ -68,7 +78,7 @@ d, t, nonfa = int(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 total = 512.0 / t * 1000.0
 fa = total - nonfa
 nkv = d + 512
-fl = 4 * 256 * nkv * 512 * 16
+fl = 10 * 4 * 16 * 256 * nkv * 512   # 10 FA layer-calls; fa is the whole prefill
 print(f"{nkv:6d} e2e     {t:7.2f} t/s  total {total:7.0f} ms  FA~{fa:7.1f} ms  {fl/(fa/1000.0)/1e12:5.2f} TF")
 ' "$d" "$t" "$NONFA_MS" >> "$OUT"
 }
