@@ -31,7 +31,9 @@ TAG="igpu-$DATE"
 mapfile -t PATCHES < <(grep -v '^\s*#' patches/series | grep -v '^\s*$')
 [ "${#PATCHES[@]}" -gt 0 ] || { echo "empty patches/series" >&2; exit 1; }
 
-git fetch -q upstream --prune
+if ! git fetch -q upstream --prune; then
+  echo "WARNING: git fetch upstream failed; using the local $BASE ref" >&2
+fi
 base_sha=$(git rev-parse --short=10 "$BASE")
 echo "base: $BASE ($base_sha), ${#PATCHES[@]} patches"
 
