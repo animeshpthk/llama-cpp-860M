@@ -80,3 +80,33 @@ no Infinity Cache, wave32, no `cp.async`. Measured peaks: f16 4.3 TF, q8_0 MMQ
 `results/iter9-plan-<lens>.md` with: target, change (files + mechanism),
 expected gain with confidence, test matrix, accept criteria, risks,
 next-if-fail, and "what would prove this wrong".
+
+## PMC profile (16K, FA kernel only, 340 dispatches)
+
+`rocprofv3 --pmc SQ_WAVE_CYCLES SQ_WAIT_ANY SQ_INSTS_VALU`, floating point:
+`EA_BUSY` is not exposed on gfx1152, so no DRAM-busy counter exists.
+
+| metric | total | per dispatch | deepest dispatch |
+|---|---:|---:|---:|
+| `SQ_WAVE_CYCLES` | 1.268e12 | 3.73e9 | 7.99e9 |
+| `SQ_WAIT_ANY` | 9.673e11 | 2.85e9 | 6.23e9 |
+| `SQ_INSTS_VALU` | 5.07e10 | 1.49e8 | 2.97e8 |
+| **wait fraction** | **0.763** | — | **0.780** |
+| VALU issue / cycle | 0.040 | — | 0.037 |
+
+Reading: the wave is waiting on an instruction for **76-78 % of its cycles**.
+Issue rate is not the constraint (and in an MMA kernel the FLOPs are in
+WMMA/MFMA, not VALU, so the low VALU number is expected, not a defect). With
+`nstages=1`, one LDS buffer and no `cp.async`, the waiting is consistent with
+K/V load latency that nothing overlaps.
+
+Caveat: `SQ_WAIT_ANY` is generic. The sharper counter is `SQ_WAIT_INST_ANY`
+(instruction completion, available on this part) and there is no DRAM/TCC
+counter, so "load latency" is an inference from this + the structural facts,
+not a direct measurement. A second PMC pass with `SQ_WAIT_INST_ANY` would
+tighten it.
+
+Conclusion for the planners: the evidence supports the **latency-bound**
+hypothesis (pipeline/prefetch), not the issue-bound one. The config sweep's
+result is consistent — every candidate that lowers parallelism without adding
+overlap is slower.
