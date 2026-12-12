@@ -5,56 +5,71 @@ AMD Radeon 860M (gfx1152, Krackan Point): 8 CUs / 4 WGPs, wave32-native, UMA,
 22.35 GiB GTT shared with the host.
 
 This is not a distribution. It is a patch staging ground plus a reproducible
-measurement harness. Current state lives in `HANDOFF.md`; stable method and
-rooflines in `docs/METHOD.md`; history in `docs/HISTORY.md`.
+measurement harness. `main` holds the harness, the docs and the patch series;
+the llama.cpp source lives in worktrees, and the release is the `igpu` branch
+built from upstream master plus `patches/series`. Current state: `HANDOFF.md`.
+Method: `docs/METHOD.md`. History: `docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
+
+## Headline numbers
+
+Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one binary per backend, same host.
+Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
+
+| 64K prefill `pp512` | t/s | vs same tree without sparse |
+|---|---:|---:|
+| HIP (`igpu-20261213`) | **237.3** | 152.4 (+61 %) |
+| Vulkan (`igpu-20261212`) | 232.9 | 175.0 (+33 %) |
+| stock HIP (dense, for reference) | 152.4 | - |
+
+| other | value |
+|---|---:|
+| 16K decode `tg128`, HIP | 15.95 t/s |
+| 8K PPL, HIP / Vulkan | 1.8425 / 1.8378 |
+| `FLASH_ATTN_EXT` ops, HIP | 4532/4532 |
 
 ## Branch model
 
 | branch | role |
 |---|---|
 | `master` | read-only mirror of `ggml-org/llama.cpp`; never commit |
-| `main` | harness, tests and docs; no source patches |
-| `igpu` | release payload: pinned master + accepted patches/PRs; build target |
+| `main` | harness, docs, benchmark record and `patches/`; no llama.cpp source |
+| `igpu` | release payload: upstream master + `patches/series` + its CI workflow; tagged `igpu-YYYYMMDD` |
 | per-PR branch | one branch per patch or upstream PR, based on the pinned master |
-| experiment | throwaway tuning branch; deleted on reject |
+| experiment | throwaway tuning branch or worktree; deleted on reject |
 
-`igpu` is rebuilt from the pinned master and the accepted patch set; PR branches
-are not based on `igpu`, so an upstream PR never drags the other patches.
+`igpu` is rebuilt by `bench/igpu_update.sh` from upstream `master` plus the
+series, so anything that needs a stable base pins a **tag**, never the branch.
+Source worktrees live in `src/` and are separate from `main`.
 
 ## Current payload
 
-`igpu` is the local build target. At the time of writing it is pinned to master
-`d3178706c4` plus:
+`patches/series` (applied in order by `bench/igpu_update.sh`):
 
-- the KV dequant+transpose fast path for `q5_1`/`q5_0`/`q4_1`/`iq4_nl`
-  (upstream PR #34371);
-- the local sparse-prefill patch (`patches/sparse-prefill.patch`).
-
-Older patch sets (`igpu/core`, `igpu/full`) are historical; see
-`docs/HISTORY.md`.
-
-## Docs map
-
-```
-AGENTS.md                # non-negotiable suite rules
-README.md                # this file
-HANDOFF.md               # current state and next target
-docs/METHOD.md           # rooflines, hardware, KLD cap, harness, references
-docs/TUNING-ROLES.md     # planner/implementer/reviewer/tester contract
-docs/HISTORY.md          # append-only history
-results/                 # per-iteration evidence and raw logs
-```
+1. `vulkan-fa-kv-dequant-transpose-1.patch` — PR #34371, fast path
+2. `vulkan-fa-kv-dequant-transpose-2.patch` — PR #34371, single shader + clamp
+3. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout
+4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
+6. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
 
 ## Build
 
-Vulkan (the default target):
+The harness does not contain the source. Point `SRC` at a llama.cpp worktree:
 
 ```bash
-cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
-cmake --build build-vk --target \
-  llama-server llama-bench llama-perplexity test-backend-ops -j16
+SRC=../src/llama-igpu BUILD=../src/llama-igpu/build bench/build_igpu.sh
 ```
+
+or configure by hand:
+
+```bash
+cmake -S <worktree> -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_HIP=ON -DGGML_NATIVE=ON \
+  -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 -DLLAMA_CURL=OFF
+```
+
+HIP needs the `steambox` distrobox (ROCm 10.2). Release: `bench/igpu_update.sh
+--push`. Checklist: `bench/check_igpu_release.sh`.
 
 Run every model load under
 `systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0` and pass
@@ -63,12 +78,14 @@ loads resident and OOMs the session.
 
 ## Measurement rules
 
-- Prefill is the server/`llama-bench` prompt rate, not TTFT. Same-batch
-  comparisons only; thermal drift is ±2-3%.
-- Throughput: `llama-bench` pp512/tg128. `llama-server` is a startup smoke only.
-- Quality: upstream `llama-perplexity --kl-divergence` at the same binary
-  control; see `docs/METHOD.md` for the KLD context cap and the forced sparse
-  4K check.
+- Prefill is the `llama-bench` prompt rate, not TTFT. Same-batch comparisons
+  only; thermal drift is ±2-3%.
+- Quality: upstream `llama-perplexity --kl-divergence` against a same-binary
+  control. A sparse path must be **forced** for the KLD, otherwise the gate
+  compares dense to dense (`docs/METHOD.md`).
+- Any FA patch gets a decode number as well; prefill alone hides half the story.
+- Every accepted change updates `BENCHMARKS.md` and the table above, dated, with
+  the tag and base. Stale numbers are a bug.
 - Every patch needs a manifest entry and an upstream PR/issue, or a written
   justification in `docs/HISTORY.md`.
 - Do not commit model files, binaries, or PR/issue drafts.
@@ -77,6 +94,8 @@ loads resident and OOMs the session.
 
 This is a public fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
 Upstream is tracked as a git remote; `master` is a 1:1 mirror. The payload is
-rebased onto a pinned master SHA, not tracked continuously: llama.cpp lands
+rebuilt from a pinned master SHA, not tracked continuously: llama.cpp lands
 several commits a day, and a benchmark record is only meaningful against a fixed
-base. General llama.cpp documentation lives upstream.
+base. Patches are designed to replay onto current master with `git am --3way`
+(checked daily by `.github/workflows/igpu-rebase-check.yml`), not to await
+upstream review. General llama.cpp documentation lives upstream.

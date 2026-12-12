@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SRC=${SRC:-.}
+SRC=${SRC:?set SRC to a llama.cpp source worktree (main has no source)}
 BUILD=${BUILD:-build-igpu}
 TARGET=${AMDGPU_TARGETS:-gfx1152}
 JOBS=${JOBS:-$(nproc)}

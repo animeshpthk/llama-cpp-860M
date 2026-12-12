@@ -87,6 +87,9 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
      231 t/s at 64K; IMbackK's open PR #32741 got 245 t/s and was numerically
      exact where ours was not. Two days of our implementation were discarded
      because the prior-art check ran after the implementation, not before.
+9. **Benchmarks are part of the deliverable.** After any accepted change or tag,
+   update `BENCHMARKS.md` and the headline table in `README.md` in the same
+   session: number, date, tag/base, flags. A stale row is a bug, not a TODO.
 
 
 ## Layout

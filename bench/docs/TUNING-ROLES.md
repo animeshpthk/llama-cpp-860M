@@ -192,7 +192,11 @@ TAG=<iter> [DEEP=1] [OP=FLASH_ATTN_EXT] \
 bash /var/home/fine/llama-swap/bench/direct/run_tuning_evidence.sh
 ```
 
-Rapid runs use 8K/16K; `DEEP=1` adds 64K/128K. Throughput is `llama-bench`;
+Rapid runs use 8K/16K; `DEEP=1` adds 64K/128K.
+
+After a passing run, update `BENCHMARKS.md` and the README headline with the new
+number, its date, the tag/base and the flags (`AGENTS.md` rule 9). A benchmark
+file that lags the code is treated as a failure, not as a follow-up. Throughput is `llama-bench`;
 KLD/PPL is `llama-perplexity`; `llama-server` is only the startup smoke.
 
 KLD context cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32
