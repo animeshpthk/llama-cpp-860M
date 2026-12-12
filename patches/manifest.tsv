@@ -6,3 +6,4 @@ hip	hip-iter6-dsv4-hc-post.patch	no-pr	iter6: dsv4 hc post, one thread per (i0, 
 hip	hip-iter7-gdn-nofuse.patch	no-pr	iter7: no GDN prologue fusion for multi-token non-replay HIP launches. +2.13% @16K, +1.72% @8K, +0.24% decode, bit-exact; group 1.29x. No upstream PR.
 core	vulkan-fa-kv-dequant-transpose-1.patch	pr:34371	FA KV dequant+transpose for Q5_1/Q5_0/Q4_1/IQ4_NL: +64-72% at 64K, 6155/6155.
 core	vulkan-fa-kv-dequant-transpose-2.patch	pr:34371	Single dequant_transpose.comp + f16 clamp; refactor parity within 0.8%, PPL identical head-vs-refactor.
+core	hip-sparse-tile-rdna.patch	pr:32741	HIP sparse tile FA on RDNA2/3/4 + masking-kernel rewrite; PR head (9 commits, Carl Philipp Klemm). 64K pp512 152->245 t/s (+61%), exact: 4K KLD max 4e-6, 8K PPL 1.8425 = dense, d0 unchanged. Replaces the local MMA enablement (231 t/s, 8K PPL 1.8386).

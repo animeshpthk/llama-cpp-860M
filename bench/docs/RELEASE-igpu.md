@@ -21,6 +21,9 @@ The patch series (`patches/series`):
 3. `sparse-prefill.patch` — Vulkan sparse prefill, issue #33836
 4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
 5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
+6. `hip-sparse-tile-rdna.patch` — PR #32741: sparse tile FA on RDNA2/3/4 plus
+   the masking-kernel rewrite. 64K `pp512` 152 -> 245 t/s (+61 %), numerically
+   exact (4K KLD max 4e-6, 8K PPL identical to dense)
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch

@@ -5,3 +5,4 @@ vulkan-fa-kv-dequant-transpose-2.patch
 sparse-prefill.patch
 hip-iter6-dsv4-hc-post.patch
 hip-iter7-gdn-nofuse.patch
+hip-sparse-tile-rdna.patch
