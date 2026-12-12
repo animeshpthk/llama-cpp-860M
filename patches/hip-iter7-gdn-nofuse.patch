@@ -1,0 +1,43 @@
+From 47800484ca24e7e5dfc33bffcb7c58929d799112 Mon Sep 17 00:00:00 2001
+From: fine <fine@localhost>
+Date: Fri, 11 Dec 2026 22:51:59 +0530
+Subject: [PATCH] gdn: no prologue fusion for multi-token launches on HIP
+
+---
+ ggml/src/ggml-cuda/fusion.cu | 7 +++++++
+ tests/test-backend-ops.cpp   | 1 +
+ 2 files changed, 8 insertions(+)
+
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 1fe1960fb..659d4719c 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -2435,6 +2435,13 @@ static int ggml_cuda_try_fuse_gdn_prologue(ggml_backend_cuda_context * cuda_ctx,
+     const int64_t n_tokens = v->ne[2];
+     const int64_t n_seqs   = v->ne[3];
+ 
++#ifdef GGML_USE_HIP
++    // the fused kernel recomputes the scale of q and k and the gate in every warp that owns a
++    // column; a multi-token launch pays that for every token, the standalone ops do not
++    if (gdn->src[6] == nullptr && n_tokens > 1) {
++        return 0;
++    }
++#endif
+     for (int j = 0; j < n; ++j) {
+         if (nd[j]->type != GGML_TYPE_F32) {
+             return 0;
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 853155714..3c36cc8f1 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -16846,6 +16846,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_gdn_prologue(2,  2,  5, 1, true,  false, false));
+     test_cases.emplace_back(new test_gdn_prologue(16, 3,  1, 1, false, false, false));
+     test_cases.emplace_back(new test_gdn_prologue(16, 3,  8, 1, false, false, false));
++    test_cases.emplace_back(new test_gdn_prologue(16, 1, 512, 1, false, false, false));
+     test_cases.emplace_back(new test_gdn_prologue(4,  3,  3, 2, false, false, true));
+     test_cases.emplace_back(new test_gdn_prologue(16, 3, 65, 1, false, false, false));
+ 
+-- 
+2.56.1
+

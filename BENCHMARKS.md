@@ -1,0 +1,89 @@
+# Benchmarks
+
+Numbers that this fork actually stands behind. One row per release, plus the
+current detail tables. If a change is accepted, this file and the headline table
+in `README.md` are updated in the same working session (`AGENTS.md` rule 9);
+a stale number here is treated as a bug.
+
+**Last updated: 2026-12-13** (after the `igpu-20261213` checklist). Cells marked
+`-` are not measured; a drift note follows each table.
+
+## Host and shape
+
+| | |
+|---|---|
+| GPU | AMD Radeon 860M, gfx1152, 8 CU / 4 WGP, 22.35 GiB GTT |
+| CPU / RAM | 8-core Zen 5, 30 GiB |
+| Stack | kernel 7.3.6, RADV Mesa 26.2.8, ROCm 10.2 (HIP 7.17) |
+| Model | Qwen4-35B-A3B UD-IQ4_XS, 19.11 GiB, 39.36 GiB with the Q8_0 engram |
+| Shape | `pp2048` at depth, `tg128`; `-fa on -ngl 999 -ctk q8_0 -ctv q8_0` |
+| Runtime | `-lm mmap -lzm on -ot per_layer_token_embd=CPU`, `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0` |
+| Bounds | `systemd-run --scope -p MemoryMax=27G -p MemorySwapMax=0` |
+
+Every table is same-batch (`llama-bench -r 3`, interleaved arms), q8_0 KV,
+stock power profile. Thermal drift on this box is ±2-3 %.
+
+## Current release
+
+`igpu-20261213` (base `5b65817405`, 6 patches). Build: `bench/build_igpu.sh`
+(one binary, Vulkan + HIP).
+
+### Prefill, `pp2048` (t/s)
+
+| depth | HIP | Vulkan | notes |
+|---:|---:|---:|---|
+| 0 | - | - | |
+| 8K | - | - | |
+| 16K | 274 | 270 | dual; +/-5 % between rounds |
+| 32K | - | - | |
+| 64K | **221.5** | **241.8** | sparse on |
+
+Same-tree sparse control at 64K `pp2048` (two runs each):
+
+| | dense | sparse | gain |
+|---|---:|---:|---:|
+| HIP | 147.0 (147.79 / 146.26) | 221.5 | **+50.7 %** |
+| Vulkan | 173.0 (173.41 / 172.52) | 241.8 | **+39.8 %** |
+
+At `pp512` the same pair was 152.4 -> 245.6 for HIP (+61 %). The longer prompt
+shrinks the relative gain and removes HIP's lead: at `pp2048` HIP is 8.4 %
+behind Vulkan at 64K, while at 16K it is ahead by ~1.5 %.
+
+### Decode, `tg128` (t/s)
+
+| depth | HIP | Vulkan |
+|---:|---:|---:|
+| 0 | - | - |
+| 16K | **15.95** | - |
+| 64K | - | - |
+
+Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
+
+### Quality
+
+| check | HIP | Vulkan |
+|---|---:|---:|
+| 8K PPL (Qwen4 IQ4_XS, q8_0) | 1.8425 | 1.8378 |
+| 4K KLD, sparse forced, vs dense | max 4e-6, top-p 100 % | n/a |
+| `test-backend-ops -o FLASH_ATTN_EXT` | 4532/4532 | 6156/6156 |
+
+## History
+
+| date | tag | base | shape | HIP 64K | Vulkan 64K | change |
+|---|---|---|---|---:|---:|---|
+| 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
+| 2026-12-13 | `igpu-20261213` | `5b65817405` | pp2048 | 221.5 | 241.8 | + PR #32741 sparse tile FA on RDNA (+50.7 % HIP) |
+
+## Notes
+
+- At `pp2048` the 64K dense gap is 15 % (147.0 vs 173.0). With sparse both
+  improve and Vulkan stays ahead: 241.8 vs 221.5. HIP led only at the shorter
+  `pp512` shape, which is why `pp512` is no longer the headline.
+- `#33585` (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape. It is a
+  correctness fix, so the base is not pinned to recover the speed.
+- iter6/iter7 are worth +8.8 % at 64K once FA is sparse (225.7 -> 245.6 at a
+  fixed base), not the +0.8 % their dense-era numbers showed.
+- Sparse loses on short context: it only engages above `KV = max(4096,
+  2*n_kv_max)` (about 4-7K here). Below that the dense kernel runs unchanged.
+- Method: `bench/results/TUNING-VERDICT-iter9.md` for how these were measured and what
+  was rejected (our own MMA sparse path: +52 % but decode halved to 7.4 t/s).

@@ -1,0 +1,36 @@
+
+=== controls start 2026-12-10T07:01:30+05:30 ===
+
+### control-same 2026-12-10T07:01:30+05:30
+
+JSD   mean=0.000000 median=0.000000 p95=0.000000 max=0.000000 (ln2=0.693147)
+KLD(A||B) mean=0.000000 median=0.000000 p95=0.000000 max=0.000000
+KLD(B||A) mean=0.000000 median=0.000000 p95=0.000000 max=0.000000
+note: p95 shown because n=64; llama.cpp reports p99.9, which needs >=1000 positions
+top1 agreement=64/64
+
+### noise-ub 2026-12-10T07:05:42+05:30
+
+JSD   mean=0.001203 median=0.000071 p95=0.006754 max=0.012215 (ln2=0.693147)
+KLD(A||B) mean=0.005105 median=0.000300 p95=0.028395 max=0.051182
+KLD(B||A) mean=0.004877 median=0.000304 p95=0.027380 max=0.049784
+note: p95 shown because n=64; llama.cpp reports p99.9, which needs >=1000 positions
+top1 agreement=62/64
+
+### kvq4 2026-12-10T07:10:28+05:30
+
+JSD   mean=0.002746 median=0.000106 p95=0.013082 max=0.062661 (ln2=0.693147)
+KLD(A||B) mean=0.011534 median=0.000391 p95=0.054314 max=0.290742
+KLD(B||A) mean=0.011540 median=0.000409 p95=0.055130 max=0.232275
+note: p95 shown because n=64; llama.cpp reports p99.9, which needs >=1000 positions
+top1 agreement=63/64
+
+### verify-full 2026-12-10T07:14:54+05:30
+
+JSD   mean=0.000628 median=0.000000 p99=0.009910 max=0.052017 (ln2=0.693147)
+KLD(A||B) mean=0.002661 median=0.000000 p99=0.034926 max=0.236911
+KLD(B||A) mean=0.002569 median=0.000000 p99=0.048465 max=0.201664
+note: p99 shown because n=200; llama.cpp reports p99.9, which needs >=1000 positions
+top1 agreement=199/200
+
+=== controls done 2026-12-10T07:20:53+05:30 ===

@@ -1,0 +1,177 @@
+# AGENTS.md
+
+Instructions for anyone (human or agent) working in this repository.
+
+## What this repo is
+
+A **benchmark-first** fork of llama.cpp for RDNA3.5 integrated GPUs, developed on
+an AMD Radeon 860M (gfx1152, Krackan Point):
+
+- 8 CUs (4 WGPs), 2 SIMD/CU, wave32 native, RADV reports subgroup 64
+- UMA, 22.35 GiB GTT shared with the host, `uma: 1`, no bf16, no fp4
+- int8 dot product yes, FP16 dot2 yes, KHR_coopmat (coopmat1) yes, coopmat2 no
+
+It is not a distribution. It is a patch staging ground + a reproducible harness.
+
+## Non-negotiable rules
+
+1. **Quality gate first — use the upstream tool.** Any patch that changes
+   numerics is measured with **`llama-perplexity --kl-divergence`**
+   (`tools/perplexity/README.md`). Save the reference logits once per base build,
+   then compare any build against them:
+
+   ```bash
+   llama-perplexity -m base.gguf -f corpus.txt -c 512 --chunks 4 \
+     --save-all-logits base.kld
+   llama-perplexity -m model.gguf -f corpus.txt -c 512 --chunks 4 \
+     --kl-divergence --kl-divergence-base base.kld
+   ```
+
+   Keep `-c`, `--chunks` and the corpus identical between the two runs. This is
+   full-vocab, reports mean/median/99.9/max and top-p agreement, and is the
+   metric llama.cpp's quant PRs use.
+   - **Measured 2026-12-10** (Qwen4 IQ4_XS, `-c 512 --chunks 4`): same-binary
+     control = **Mean KLD -0.000000, max 4.3e-5, top-p 100.000%**; full vs base
+     is **identical**; re-batching (`-ub` 128 vs 512) = **Mean KLD 0.011436 ±
+     0.001126, max 0.465, top-p 97.549%**. The gate is "matches the same-binary
+     control"; the floor is ~1e-2 mean KLD and ~2.5% top-1 flips.
+   - **KLD context cap (measured 2026-12-11).** The upstream tool buffers
+     `n_ctx * n_vocab * 4` bytes of f32 logits when `num_batches > 1`; the base
+     file is compact, but the in-memory logits are the peak. With Qwen4
+     (248,320 vocab, 19.1 GiB backbone, 30 GiB host) the practical full-vocab
+     KLD cap is **~4K**: 512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB
+     (borderline), 16384 = 15.2 GiB (OOM with the backbone). The cap is
+     `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
+   - **Sparse-path numeric check.** The sparse prefill gate starts at
+     `KV >= max(4096, ratio*n_kv_max)`. With Qwen4 (`n_kv_max ~ 2051`, default
+     ratio 6) that is 12,306, so 512/4K/8K never fire it. For a full-vocab KLD
+     on the sparse path, force the gate at 4K on both arms:
+     `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 kld_upstream.sh ... --ctx 4096 --chunks 1`.
+     This is a forced numerics gate, not the production 16K shape; the
+     production 16K sparse path is covered by 16K PPL equality plus the sparse
+     `FLASH_ATTN_EXT` cases. q8_0 is expected bit-identical at control level
+     (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
+     full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
+     use a top-k approximation.
+   - **The custom KLD harness is archived** in `bench/archive/kld-custom/`
+     (formerly `kld_full.py`, `kld_recompute.py`, `kld_corpus.py`,
+     `quality_gate.py`, `noise_floor.py`, and the `run_kld_*` runners). Do not
+     use it as a gate. The old top-k path charged ~20.7 nats per top-20 boundary
+     swap; `0.669762` was one token at p=0.038. `kld_upstream.sh` is the only
+     KLD runner.
+   - A PR claiming a quality *improvement* still goes to a scheduled deep-test
+     session; the routine gate only establishes non-regression.
+   - Corpus: `bench/results/corpus-large.txt` (never trained on); use a recorded
+     seed and the same sample for both arms.
+   - CI can only build today. A lavapipe tiny-model run is a smoke test, not the
+     real gate.
+2. **No `--fit` on ROCm here.** `hipMemGetInfo` on this APU reports the full
+   22.35 GiB free while >21 GiB is in use. Size `-c` explicitly from sysfs GTT.
+3. **Prefill metric is not TTFT.** `prompt_per_second` excludes tokenization,
+   queueing, HTTP and checkpoint restore. Say "prefill", not "TTFT".
+   **Headline shape is `pp2048`** at depth, with `tg128` for decode. `pp512`
+   spreads the fixed per-prefill cost over a quarter of the tokens and
+   over-reports the amortized rate; do not publish it as the headline.
+4. **Same-batch comparisons only.** Thermal drift is ±2–3%; A/Bs must be
+   interleaved or run back-to-back, and include a same-binary control arm.
+5. **Every patch needs a manifest entry** in `patches/manifest.tsv` and an
+   upstream PR/issue, or a written justification in `docs/FINDINGS.md`.
+6. **Do not commit model files, GGUF, or binaries.**
+7. **Do not commit PR or issue drafts.** Keep them in the working
+   directory, not in the repo's `docs/`.
+8. **Prior art before implementation.** Before writing a new kernel or
+   mechanism, search for an existing one: open upstream PRs and issues
+   (`gh pr list --search`, `gh search issues`), the RDNA3.5 forks
+   (`halo-box/strix-llama.cpp` and its PRs), and the merged history
+   (`git log`). Put the links and a measured comparison in the plan. If a
+   better implementation exists, port or reuse it; a homegrown version has to
+   beat it by a measured margin to be worth carrying.
+   - **Measured 2026-12-13 (iter9):** our homegrown sparse-MMA enablement got
+     231 t/s at 64K; IMbackK's open PR #32741 got 245 t/s and was numerically
+     exact where ours was not. Two days of our implementation were discarded
+     because the prior-art check ran after the implementation, not before.
+9. **Benchmarks are part of the deliverable.** After any accepted change or tag,
+   update `BENCHMARKS.md` and the headline table in `README.md` in the same
+   session: number, date, tag/base, flags. A stale row is a bug, not a TODO.
+
+
+## Layout
+
+```
+bench/            harness: prefill_ab.py decode_bench.py kld_upstream.sh
+bench/results/    raw *.jsonl + summaries (source of truth for every table)
+patches/          format-patch series + manifest.tsv (tiers: core/neutral/quality/hip)
+docs/             HANDOVER.md now; FINDINGS/METHOD/DEVICES/CONTRIBUTING at first release
+```
+
+## Build
+
+Vulkan (the default target):
+
+```bash
+cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+cmake --build build-vk -j16
+```
+
+ROCm/HIP (inside the `steambox` container, ROCm 10.2, native gfx1152):
+
+```bash
+export PATH=/opt/rocm/bin:$PATH
+cmake -S . -B build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_HIP=ON -DGGML_VULKAN=OFF -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 \
+  -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
+cmake --build build-hip -j16
+```
+
+## Benchmark a change
+
+```bash
+# prefill at depth, q8_0 KV, 64K and 128K
+LLAMA_SERVER_BIN=build-vk/bin/llama-server python3 bench/prefill_ab.py \
+  --label my-arm --ctx 131072 --depth 65536 --cold 67000 --reps 3 --cold-reps 1 \
+  --ctk q8_0 --ctv q8_0 --ckpt 8 --cache-ram 512 --no-warmup
+
+# decode
+python3 bench/decode_bench.py --label my-dec --bin build-vk/bin/llama-server \
+  --ctx 131072 --depth 65536 --gen 128
+
+# quality gate (upstream): save base logits once, then compare any build
+llama-perplexity -m models/base.gguf -f bench/results/ppl-sample.txt \
+  -c 512 --chunks 4 --save-all-logits results/base.kld
+llama-perplexity -m models/test.gguf -f bench/results/ppl-sample.txt \
+  -c 512 --chunks 4 --kl-divergence --kl-divergence-base results/base.kld
+
+# wrapper: same command, plus a ub floor if asked
+bash bench/kld_upstream.sh --base build-vk/bin/llama-perplexity \
+  --test build-vk/bin/llama-perplexity --tag my-arm --floor
+
+Check `prompt_n` on every arm: it must be ~2052 for an append arm with
+checkpoint reuse. If it jumps to the full depth, the prefix cache failed and the
+number is meaningless.
+
+## Optional cheap checks (not gates)
+
+- **NIAH / passkey** (`quality_tasks.py --only niah --scale lite`): 4 probes per
+  KV (2×8K, 1×32K, 1×64K) ≈ **9–10 min per KV** including load; q8+q4 ≈ 20 min.
+  `--scale full` adds positions and a 128K probe: ≈ 23 min per KV without 128K,
+  ≈ 35 min with it.
+- **Agentic suite** (`run_agentic.sh`): six short tasks under 8K context —
+  create+verify, two-file cat, state/append, read-back, special characters,
+  tool choice. ~2–4 min per KV. Catches a total break of tool calling or chat
+  templating; it is a smoke test, never a quality gate.
+
+## Adding a patch
+
+1. Add the diff to `patches/` and a line to `patches/manifest.tsv` with its PR.
+2. Commit it on `igpu/full` (or `igpu/core` if it is a measured win), never on `main`.
+3. Bench it with a same-binary control.
+4. Run the KLD gate against master at the same KV.
+5. Only if it wins **and** the gate is at or below the measured re-batching
+   floor does it move to `igpu/core`.
+
+## Upstream first
+
+The point of this repo is to get changes into llama.cpp, not to outlive them.
+`bench/sync_upstream.sh` reports merged/changed/missing PRs. When a patch merges,
+delete it from the manifest and rebase. Rebase weekly, not daily.

@@ -1,0 +1,87 @@
+=== final summary 2026-12-09T05:27:08+05:30 ===
+=== final 2026-12-09T04:40:27+05:30 ===
+applied: sparse-prefill.patch p33651.diff p33976.diff p34015.diff p34092.diff p33170.diff p34011.diff p32585.diff p33288.diff
+failed:  none
+=== final binary /var/home/fine/llama-swap/bench/direct/src/llama-final/build-final/bin/llama-server ===
+
+== 64K, baseline patch-stock-64k ==
+combined-128k    append+2048    131072   178688    1      201.2      201.2      201.2    80.0   21.78     439
+combined-128k    append+4096    131072   178688    1      200.7      200.7      200.7    80.0   21.78     568
+combined-128k    cold1          131072   178688    1      249.0      249.0      249.0    79.0   21.77     414
+combined-64k     append+2048     65536   131072    1      241.5      241.5      241.5    77.0   20.97     724
+combined-64k     append+4096     65536   131072    1      239.9      239.9      239.9    77.0   20.98     853
+combined-64k     append+6144     65536   131072    1      236.6      236.6      236.6    77.0   20.98     855
+combined-64k     cold1           67000   131072    1      279.7      279.7      279.7    78.0   20.97     400
+combined-q4-64k  append+2048     65536   343552    1      137.0      137.0      137.0    79.0   22.03     763
+combined-q4-64k  append+4096     65536   343552    1      135.7      135.7      135.7    79.0   22.03     891
+combined-q4-64k  cold1           67000   343552    1      185.9      185.9      185.9    79.0   22.03     490
+final-128k       append+2048    131072   178688    1      201.3      201.3      201.3    79.0   21.96     678
+final-128k       append+4096    131072   178688    1      200.9      200.9      200.9    79.0   21.96     807
+final-128k       cold1          131072   178688    1      249.2      249.2      249.2    79.0   21.96     414
+final-64k        append+2048     65536   131072    1      239.0      239.0      239.0    77.0   20.93     730
+final-64k        append+4096     65536   131072    1      239.0      239.0      239.0    77.0   20.94     794
+final-64k        append+6144     65536   131072    1      236.5      236.5      236.5    77.0   20.94     847
+final-64k        cold1           67000   131072    1      280.8      280.8      280.8    77.0   20.93     469
+final-q4-64k     append+2048     65536   343552    1      134.6      134.6      134.6    79.0   22.00     748
+final-q4-64k     append+4096     65536   343552    1      134.8      134.8      134.8    79.0   22.00     876
+final-q4-64k     cold1           67000   343552    1      185.0      185.0      185.0    81.0   22.00     491
+patch-stock-64k  append+2048     65536   131072    1      203.9      203.9      203.9    77.0   21.01     649
+patch-stock-64k  append+4096     65536   131072    1      200.5      200.5      200.5    77.0   21.01     778
+patch-stock-64k  append+6144     65536   131072    1      201.2      201.2      201.2    77.0   21.02     779
+patch-stock-64k  cold1           67000   131072    1      254.1      254.1      254.1    77.0   21.01     380
+== ratios vs patch-stock-64k ==
+combined-64k       append+2048     65536  x1.184  (n=1)
+combined-64k       append+4096     65536  x1.196  (n=1)
+combined-64k       append+6144     65536  x1.176  (n=1)
+combined-64k       cold1           67000  x1.101  (n=1)
+combined-q4-64k    append+2048     65536  x0.672  (n=1)
+combined-q4-64k    append+4096     65536  x0.677  (n=1)
+combined-q4-64k    cold1           67000  x0.732  (n=1)
+final-64k          append+2048     65536  x1.172  (n=1)
+final-64k          append+4096     65536  x1.192  (n=1)
+final-64k          append+6144     65536  x1.175  (n=1)
+final-64k          cold1           67000  x1.105  (n=1)
+final-q4-64k       append+2048     65536  x0.660  (n=1)
+final-q4-64k       append+4096     65536  x0.672  (n=1)
+final-q4-64k       cold1           67000  x0.728  (n=1)
+
+== 128K, baseline patch-stock-128k ==
+combined-128k    append+2048    131072   178688    1      201.2      201.2      201.2    80.0   21.78     439
+combined-128k    append+4096    131072   178688    1      200.7      200.7      200.7    80.0   21.78     568
+combined-128k    cold1          131072   178688    1      249.0      249.0      249.0    79.0   21.77     414
+combined-64k     append+2048     65536   131072    1      241.5      241.5      241.5    77.0   20.97     724
+combined-64k     append+4096     65536   131072    1      239.9      239.9      239.9    77.0   20.98     853
+combined-64k     append+6144     65536   131072    1      236.6      236.6      236.6    77.0   20.98     855
+combined-64k     cold1           67000   131072    1      279.7      279.7      279.7    78.0   20.97     400
+combined-q4-64k  append+2048     65536   343552    1      137.0      137.0      137.0    79.0   22.03     763
+combined-q4-64k  append+4096     65536   343552    1      135.7      135.7      135.7    79.0   22.03     891
+combined-q4-64k  cold1           67000   343552    1      185.9      185.9      185.9    79.0   22.03     490
+final-128k       append+2048    131072   178688    1      201.3      201.3      201.3    79.0   21.96     678
+final-128k       append+4096    131072   178688    1      200.9      200.9      200.9    79.0   21.96     807
+final-128k       cold1          131072   178688    1      249.2      249.2      249.2    79.0   21.96     414
+final-64k        append+2048     65536   131072    1      239.0      239.0      239.0    77.0   20.93     730
+final-64k        append+4096     65536   131072    1      239.0      239.0      239.0    77.0   20.94     794
+final-64k        append+6144     65536   131072    1      236.5      236.5      236.5    77.0   20.94     847
+final-64k        cold1           67000   131072    1      280.8      280.8      280.8    77.0   20.93     469
+final-q4-64k     append+2048     65536   343552    1      134.6      134.6      134.6    79.0   22.00     748
+final-q4-64k     append+4096     65536   343552    1      134.8      134.8      134.8    79.0   22.00     876
+final-q4-64k     cold1           67000   343552    1      185.0      185.0      185.0    81.0   22.00     491
+patch-stock-128k append+2048    131072   178688    1      167.9      167.9      167.9    79.0   22.10     459
+patch-stock-128k append+4096    131072   178688    1      162.2      162.2      162.2    79.0   22.10     508
+patch-stock-128k cold1          131072   178688    1      215.9      215.9      215.9    79.0   22.10     328
+== ratios vs patch-stock-128k ==
+combined-128k      append+2048    131072  x1.199  (n=1)
+combined-128k      append+4096    131072  x1.237  (n=1)
+combined-128k      cold1          131072  x1.153  (n=1)
+final-128k         append+2048    131072  x1.199  (n=1)
+final-128k         append+4096    131072  x1.239  (n=1)
+final-128k         cold1          131072  x1.154  (n=1)
+
+== KLD stock vs final @16K ==
+[kld-final-A] pos=64 wall=3.6s gtt=20.84 mem=5949MiB
+[kld-final-A] watchdog: {'peak_rss_mib': 315.3, 'peak_gtt_gib': 20.84, 'peak_vram_gib': 0.37, 'min_mem_avail_mib': 5866.0, 'peak_temp_c': 75.0, 'watchdog_abort': None}
+[kld-final-B] pos=64 wall=3.5s gtt=20.84 mem=5880MiB
+[kld-final-B] watchdog: {'peak_rss_mib': 403.0, 'peak_gtt_gib': 20.84, 'peak_vram_gib': 0.37, 'min_mem_avail_mib': 5798.4, 'peak_temp_c': 78.0, 'watchdog_abort': None}
+
+A=kld-final-A B=kld-final-B positions=64 top1_match=64/64
+approx KLD mean=0.000000 median=0.000000 max=0.000000

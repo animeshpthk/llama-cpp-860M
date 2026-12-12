@@ -1,0 +1,11 @@
+igpu autobuild igpu-20261212
+base 0528f5a21c
+series: vulkan-fa-kv-dequant-transpose-1.patch vulkan-fa-kv-dequant-transpose-2.patch sparse-prefill.patch hip-iter6-dsv4-hc-post.patch hip-iter7-gdn-nofuse.patch
+ci: build-igpu.yml (a workflow only runs if it exists on the pushed ref)
+
+Dual Vulkan + HIP gfx1152 build. Checklist: PASS
+(results/igpu-CHECKLIST-20261212.md)
+  16K pp512  Vulkan 258.86 (single 260.74, -0.7%)  ROCm 258.89 (single 258.20, +0.3%)
+  64K pp512  Vulkan 232.56  ROCm 145.55
+  8K PPL     Vulkan 1.8378  ROCm 1.8425  (identical to single-backend)
+  FA ops     Vulkan 6156/6156  ROCm 4532/4532  (same sets as single, 0 failures)

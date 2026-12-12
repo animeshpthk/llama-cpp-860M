@@ -1,0 +1,148 @@
+# igpu — rolling autobuild branch
+
+Status: **live, 2026-12-12.** `igpu` is not a frozen branch. It is rebuilt from
+**upstream master + `patches/series`** whenever upstream moves, and every build
+is tagged. Anything that needs a stable base pins the **tag**, never the branch.
+
+## Model
+
+```
+upstream/master
+   + patches/series (in order)     -> bench/igpu_update.sh
+   -> build (Vulkan + HIP, gfx1152) -> checklist
+   -> force-push igpu, tag igpu-YYYYMMDD
+   -> CI builds the same thing and attaches an artifact
+```
+
+The patch series (`patches/series`):
+
+1. `vulkan-fa-kv-dequant-transpose-1.patch` — PR #34371, fast path
+2. `vulkan-fa-kv-dequant-transpose-2.patch` — PR #34371, single shader + clamp
+3. `sparse-prefill.patch` — Vulkan sparse prefill, issue #33836
+4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
+6. `hip-sparse-tile-rdna.patch` — PR #32741: sparse tile FA on RDNA2/3/4 plus
+   the masking-kernel rewrite. 64K prefill 152 -> 245 t/s (+61 %, pp512 base), numerically
+   exact (4K KLD max 4e-6, 8K PPL identical to dense)
+
+A patch that no longer applies is a **stop**: the update script leaves `igpu`
+where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
+without a manifest entry.
+
+The branch also carries one file that is not a patch: `.github/workflows/build-igpu.yml`,
+copied from `main` and committed on top of the series. GitHub only runs a
+workflow that exists on the pushed ref, and the base is upstream `master`, which
+does not have it. Without that commit a push to `igpu` triggers **no CI run**. It
+is a CI-only file, so the tree the checklist measured is the tree that ships.
+
+## Patch policy: rebase-first, not upstream-first (2026-12-12)
+
+Upstreamability is no longer a gate. The gate is that the series replays onto
+current `upstream/master` with `git am --3way`, weekly, with no manual conflict
+resolution. A patch that is useful upstream gets a PR later; that is
+opportunistic, not a precondition.
+
+Rules that make a patch survive master:
+
+1. **New files over edited files.** Both CMakeLists glob `*.cu`/`*.cuh`
+   (`ggml/src/ggml-hip/CMakeLists.txt:60,63`), so a new `fattn-*.cu`/`.cuh`
+   pair needs **no CMake edit** and cannot conflict.
+2. **One small hook in a churned file is acceptable; two is a smell.** A short
+   env-gated branch in `ggml_cuda_get_best_fattn_kernel` is fine. Editing a
+   kernel body in place is not.
+3. **Env-gated, default off.** A bad rebase must degrade to stock behaviour,
+   never ship a wrong kernel.
+4. **No edits to generated surfaces** (`ggml_cuda_fattn_instances` matrices,
+   `template-instances/`). Highest churn, lowest value.
+5. **Each patch replays independently** on master plus its predecessors.
+
+`.github/workflows/igpu-rebase-check.yml` replays the series daily and fails on
+conflict, so drift is caught by CI instead of on release day.
+
+Fork-only features are welcome under these rules: manifest row with `fork-only`
+in the note, an env switch, and the same KLD/test gates as everything else.
+
+## Update loop
+
+```bash
+bench/igpu_update.sh            # fetch upstream, apply series, build, verify, no push
+bench/igpu_update.sh --push     # same, then force-push igpu and tag igpu-YYYYMMDD
+BASE=a48159cd9 bench/igpu_update.sh   # pin a specific base (reproduce an old build)
+TAG_NOTE="$(cat results/igpu-CHECKLIST-$(date +%Y%m%d).md)" bench/igpu_update.sh --push
+```
+
+`--push` runs the network calls through `host-spawn` when the script is inside
+`distrobox`, because the container's DNS is flaky here; the build still runs in
+the container. `TAG_NOTE` is appended to the tag message — use it for the 64K
+`pp2048` numbers the checklist requires in the tag.
+
+Run the per-device checks before `--push`; the script builds but cannot benchmark.
+The checks are scripted: `bench/check_igpu_release.sh` (dual binary + the two
+single-backend baselines from the same tree, 16K/64K `pp2048`,
+`test-backend-ops -o FLASH_ATTN_EXT`, 8K PPL) and writes `summary.txt` +
+`verdict.txt`.
+
+## Build
+
+One binary, both backends compiled in. Device selection is runtime:
+
+```bash
+llama-bench --list-devices      # Vulkan0 and ROCm0
+llama-bench ... --device Vulkan0
+llama-bench ... --device ROCm0
+```
+
+Local (authoritative): `bench/build_igpu.sh`. CI: `.github/workflows/build-igpu.yml`
+(`ubuntu-24.04` + `rocm/dev-ubuntu-24.04`, `gfx1152`, uploads an artifact).
+CI is a **build gate only** — runners have no gfx1152.
+
+## Checklist before every move
+
+Both backends, same binary, same shape:
+
+1. `llama-bench --list-devices` shows Vulkan0 **and** ROCm0.
+2. 16K `pp2048` on each device against that backend's single-backend baseline,
+   **within 3 %, run as two order-reversed pairs** (round 1 dual first, round 2
+   single first) and judged on the mean. A dual build must not cost either
+   backend, but this box cannot resolve better than ~3 %: same-binary repeats
+   spread 2.3-3.4 %, and dual-vs-single deltas flip sign with arm order
+   (-4.13 % then -0.53 % for HIP once the order was reversed). Do not tighten
+   this back to 1 %, and do not run both rounds in the same arm order.
+3. `test-backend-ops -o FLASH_ATTN_EXT` on each device: 6155/6155.
+4. 8K PPL on each device equals that backend's single-backend number to printed
+   precision.
+5. 64K `pp2048` on each device recorded in the tag message (no PPL at 64K).
+
+## Reference contract
+
+The branch moves, so **docs and A/Bs must name a tag**.
+
+| what | must say | not |
+|---|---|---|
+| baseline binary | `llama-igpu` worktree checked out at `igpu-YYYYMMDD` | "igpu" |
+| patch base | the tag or the upstream sha | "igpu" |
+| `TUNING-ROLES.md` `BASE_BIN` | path + tag note | bare path |
+| HISTORY.md | one appended entry per move | edits to old entries |
+
+Live references to update whenever `igpu` moves:
+
+- `bench/docs/TUNING-ROLES.md:77` (base for `src/llama-tune4`) and `:110` (`BASE_BIN`).
+- `bench/docs/HIP-RESOURCES.md:83` (base of `hip/spike`).
+- `bench/HANDOFF.md` compaction-state bullet.
+- `bench/docs/HISTORY.md` — **append only**, one entry per move.
+
+Archived results (`bench/results/archive/**`, `bench/results/*.md`) keep the
+`igpu` sha they were measured against. Those are historical statements; do not
+rewrite them, and do not treat their "base igpu <sha>" as the current branch.
+
+## Rollback
+
+Previous tags stay pushed. `git checkout igpu-<old>` reproduces the old release;
+`igpu_update.sh --push` with `BASE=<old sha>` reproduces the old branch.
+
+## Open items
+
+- PR #34371 is open: if the review changes it, regenerate
+  `vulkan-fa-kv-dequant-transpose-*.patch` from the new head and bump the
+  release tag. Never track `kv/fastpath` by branch name.
+- Pin the CI ROCm image once a tag with gfx1152 support is confirmed.

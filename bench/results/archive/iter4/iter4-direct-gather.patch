@@ -1,0 +1,182 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 93c586914..2d90cb353 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -9677,6 +9677,30 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+     const bool k_quant = k->type != GGML_TYPE_F16 && k->type != GGML_TYPE_BF16 && k->type != GGML_TYPE_F32;
+     const bool v_quant = v->type != GGML_TYPE_F16 && v->type != GGML_TYPE_BF16 && v->type != GGML_TYPE_F32;
+     const bool kv_raw = (k->type == GGML_TYPE_F16 || k->type == GGML_TYPE_BF16) && k->type == v->type;
++
++    float scale         = 1.0f;
++    float max_bias      = 0.0f;
++    float logit_softcap = 0.0f;
++
++    memcpy(&scale,         (const float *) dst->op_params + 0, sizeof(float));
++    memcpy(&max_bias,      (const float *) dst->op_params + 1, sizeof(float));
++    memcpy(&logit_softcap, (const float *) dst->op_params + 2, sizeof(float));
++
++    if (logit_softcap != 0) {
++        scale /= logit_softcap;
++    }
++
++    // Sparse mask hint (op_params[4]): the mask lists the <= n_kv_max finite positions of each row.
++    const int32_t n_kv_max = mask ? ggml_get_op_params_i32(dst, 4) : 0;
++    static const bool disable_sparse = getenv("GGML_VK_FA_SPARSE_DISABLE") != nullptr;
++    static const bool disable_sparse_prefill = getenv("GGML_VK_FA_SPARSE_PREFILL_DISABLE") != nullptr;
++    static const char *  sparse_ratio_env = getenv("GGML_VK_FA_SPARSE_PREFILL_RATIO");
++    const int64_t        sparse_ratio     = sparse_ratio_env ? atoll(sparse_ratio_env) : 6;
++    // A large sparse batch with a wide enough cache gathers only the hinted rows (the sparse path below).
++    const bool sparse_prefill_hint = !disable_sparse && !disable_sparse_prefill &&
++                                     N > 8 && !kv_rows && n_kv_max > 0 && mask && nem0 == KV &&
++                                     max_bias == 0.0f && logit_softcap == 0.0f &&
++                                     (int64_t) KV >= std::max<int64_t>(4096, sparse_ratio * (int64_t) n_kv_max);
+     auto tensor_aligned_with = [&](const ggml_tensor * t, uint32_t in) {
+         GGML_ASSERT(t != nullptr && in != 0);
+         return t->nb[1] % in == 0 && t->nb[2] % in == 0 && t->nb[3] % in == 0 && ggml_vk_tensor_buffer_offset(ctx, t) % in == 0;
+@@ -9735,7 +9759,48 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+     const uint32_t cm2_min_reuse = KV >= 8192 ? 4096 : 8192;
+     // Query reuse must cover the conversion and synchronization cost.
+     const bool cm2_dequant_kv = KV >= 4096 && neq1 >= cm2_min_queries && (uint64_t) neq1 * qk_ratio >= cm2_min_reuse;
+-    const bool use_dequant_kv = ((k_quant && v_quant) || kv_raw_strided) && neq1 >= 64 &&
++    // K/V types the FA shader can dequantize per gathered row (fa_types.glsl)
++    auto fa_kv_dequant_ok = [](ggml_type t) {
++        switch (t) {
++        case GGML_TYPE_Q8_0:
++        case GGML_TYPE_Q5_1:
++        case GGML_TYPE_Q5_0:
++        case GGML_TYPE_Q4_1:
++        case GGML_TYPE_Q4_0:
++        case GGML_TYPE_IQ4_NL:
++            return true;
++        default:
++            return false;
++        }
++    };
++    const bool is_intel = ctx->device->vendor_id == VK_VENDOR_ID_INTEL;
++    // Largest divisor of qk_ratio that fits one GQA row tile.
++    auto fa_gqa_group = [&](const vk_fa_tuning_params & tp) {
++        const uint32_t max_gqa = std::min(tp.block_rows, 32u);
++        if (qk_ratio <= max_gqa || (is_intel && tp.path == FA_SCALAR)) {
++            return qk_ratio;
++        }
++        uint32_t group = max_gqa;
++        while (qk_ratio % group != 0) {
++            --group;
++        }
++        return group;
++    };
++    // The sparse prefill gathers the hinted rows once per token, so the f16 scratch pass no longer pays
++    // off: keep the quantized cache rows and dequantize each gathered row instead. The scratch would
++    // change the K/V type, so prove the gather with the raw type before dropping it.
++    bool sparse_quant_prefill = false;
++    if (sparse_prefill_hint && k->type == v->type && fa_kv_dequant_ok(k->type) &&
++        is_dense_kv_cache(k) && is_dense_kv_cache(v)) {
++        const vk_fa_tuning_params probe = get_fa_tuning_params(ctx->device, HSK, HSV, 32, KV, nek2, k->type, v->type, f32acc, qk_ratio, false);
++        const uint32_t group = fa_gqa_group(probe);
++        if (group > 1 && probe.path != FA_COOPMAT2 &&
++            qk_ratio * nek2 == neq2 && nek2 == nev2 && nem2 <= 1) {
++            const vk_fa_tuning_params retune = get_fa_tuning_params(ctx->device, HSK, HSV, group, KV, nek2, k->type, v->type, f32acc, qk_ratio, false);
++            sparse_quant_prefill = group <= retune.block_rows;
++        }
++    }
++    const bool use_dequant_kv = !sparse_quant_prefill && ((k_quant && v_quant) || kv_raw_strided) && neq1 >= 64 &&
+                                 is_dense_kv_cache(k) && is_dense_kv_cache(v) &&
+                                 k_nel <= UINT32_MAX && v_nel <= UINT32_MAX &&
+                                 k_sz <= ctx->device->properties.limits.maxStorageBufferRange &&
+@@ -9756,33 +9821,14 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+ 
+     // N=32 avoids the cm1 prefill block_rows doubling
+     vk_fa_tuning_params tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, 32, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
+-    const uint32_t max_gqa = std::min(tuning_params.block_rows, 32u);
+-    const bool is_intel = ctx->device->vendor_id == VK_VENDOR_ID_INTEL;
+-
+     // Oversized GQA tiles can be slower on Intel's scalar path.
+-    uint32_t gqa_group = qk_ratio <= max_gqa ? qk_ratio : 1;
+-    if (qk_ratio > max_gqa && !(is_intel && tuning_params.path == FA_SCALAR)) {
+-        gqa_group = max_gqa;
+-        while (qk_ratio % gqa_group != 0) {
+-            --gqa_group;
+-        }
+-    }
++    uint32_t gqa_group = fa_gqa_group(tuning_params);
+ 
+-    // Sparse prefill: with a sparse mask hint, a large batch also takes the GQA layout (one token's
+-    // heads per workgroup), so each token gathers only its own <= n_kv_max positions (the sparse path
+-    // below) instead of the dense kernel scanning all KV for every row tile.
+-    bool sparse_prefill = false;
+-    {
+-        static const bool disable =
+-            getenv("GGML_VK_FA_SPARSE_PREFILL_DISABLE") != nullptr || getenv("GGML_VK_FA_SPARSE_DISABLE") != nullptr;
+-        static const char *  ratio_env = getenv("GGML_VK_FA_SPARSE_PREFILL_RATIO");
+-        static const int64_t ratio     = ratio_env ? atoll(ratio_env) : 6;
+-        const int32_t        hint      = mask ? ggml_get_op_params_i32(dst, 4) : 0;
+-        sparse_prefill = !disable && N > 8 && !kv_rows && hint > 0 && mask && nem0 == KV &&
+-                         ggml_get_op_params_f32(dst, 1) == 0.0f && ggml_get_op_params_f32(dst, 2) == 0.0f &&
+-                         tuning_params.path != FA_COOPMAT2 && k_type_eff == GGML_TYPE_F16 &&
+-                         v_type_eff == GGML_TYPE_F16 && (int64_t) KV >= std::max<int64_t>(4096, ratio * (int64_t) hint);
+-    }
++    // Sparse prefill also takes the GQA layout (one token's heads per workgroup). The quantized cache is
++    // only taken over on the raw-type proof above; f16 keeps the previous gate on the effective type.
++    const bool sparse_prefill = sparse_quant_prefill ||
++                                (sparse_prefill_hint && tuning_params.path != FA_COOPMAT2 &&
++                                 k_type_eff == GGML_TYPE_F16 && v_type_eff == GGML_TYPE_F16);
+ 
+     if ((N <= 8 || sparse_prefill) && gqa_group > 1 &&
+         qk_ratio * nek2 == neq2 && nek2 == nev2 && nem2 <= 1) {
+@@ -9799,25 +9845,12 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+         tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
+     }
+ 
+-    float scale         = 1.0f;
+-    float max_bias      = 0.0f;
+-    float logit_softcap = 0.0f;
+-
+-    memcpy(&scale,         (const float *) dst->op_params + 0, sizeof(float));
+-    memcpy(&max_bias,      (const float *) dst->op_params + 1, sizeof(float));
+-    memcpy(&logit_softcap, (const float *) dst->op_params + 2, sizeof(float));
+-
+-    if (logit_softcap != 0) {
+-        scale /= logit_softcap;
+-    }
+-
+-    // Sparse mask hint (op_params[4]): compact the <= n_kv_max finite positions and gather only those.
+-    const int32_t n_kv_max = mask ? ggml_get_op_params_i32(dst, 4) : 0;
+-    static const bool disable_sparse = getenv("GGML_VK_FA_SPARSE_DISABLE") != nullptr;
+     const bool kv_f16 = k_type_eff == GGML_TYPE_F16 && v_type_eff == GGML_TYPE_F16;
+     // cm2 dense is fast, so it needs a larger reduction to win.
+-    // With quantized K/V, sparse only breaks even around 16x (measured on RDNA3/RDNA4).
+-    const int64_t min_ratio = tuning_params.path == FA_COOPMAT2 ? 4 : (kv_f16 ? 2 : 16);
++    // With quantized K/V, the N == 1 gather only breaks even around 16x (measured on RDNA3/RDNA4).
++    // The prefill gather shares every gathered row across the GQA group, so it uses the f16 ratio.
++    const int64_t min_ratio = tuning_params.path == FA_COOPMAT2 ? 4 :
++                              ((kv_f16 || sparse_quant_prefill) ? 2 : 16);
+     // coopmat2 vector decode requires 8B strides.
+     auto sparse_gather_aligned = [](const ggml_tensor * t) {
+         return (t->type != GGML_TYPE_F16 && t->type != GGML_TYPE_BF16) ||
+@@ -9829,6 +9862,8 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+                             nem0 == KV &&
+                             (int64_t)KV >= std::max<int64_t>(4096, min_ratio * (int64_t)n_kv_max) &&
+                             (gqa_ratio > 1 || (tuning_params.path == FA_SCALAR && N == 1));
++    // The scratch is only skipped when the gather takes over; keep the two decisions coupled.
++    GGML_ASSERT(!sparse_quant_prefill || (sparse_prefill && use_sparse));
+ 
+     // Intel Alchemist prefers more workgroups
+     const uint32_t shader_core_count_multiplier = (ctx->device->vendor_id == VK_VENDOR_ID_INTEL && ctx->device->architecture != INTEL_XE2) ? 2 : 1;
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index f568a4eac..50f8f0844 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -16116,6 +16116,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     // n_kv_max = 512 satisfies KV >= max(4096, 6*n_kv_max), so the compact
+     // row-list path is actually taken rather than silently falling back to dense.
+     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 512));
++    // same sparse prefill with a quantized cache in the KV-cache layout: the hinted rows stay
++    // quantized, so the kernel dequantizes each gathered row instead of the f16 scratch pass
++    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false, false, 512));
++    // nibble K/V through the same gather (block byte size 18, shared LUT not involved)
++    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0, {0, 2, 1, 3}, false, false, 512));
++    // between the f16 (2x) and the prefill (6x) hint ratio the quantized cache must keep the f16 scratch
++    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false, false, 2048));
+ 
+     // mixed quant and Q1_0 test cases
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0));

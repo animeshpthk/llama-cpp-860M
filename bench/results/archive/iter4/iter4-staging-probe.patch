@@ -1,0 +1,23 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 2d90cb353..f1c316dd4 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -9845,6 +9845,18 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+         tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, N, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
+     }
+ 
++    // Probe: the sparse quantized gather reads 16-element strips per key (4 lanes x 4 B) and half of
++    // those strips cross a 32 B sector boundary. Stage the whole K/V row with the existing coalesced
++    // SHMEM_STAGING variant (64 lanes cover one 256-element row) and check whether that recovers the
++    // byte saving. Same dequantize4 path and f32 accumulation, so this is not a math change.
++    if (sparse_quant_prefill && tuning_params.path == FA_COOPMAT1 && tuning_params.shmem_staging == 0) {
++        vk_fa_tuning_params staged = tuning_params;
++        staged.shmem_staging = 1;
++        if (ggml_vk_flash_attn_coopmat_shmem_support(ctx->device, staged, HSK, HSV, f32acc, k->type, v->type)) {
++            tuning_params = staged;
++        }
++    }
++
+     const bool kv_f16 = k_type_eff == GGML_TYPE_F16 && v_type_eff == GGML_TYPE_F16;
+     // cm2 dense is fast, so it needs a larger reduction to win.
+     // With quantized K/V, the N == 1 gather only breaks even around 16x (measured on RDNA3/RDNA4).

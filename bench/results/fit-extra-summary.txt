@@ -1,0 +1,7 @@
+=== fit extra summary 2026-12-09T17:24:15+05:30 ===
+fitbase-1024     fit=1024 n_ctx=163584 gtt=21.6 mem_avail=3538.3125
+fitbase-2048     fit=2048 n_ctx=104192 gtt=20.75 mem_avail=4303.73828125
+fit34080-1024    fit=1024 n_ctx=4096 gtt=19.27 mem_avail=6068.16796875
+fit34080-2048    fit=2048 n_ctx=4096 gtt=19.27 mem_avail=6330.5546875
+fit34080-64k     append+2048  pp=  272.0 ctx=4096 gtt=19.26
+fitbase-64k      append+2048  pp=  236.7 ctx=171776 gtt=21.99
