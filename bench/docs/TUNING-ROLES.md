@@ -52,6 +52,50 @@ The loop is a state machine, not a one-way chain:
 Never skip a state to save time: testing an unaccepted diff wastes the one GPU
 owner, and implementing a plan the reviewer would reject wastes the next round.
 
+## Subagent execution (2026-12-12)
+
+Roles may be executed by subagents, with one hard rule: **the GPU has exactly
+one owner**, and that is the tester role, run alone.
+
+| role | who | fan-out |
+|---|---|---|
+| planner | 2-3 subagents in parallel + one master planner | yes, see below |
+| implementer | one subagent per *disjoint* file set, master integrates | rarely |
+| reviewer | one subagent, fresh context, read-only | no |
+| tester | one owner, never parallel | no |
+
+### Fan-out planning
+
+Use it when the **target is open**, not when the mechanism is already narrowed:
+
+- Each planner subagent gets the same self-contained evidence pack (file paths,
+  numbers, constraints) and a different mandate, e.g.
+  1. roofline/Amdahl: what is the largest deficit and is the arithmetic right;
+  2. structure/rebase: which change is smallest under the rebase-first policy;
+  3. risk/measurement: what could make the result unprovable, and what is the
+     cheapest decisive test.
+- Each returns a plan in the standard shape (target, change, mechanism, expected
+  gain, matrix, accept criteria, risks, next-if-fail) and must state what it
+  would need to be proven wrong.
+- The **master planner** (the main context) merges, resolves contradictions,
+  picks one, and writes the single `TUNING-PLAN-<iter>.md`. Parallel plans are
+  inputs, never shipped artifacts.
+
+Do **not** fan out when a profile already narrows the question to one
+mechanism (e.g. "is the FA kernel latency- or issue-bound"). Three planners will
+mostly restate the same evidence and the merge cost exceeds the benefit.
+
+### Subagent contract
+
+- The evidence pack must be self-contained: absolute paths, exact numbers, the
+  policy constraints. Subagents start with fresh context and cannot see this
+  conversation.
+- Subagents are read-only except the implementer (code) and the tester
+  (artifacts). No subagent touches the GPU unless it is the designated tester.
+- A subagent returns a verdict plus artifact paths; it does not "fix" upstream
+  state or re-plan on its own.
+- The main context validates every returned artifact before it becomes evidence.
+
 ## Planner (high effort)
 
 Read, in order: `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,

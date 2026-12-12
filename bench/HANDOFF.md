@@ -20,6 +20,30 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   the safe +1.2 %.
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
+- **Policy change (2026-12-12): rebase-first, not upstream-first.** Upstream
+  acceptance is no longer a gate. The gate is that `patches/series` replays onto
+  current `upstream/master` with `git am --3way` weekly (checked daily by
+  `.github/workflows/igpu-rebase-check.yml`). Patches are therefore designed as
+  new files + one small env-gated hook, default off. Fork-only features are
+  allowed under the same KLD/test gates. See `bench/docs/RELEASE-igpu.md`.
+- **iter9 open, mid-diagnosis.** Target: HIP FA at 64K (the whole 19 % gap;
+  3.1 vs 4.73 TF, bytes ruled out). Evidence pack for the planners:
+  `results/iter9-PLAN-INPUT.md`. A rocprofv3 PMC run
+  (`SQ_WAVE_CYCLES/SQ_WAIT_ANY/SQ_INSTS_VALU/EA_BUSY`, 16K, FA only) was
+  started 2026-12-12 ~19:13 to decide **latency-bound vs issue-bound** before
+  writing any kernel. Worktree `src/llama-hip-fa`, branch `hip/iter8`
+  (`build-fa`), carries two env experiments: `GGML_HIP_FA_FORCE_TILE`,
+  `GGML_HIP_FA_SPARSE_RDNA`. Neither is in the series.
+- **Subagent loop policy**: fan-out planning (2-3 planners, different mandates,
+  shared evidence pack) then one master planner; single implementer/reviewer;
+  one GPU owner (tester only). See `bench/docs/TUNING-ROLES.md` §Subagent
+  execution. Fan-out is for **open target ranking**, not for a mechanism a
+  profile has already narrowed.
+- **iter8 closed with no shippable FA change**: config is LDS-bounded
+  (`nbatch_fa=64` = 64 KiB max), the tile kernel is 2.4x slower (1.39 vs
+  3.33 TF), and the sparse tile body is `#ifndef GCN → NO_DEVICE_CODE`, so
+  sparse on RDNA is a port, not a gate. Evidence:
+  `results/TUNING-EVIDENCE-iter8.md`.
 - **igpu release prep**: `igpu` is a **rolling autobuild** — upstream master +
   `patches/series` (PR #34371 ×2, Vulkan sparse prefill, HIP iter6, HIP iter7),
   rebuilt by `bench/igpu_update.sh`, tagged `igpu-YYYYMMDD`, built by
