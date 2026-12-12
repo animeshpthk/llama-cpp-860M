@@ -8,16 +8,21 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 
 - **Open PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
   `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
-  Open, MERGEABLE, `mergeStateStatus: BLOCKED` (REVIEW_REQUIRED), no reviews,
-  no comments, no code changes since `c10119e4e5`. Base `master` `d3178706c4`;
-  head `animeshpthk:kv/fastpath` `c10119e4e5` == local `kv/fastpath`; 1 commit,
-  7 files, +160/-15. **CI has not run:** all 11 substantive workflows are
-  `action_required` (first-time contributor gate), so a maintainer must approve
-  and run before any check exists. Current master `e43fe3ba5c` (2026-12-11);
-  PR is 4 behind, `rebaseable: true`, no conflict; only #34092 touches
-  `ggml-vulkan.cpp` and not the pipeline registration. Pending reviewer
-  `ggerganov`. No competing PR on these shaders (#34352 is iq4_nl mat-vec and
-  only shares aux files).
+  Open, MERGEABLE, `BLOCKED` (REVIEW_REQUIRED), 2 commits, 2 comments, no
+  reviews. **Rebased onto upstream `a48159cd9` and updated on 2026-12-12**:
+  head `animeshpthk:kv/fastpath` `401b7c766` = local `kv/fastpath` (uncommitted
+  work none); commit 1 is the original fast path, commit 2 folds the six
+  transpose paths into `dequant_transpose.comp`, reuses the
+  `dequantize4()/get_dm()` callbacks and clamps f16 stores to ±65504 (the
+  reviewer's two requests). Reply posted with the six-type 64K table against
+  upstream and 8K PPL: q8_0/q4_0 unchanged (174.2-174.6); q5_1 104.0→172.4,
+  q5_0 102.0→175.8, q4_1 107.3→175.9, iq4_nl 103.2→175.5; refactor within 0.8%;
+  PPL identical head-vs-refactor, upstream identical for q8_0/q4_0 and
+  −0.21%/+0.05% for q5_0/iq4_nl. `FLASH_ATTN_EXT` 6155/6155. **CI still has
+  not run** (first-time contributor gate, `action_required`), so a maintainer
+  must approve workflows. Pending reviewer `ggerganov`; no competing PR on
+  these shaders.
+- **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
 - **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
   (`47800484c`, on top of `c17dc2e32` which is iter6). It declines the fused GDN
   prologue for multi-token non-replay launches on HIP, so q/k RMS-norm+scale,
