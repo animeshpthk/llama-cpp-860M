@@ -253,3 +253,32 @@ knob that reduced work also removed parallelism, and nothing could overlap.
 
 None of them changes a decision already made; they would only refine the
 pipeline's expected gain.
+
+## Step 0 result (2026-12-12, run) — decision is in
+
+Full write-up: `results/iter9-WS-SWEEP-2026-12-12.md`. The rocprofv3 half of
+`bench/run_ws_sweep.sh` is invalid (shape-less `deepest`, 10x e2e TF bug);
+the replacement is an untraced differential grid (`run_ws_sweep_e2e.sh`):
+`T(D) - T(0)` cancels every depth-independent op, so the marginal cost of one
+KV row is `(T(D)-T(0))/(10*D)`.
+
+| band | µs/row/layer | TF marginal |
+|---|---:|---:|
+| 2K→4K | 2.82 | 2.97 |
+| 4K→8K | 2.58 | 3.25 |
+| 8K→16K | 3.34 | 2.51 |
+| 16K→32K | 2.42 | 3.47 |
+| 32K→64K | 2.80 | 3.00 |
+
+**Marginal efficiency is flat from 4K to 64K** (2.79 ± 0.46 µs/row, no trend).
+There is no capacity cliff at depth: the 64K target sits on the same plateau as
+8-16K. The loss is established by 4K and then held. Therefore:
+
+**Decision: per-iteration latency → pipeline/prefetch patch. Not locality.**
+(Trace cross-check: 64K FA = 1.768 s → 2.70 µs/row = 3.11 TF; the e2e ΔT
+overstates it by 11 % due to depth-dependent non-FA. Vulkan is 1.86 µs/row =
+4.51 TF, so the ceiling is the whole 19 % gap.)
+
+Planners: use the differential table above, not the traced TF table in
+"FA efficiency vs depth" — that table overstates degradation (16K "deepest"
+79.9 ms vs the real 43 ms).
