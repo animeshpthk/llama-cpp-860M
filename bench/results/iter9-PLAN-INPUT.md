@@ -110,3 +110,58 @@ Conclusion for the planners: the evidence supports the **latency-bound**
 hypothesis (pipeline/prefetch), not the issue-bound one. The config sweep's
 result is consistent — every candidate that lowers parallelism without adding
 overlap is slower.
+
+## gfx1152 capability sheet (verified in this tree)
+
+Compile-time (`ggml/src/ggml-cuda/common.cuh`, `defined(RDNA3)` for gfx1152):
+
+| feature | state | note |
+|---|---|---|
+| `AMD_WMMA_AVAILABLE` | **yes** (256B path) | only `wmma_*_16x16x16_*_w32` |
+| `AMD_MFMA_AVAILABLE` | **no** | CDNA only |
+| `CP_ASYNC_AVAILABLE` | **no** | `!GGML_USE_HIP` only; `nstages` is inert on AMD, every FA row is `nstages=1` |
+| `V_DOT2_F32_F16_AVAILABLE` | **yes** | RDNA2/3/4 |
+| `FAST_FP16_AVAILABLE` | **yes** | |
+| `TURING/VOLTA/AMPERE_MMA` | no | |
+| direct-to-LDS (`global_load_lds`) | **unused in ggml-cuda**, not verified on gfx11 | no grep hits |
+
+WMMA shapes actually emitted (`mma.cuh`): `f32_16x16x16_f16_w32`,
+`f32_16x16x16_bf16_w32`, `i32_16x16x16_iu8_w32`, `f16_16x16x16_f16_w32`.
+There is **no 32x32x8** on RDNA (that is MFMA/NVIDIA); QK and PV decompose into
+16x16x16 ops, the same instruction class Vulkan's coopmat1 uses here.
+
+Limits: **64 KiB LDS per CU** (128 KiB/WGP), 256 VGPR/thread and 128 SGPR used
+(812 B spill), wave32.
+
+## FA efficiency vs depth (from the same 16K trace)
+
+| n_kv | ms/call | TF |
+|---:|---:|---:|
+| 512 | 2.29 | 1.87 |
+| 2048 | 4.47 | 3.84 |
+| 5632 | 11.9 | 3.98 |
+| 9216 | 19.0 | **4.07** |
+| 12288 | 29.2 | 3.53 |
+| 15872 | 38.4 | 3.47 |
+| 64K | 177.3 | **3.10** |
+
+HIP **peaks around 9K and degrades with working-set size**; Vulkan stays at
+4.6-4.7 TF at 64K. That is a locality/cache effect on top of the
+serialization — a planner must account for both, not just prefetch.
+
+## Reference implementations (measured on this host)
+
+| kernel | best measured | note |
+|---|---:|---|
+| rocBLAS f32 GEMM | 0.563 TF (`MT32x32x8`) | 6x slower than RADV |
+| hipBLASLt f32 | 0.322 TF | worse |
+| RADV f32 (Vulkan) | 3.377 TF | |
+| ggml f32 | 3.2-3.6 TF | already at RADV level |
+| rocBLAS f16 | 5.0 TF | ~15 % above ggml's 4.3 f16 peak |
+| ggml q8_0 MMQ | 5.4 TF | no rocBLAS equivalent |
+| Vulkan coopmat1 FA (64K) | **4.73 TF** | the only meaningful FA reference |
+
+"Get closer to rocBLAS/hipBLASLt" applies only to f16 GEMM tiling (~15 %
+headroom). For f32 the ROCm libraries are broken on this APU (verified, issue
+#17726), and for FA the right reference is the Vulkan shader on the same device,
+not any library.

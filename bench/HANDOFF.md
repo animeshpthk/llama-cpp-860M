@@ -55,6 +55,10 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
   **16K** (a 64K trace hard-crashed the host), **16K PPL is unsafe** (OOM), stock
   config only, one GPU owner.
+- **Context policy (2026-12-12, user decision):** prototype at 8K/16K; 64K and
+  128K runs are **allowed when the question needs depth**, no per-run approval.
+  The hard safety limits above still apply (no >16K trace, no 16K PPL, bounded
+  runs, one GPU owner).
 - Worktrees kept: `src/llama-kvfast` (PR, `kv/fastpath` `401b7c766`),
   `src/llama-latest` (stock upstream `a48159cd9`, for A/B), `src/llama-hip`
   (base), `src/llama-hip-iter7`, `src/llama-hip-tune` (iter6), `src/llama-igpu`
