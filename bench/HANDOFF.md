@@ -45,7 +45,8 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   (+30 % at 64K in our own A/B). Arm matrix at 64K pp512, q8_0, same base:
   dense 152.4; our MMA enablement 231.3 (+52 %, but 8K PPL shifted and **decode
   halved to 7.4 t/s**); PR #33992 kv_rows 228.8; **PR #32741 sparse tile
-  225.7-249.4 (+48..64 %), exact numerics, decode unchanged**. #32741 is now
+  225.7-249.4 (+48..64 %), exact numerics, decode unchanged**. Final pp2048
+  numbers: 64K dense 147.0 -> sparse 221.5 (+50.7 %); Vulkan 173.0 -> 241.8. #32741 is now
   `patches/hip-sparse-tile-rdna.patch` (9 commits, `pr:32741`) and the local MMA
   path is dropped from the series (kept in `src/llama-hip-fa` as an experiment).
   Re-measured under sparse, **iter6/7 are worth +8.8 %** (225.7 -> 245.6 at a
@@ -69,27 +70,22 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   3.33 TF), and the sparse tile body is `#ifndef GCN → NO_DEVICE_CODE`, so
   sparse on RDNA is a port, not a gate. Evidence:
   `results/TUNING-EVIDENCE-iter8.md`.
-- **igpu release prep**: **moved 2026-12-12 to `igpu-20261212`**
-  (`bf20001a4` = upstream `0528f5a21c` + 5 patches + the CI workflow commit),
-  dual Vulkan+HIP. Checklist **PASS** with single-backend baselines built from
-  the same tree: 16K pp512 Vulkan −0.72 %, HIP +0.27 % (≤1 %); 8K PPL identical
-  per backend (Vulkan 1.8378, HIP 1.8425); FA ops pass, dual runs exactly the
-  same case set as single (VK 6156/6156, HIP 4532/4532 — HIP's 1678 skips are
-  types it does not implement, not failures). 64K pp512: Vulkan 232.56, HIP
-  145.55. Evidence `results/igpu-CHECKLIST-20261212.md`; runner
-  `bench/check_igpu_release.sh`. CI **green on the tag** (`bf20001a4`, run
-  48994277278, artifact has both `libggml-vulkan.so` and `libggml-hip.so`), and
-  `igpu-rebase-check` replays **5/5** on current upstream (`5b65817405` at the
-  time of writing).
-  `CI (apple - daily)` and the old `igpu-release.yml` are
-  disabled on the fork; `sync-master` now warns instead of failing (it needs a
-  `SYNC_TOKEN` PAT with the `workflow` scope to mirror workflow files).
-  `igpu` is a **rolling autobuild** — upstream master +
-  `patches/series` (PR #34371 ×2, Vulkan sparse prefill, HIP iter6, HIP iter7),
-  rebuilt by `bench/igpu_update.sh`, tagged `igpu-YYYYMMDD`, built by
-  `.github/workflows/build-igpu.yml`. Docs must pin a tag, not the branch.
-  The tag also carries `build-igpu.yml` itself: GitHub only runs a workflow that
-  exists on the pushed ref. Spec: `bench/docs/RELEASE-igpu.md`.
+- **igpu release: `igpu-20261213`** (`dc63455b8` = upstream `5b65817405` + 6
+  patches + the CI commit), dual Vulkan+HIP, checklist PASS at the new default
+  shape **pp2048**: 16K HIP 274.2 / Vulkan 272.0; 64K HIP 221.5 / Vulkan 241.8
+  (dense same tree 147.0 / 173.0, so sparse gives HIP +50.7 %). 8K PPL identical
+  per backend, FA ops 6157/6157 (VK) and 4533/4533 (HIP), decode 16K 15.95 t/s
+  unchanged. Dual-vs-single is inside the 3 % noise floor (order-reversed pairs;
+  see `docs/RELEASE-igpu.md` item 2). Numbers live in `BENCHMARKS.md`.
+- **Shape change (2026-12-13): `pp2048` is the default**, not `pp512`. pp512
+  spreads the fixed per-prefill cost over a quarter of the tokens, over-reports
+  the amortized rate, and at 64K it made HIP look 2 % *faster* than Vulkan when
+  at pp2048 it is 8.4 % slower. All live scripts, the release checklist and the
+  docs use pp2048; KLD stays at `-c 512` (memory cap, not a speed shape).
+- **Next after the tag**: (1) make `main` harness+docs only (orphan branch,
+  `archive/main-src` backup, `build_igpu.sh` already requires `SRC`);
+  (2) strix-llama.cpp transfer arm (`__gfx1151__` -> `__gfx1152__` plus
+  `768/nthreads` -> `512/nthreads`), to test their MoE/GDN work on 8 CU.
 - **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
   duplicate; it is upstream, not Arch.
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
