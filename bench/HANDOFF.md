@@ -10,10 +10,13 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   (§14) and `results/RECONCILE-2026-12-12.md`, **corrected by
   `results/FA-BACKEND-GAP-2026-12-12.md`**: at 64K Vulkan is +19.3 % over HIP
   *dense* (174.97 vs 146.65); upstream's sparse gather is −1.5 % there; the
-  historical +13.7 % is the sparse-prefill layout patch, not the gather. f16 KV
-  on HIP is +2.4 % at 16K and 0 at 64K, so 64K FA is compute-bound: byte-side
-  work (in-place dequant/SoA) is out for long context. The lever is FA
-  efficiency (1.9 vs 3.9-4.1 TF) or sparse (cuts work); `concat_non_cont` stays
+  historical +13.7 % is the sparse-prefill layout patch, not the gather. The
+  entire 64K gap is FA: HIP 1.773 s / 3.1 TF vs Vulkan 1.219 s / 4.73 TF, and
+  non-FA is identical (1.719 vs 1.707 s). Bytes are ruled out on both backends
+  (f16 vs q8_0 KV: HIP 0 %, Vulkan 2.5 %). Both use matrix cores (HIP WMMA,
+  Vulkan coopmat1). iter8 target: HIP FA 3.1 → 4.5 TF, ~+17.5 % at 64K,
+  developed on the 16K per-call number (43.0 → ~29 ms). Sparse is second (it
+  needs the ncols1=1 layout, which HIP already pins); `concat_non_cont` stays
   the safe +1.2 %.
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
