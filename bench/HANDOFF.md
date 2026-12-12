@@ -58,6 +58,11 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   ranking only, (4) `igpu` moves only after the dual-build checklist, (5) 64K/128K
   runs allowed when needed (safety limits unchanged), (6) **done** — the move
   shipped as `igpu-20261212` and `release/igpu-20261212` is deleted.
+- **Prior-art rule (2026-12-13)**: before implementing, search upstream open
+  PRs/issues and `halo-box/strix-llama.cpp`, and test an open PR as an arm
+  instead of writing our own. `AGENTS.md` rule 8, `docs/TUNING-ROLES.md`
+  section "Prior art first". iter9 is the motivation: our sparse-MMA path got
+  231 t/s, PR #32741 got 245 and was exact.
 - **Subagent loop policy**: fan-out planning (2-3 planners, different mandates,
   shared evidence pack) then one master planner; single implementer/reviewer;
   one GPU owner (tester only). See `bench/docs/TUNING-ROLES.md` §Subagent

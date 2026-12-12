@@ -96,6 +96,38 @@ mostly restate the same evidence and the merge cost exceeds the benefit.
   state or re-plan on its own.
 - The main context validates every returned artifact before it becomes evidence.
 
+## Prior art first (2026-12-13)
+
+Search before you build. The cheapest win in this project is usually someone
+else's merged or open patch, and the expensive mistake is reimplementing it.
+
+Sources, in order:
+
+1. **Upstream open PRs and issues**:
+   `gh pr list --repo ggml-org/llama.cpp --state open --search "<kernel keyword>"`
+   and `gh search issues --repo ggml-org/llama.cpp "<keyword>"`. Read the diff,
+   not just the title. If it is open and applies to our base, test it as an arm
+   before writing code; if it is merged, check whether our base has it.
+2. **`halo-box/strix-llama.cpp`** (gfx1151, same ISA family). Its README lists
+   the carried work per area, and its PRs/commits carry measurements on this
+   ISA. Useful: FA/attention, MMQ/MMVQ tile tables, GDN, MoE fusion, Vulkan
+   RDNA3.5 fixes. Not useful: anything tuned to 40 CU, its larger register file
+   or its bandwidth.
+3. **Merged history** of our own tree: `git log --oneline -- <file>` and
+   `git log --all --grep=<keyword>`.
+
+Rules:
+
+- The plan names the prior art and either adopts it or states, with a number,
+  why ours is better. "Not invented here" is not a reason.
+- An open PR that solves it means we **test that PR as an arm**; we do not open
+  a competing PR.
+- If we adopt it, carry it in `patches/series` with `pr:<n>` in the manifest and
+  the author in the row, the same way as the others.
+- Re-check at planning time, not after implementing. iter9 lost two days to an
+  MMA sparse path (231 t/s) that PR #32741 beat (245 t/s) and was exact where
+  ours was not.
+
 ## Planner (high effort)
 
 Read, in order: `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,
@@ -106,6 +138,8 @@ Rank the ops by deficit against the correct roofline (compute vs bandwidth, not
 raw TOPS). Write `results/TUNING-PLAN-<iter>.md` with:
 
 - the target op and shape, and its current share / achieved / roofline;
+- **prior art**: upstream PRs/issues and the RDNA3.5 forks that already do this,
+  with links, and either a measured comparison or the reason it does not fit;
 - the proposed change, with the files and the expected mechanism;
 - the expected end-to-end gain and the confidence;
 - the test matrix: 64K prefill, 128K, decode, KLD, `test-backend-ops`;

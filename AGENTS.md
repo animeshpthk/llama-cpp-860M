@@ -76,6 +76,18 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
 6. **Do not commit model files, GGUF, or binaries.**
 7. **Do not commit PR or issue drafts.** Keep them in the working
    directory, not in the repo's `docs/`.
+8. **Prior art before implementation.** Before writing a new kernel or
+   mechanism, search for an existing one: open upstream PRs and issues
+   (`gh pr list --search`, `gh search issues`), the RDNA3.5 forks
+   (`halo-box/strix-llama.cpp` and its PRs), and the merged history
+   (`git log`). Put the links and a measured comparison in the plan. If a
+   better implementation exists, port or reuse it; a homegrown version has to
+   beat it by a measured margin to be worth carrying.
+   - **Measured 2026-12-13 (iter9):** our homegrown sparse-MMA enablement got
+     231 t/s at 64K; IMbackK's open PR #32741 got 245 t/s and was numerically
+     exact where ours was not. Two days of our implementation were discarded
+     because the prior-art check ran after the implementation, not before.
+
 
 ## Layout
 
