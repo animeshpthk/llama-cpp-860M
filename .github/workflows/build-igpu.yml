@@ -1,0 +1,96 @@
+name: Build igpu
+
+# Dual-backend (Vulkan + HIP) build for gfx1152.
+# Build-only gate: runners have no gfx1152, so this proves the branch compiles
+# and packages both backends. Performance/quality are gated on the host.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rocm_image:
+        description: 'ROCm builder image (must ship hipcc with the target)'
+        required: false
+        default: 'rocm/dev-ubuntu-24.04:latest'
+      amdgpu_targets:
+        description: 'Semicolon-separated HIP targets'
+        required: false
+        default: 'gfx1152'
+  push:
+    branches:
+      - igpu
+      - 'release/igpu-*'
+    paths:
+      - 'ggml/**'
+      - 'src/**'
+      - 'common/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/build-igpu.yml'
+  pull_request:
+    branches:
+      - igpu
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-igpu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ubuntu-24.04 / Vulkan + HIP
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ inputs.rocm_image || 'rocm/dev-ubuntu-24.04:latest' }}
+      options: --user root
+    steps:
+      - name: Dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates cmake ninja-build git libvulkan-dev glslc pkg-config
+          cmake --version
+          hipcc --version | head -1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DGGML_VULKAN=ON \
+            -DGGML_HIP=ON \
+            -DAMDGPU_TARGETS="${{ inputs.amdgpu_targets || 'gfx1152' }}" \
+            -DGPU_TARGETS="${{ inputs.amdgpu_targets || 'gfx1152' }}" \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_CURL=OFF
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Verify both backends are present
+        run: |
+          set -eux
+          ls -l build/bin
+          test -f build/bin/libggml-vulkan.so
+          test -f build/bin/libggml-hip.so
+          build/bin/llama-bench --version
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp -a build/bin dist/bin
+          cp -a LICENSE dist/ 2>/dev/null || true
+          tar -C dist -czf "llama-igpu-${{ github.sha }}.tar.gz" .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-igpu-${{ inputs.amdgpu_targets || 'gfx1152' }}-${{ github.sha }}
+          path: llama-igpu-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
