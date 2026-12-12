@@ -82,10 +82,15 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   the amortized rate, and at 64K it made HIP look 2 % *faster* than Vulkan when
   at pp2048 it is 8.4 % slower. All live scripts, the release checklist and the
   docs use pp2048; KLD stays at `-c 512` (memory cap, not a speed shape).
-- **Next after the tag**: (1) make `main` harness+docs only (orphan branch,
-  `archive/main-src` backup, `build_igpu.sh` already requires `SRC`);
-  (2) strix-llama.cpp transfer arm (`__gfx1151__` -> `__gfx1152__` plus
-  `768/nthreads` -> `512/nthreads`), to test their MoE/GDN work on 8 CU.
+- **`main` is harness-only (2026-12-13)**: orphan branch, 188 files, old history
+  at `archive/main-src`. Source lives in worktrees; `build_igpu.sh` requires
+  `SRC`. The five source-dependent night scripts are still there and expect a
+  checkout; they are archival.
+- **strix-llama.cpp transfer tested** (`results/STRIX-TRANSFER-2026-12-13.md`):
+  their tree retuned for gfx1152 is -18 % prefill 16K, -2 % prefill 64K, but
+  **+17 % decode** (18.70 vs 15.95 t/s). Do not adopt the tree; bisect their
+  decode work (MoE decode fusion, grouped matvecs, fused GDN decode chain,
+  Qwen4 fixed-grid short-row matvec) as the next iteration.
 - **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
   duplicate; it is upstream, not Arch.
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
