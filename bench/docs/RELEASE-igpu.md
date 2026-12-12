@@ -26,6 +26,33 @@ A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
 without a manifest entry.
 
+## Patch policy: rebase-first, not upstream-first (2026-12-12)
+
+Upstreamability is no longer a gate. The gate is that the series replays onto
+current `upstream/master` with `git am --3way`, weekly, with no manual conflict
+resolution. A patch that is useful upstream gets a PR later; that is
+opportunistic, not a precondition.
+
+Rules that make a patch survive master:
+
+1. **New files over edited files.** Both CMakeLists glob `*.cu`/`*.cuh`
+   (`ggml/src/ggml-hip/CMakeLists.txt:60,63`), so a new `fattn-*.cu`/`.cuh`
+   pair needs **no CMake edit** and cannot conflict.
+2. **One small hook in a churned file is acceptable; two is a smell.** A short
+   env-gated branch in `ggml_cuda_get_best_fattn_kernel` is fine. Editing a
+   kernel body in place is not.
+3. **Env-gated, default off.** A bad rebase must degrade to stock behaviour,
+   never ship a wrong kernel.
+4. **No edits to generated surfaces** (`ggml_cuda_fattn_instances` matrices,
+   `template-instances/`). Highest churn, lowest value.
+5. **Each patch replays independently** on master plus its predecessors.
+
+`.github/workflows/igpu-rebase-check.yml` replays the series daily and fails on
+conflict, so drift is caught by CI instead of on release day.
+
+Fork-only features are welcome under these rules: manifest row with `fork-only`
+in the note, an env switch, and the same KLD/test gates as everything else.
+
 ## Update loop
 
 ```bash

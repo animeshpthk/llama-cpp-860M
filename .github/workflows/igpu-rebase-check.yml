@@ -1,0 +1,57 @@
+name: igpu rebase check
+
+# The release contract is "patches/series replays onto current upstream/master".
+# This job proves it daily instead of discovering a conflict on release day.
+# It does not build or benchmark: the igpu workflow does that on the branch.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * *'
+  push:
+    branches: [ main ]
+    paths:
+      - 'patches/**'
+      - '.github/workflows/igpu-rebase-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: igpu-rebase-check
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/ggml-org/llama.cpp.git
+          git fetch --quiet upstream master
+          echo "upstream/master = $(git rev-parse --short=10 upstream/master)"
+
+      - name: Replay the series on upstream/master
+        run: |
+          set -eu
+          scratch=$(mktemp -d)
+          git worktree add --quiet "$scratch" upstream/master
+          applied=0
+          while read -r p; do
+            case "$p" in ''|\#*) continue;; esac
+            [ -f "patches/$p" ] || { echo "MISSING patches/$p" >&2; exit 1; }
+            if git -C "$scratch" am -q --3way "$PWD/patches/$p" 2>"$scratch.err"; then
+              echo "OK   $p"
+              applied=$((applied+1))
+            else
+              echo "::error::CONFLICT in $p on upstream/master"
+              sed -n '1,20p' "$scratch.err" >&2 || true
+              exit 1
+            fi
+          done < patches/series
+          echo "series replays cleanly: $applied patches on $(git rev-parse --short=10 upstream/master)"
