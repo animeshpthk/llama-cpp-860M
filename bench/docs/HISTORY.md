@@ -738,3 +738,11 @@ Two findings worth keeping:
 
 Tooling added: `bench/check_igpu_release.sh` (serially runs the runbook
 checklist, device-bounded, writes `summary.txt`/`verdict.txt`).
+
+CI: `Build igpu` green on `bf20001a4` (run 48994277278), artifact
+`llama-igpu-gfx1152-bf20001a4d…` with both `libggml-vulkan.so` and
+`libggml-hip.so`. `igpu-rebase-check` replayed the series 5/5 on upstream
+`5b65817405` while the release was shipping — drift is currently zero.
+The upstream push-triggered workflows that exist on the branch also run green
+(python type-check, pre-tokenizer hashes, ops docs); they are cheap, and
+removing them would break the rebase-first contract.

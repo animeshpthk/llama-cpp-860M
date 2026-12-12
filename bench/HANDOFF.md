@@ -71,8 +71,10 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   same case set as single (VK 6156/6156, HIP 4532/4532 — HIP's 1678 skips are
   types it does not implement, not failures). 64K pp512: Vulkan 232.56, HIP
   145.55. Evidence `results/igpu-CHECKLIST-20261212.md`; runner
-  `bench/check_igpu_release.sh`. CI green on `00495d2e` before the move, and
-  `igpu-rebase-check` replays **5/5 patches onto `0528f5a21c`**.
+  `bench/check_igpu_release.sh`. CI **green on the tag** (`bf20001a4`, run
+  48994277278, artifact has both `libggml-vulkan.so` and `libggml-hip.so`), and
+  `igpu-rebase-check` replays **5/5** on current upstream (`5b65817405` at the
+  time of writing).
   `CI (apple - daily)` and the old `igpu-release.yml` are
   disabled on the fork; `sync-master` now warns instead of failing (it needs a
   `SYNC_TOKEN` PAT with the `workflow` scope to mirror workflow files).
