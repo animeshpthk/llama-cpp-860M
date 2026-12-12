@@ -184,3 +184,30 @@ If more precision is wanted before kernel work, the cheapest addition is a
 **working-set sweep at one shape** (fixed `n_q=512`, `n_kv` = 2K/4K/8K/16K/32K/64K,
 `rocprofv3 --kernel-trace` at <=16K, untraced e2e above) to pin the knee and
 separate "latency per iteration" from "capacity miss growth".
+
+## iter9 step 0 — working-set sweep (run before any kernel work)
+
+Script: `bench/run_ws_sweep.sh` (durable, in the docs repo). Output:
+`results/iter9-tf-vs-depth.txt`.
+
+| depth | mode | what it gives |
+|---|---|---|
+| 2K, 4K, 8K, 16K | `rocprofv3 --kernel-trace` | per-call FA ms + TF at `n_kv = depth + 512` |
+| 32K, 64K | untraced e2e | FA implied as `512/t - 1.719 s` (HIP non-FA from the 64K profile) |
+
+Cost ~20 min. Hard limits unchanged: **no trace above 16K** (a 64K trace
+hard-crashed this host).
+
+**Decision rule**
+
+- TF **flat** 2K→16K and only falling at 32K/64K → capacity-driven. A pipeline
+  does not fix the tail; the plan must add locality (e.g. KV split/streaming so
+  concurrent workgroups share a working set, or a tile order that keeps them in
+  phase).
+- TF **falling monotonically from 2K** → per-iteration latency is the cost;
+  prefetch/double-buffering is the right patch.
+- TF at 2K well below 3.8 → the kernel is issue/dependency-bound even when
+  resident; a pipeline would be wasted and the target should change.
+
+Both mechanisms are compatible with the same patch only if the knee is shallow.
+This sweep is what tells the planner which one to write.

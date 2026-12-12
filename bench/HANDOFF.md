@@ -34,6 +34,14 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   writing any kernel. Worktree `src/llama-hip-fa`, branch `hip/iter8`
   (`build-fa`), carries two env experiments: `GGML_HIP_FA_FORCE_TILE`,
   `GGML_HIP_FA_SPARSE_RDNA`. Neither is in the series.
+  **First action next session: run `bench/run_ws_sweep.sh`** (working-set sweep
+  2K..64K, ~20 min) and apply its decision rule: flat-then-falling = capacity
+  (locality patch); falling from 2K = per-iteration latency (pipeline patch).
+  Decisions already taken: (1) FA pipeline approved, (2) fork-only patches may
+  live in `patches/series` with env-off defaults, (3) fan-out planning at target
+  ranking only, (4) `igpu` moves only after the dual-build checklist, (5) 64K/128K
+  runs allowed when needed (safety limits unchanged), (6) delete
+  `release/igpu-20261212` after the move.
 - **Subagent loop policy**: fan-out planning (2-3 planners, different mandates,
   shared evidence pack) then one master planner; single implementer/reviewer;
   one GPU owner (tester only). See `bench/docs/TUNING-ROLES.md` §Subagent
