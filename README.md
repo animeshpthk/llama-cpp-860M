@@ -15,7 +15,7 @@ Method: `docs/METHOD.md`. History: `docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one binary per backend, same host.
 Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 
-| 64K prefill `pp512` | t/s | vs same tree without sparse |
+| 64K prefill `pp2048` | t/s | vs same tree without sparse |
 |---|---:|---:|
 | HIP (`igpu-20261213`) | **237.3** | 152.4 (+61 %) |
 | Vulkan (`igpu-20261212`) | 232.9 | 175.0 (+33 %) |

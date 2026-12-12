@@ -16,7 +16,7 @@ a stale number here is treated as a bug.
 | CPU / RAM | 8-core Zen 5, 30 GiB |
 | Stack | kernel 7.3.6, RADV Mesa 26.2.8, ROCm 10.2 (HIP 7.17) |
 | Model | Qwen4-35B-A3B UD-IQ4_XS, 19.11 GiB, 39.36 GiB with the Q8_0 engram |
-| Shape | `pp512` at depth, `tg128`; `-fa on -ngl 999 -ctk q8_0 -ctv q8_0` |
+| Shape | `pp2048` at depth, `tg128`; `-fa on -ngl 999 -ctk q8_0 -ctv q8_0` |
 | Runtime | `-lm mmap -lzm on -ot per_layer_token_embd=CPU`, `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0` |
 | Bounds | `systemd-run --scope -p MemoryMax=27G -p MemorySwapMax=0` |
 
@@ -28,7 +28,7 @@ stock power profile. Thermal drift on this box is ±2-3 %.
 `igpu-20261213` (base `5b65817405`, 6 patches). Build: `bench/build_igpu.sh`
 (one binary, Vulkan + HIP).
 
-### Prefill, `pp512` (t/s)
+### Prefill, `pp2048` (t/s)
 
 | depth | HIP | Vulkan | notes |
 |---:|---:|---:|---|
@@ -62,10 +62,10 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 
 ## History
 
-| date | tag | base | HIP 64K pp512 | Vulkan 64K pp512 | change |
-|---|---|---|---:|---:|---|
-| 2026-12-12 | `igpu-20261212` | `0528f5a21c` | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
-| 2026-12-13 | `igpu-20261213` | `5b65817405` | 237.3 | - | + PR #32741 sparse tile FA on RDNA (+61 %) |
+| date | tag | base | shape | HIP 64K | Vulkan 64K | change |
+|---|---|---|---|---:|---:|---|
+| 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
+| 2026-12-13 | `igpu-20261213` | `5b65817405` | pp2048 | pending | pending | + PR #32741 sparse tile FA on RDNA |
 
 ## Notes
 

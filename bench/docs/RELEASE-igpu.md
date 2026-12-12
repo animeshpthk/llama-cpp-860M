@@ -22,7 +22,7 @@ The patch series (`patches/series`):
 4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
 5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
 6. `hip-sparse-tile-rdna.patch` — PR #32741: sparse tile FA on RDNA2/3/4 plus
-   the masking-kernel rewrite. 64K `pp512` 152 -> 245 t/s (+61 %), numerically
+   the masking-kernel rewrite. 64K prefill 152 -> 245 t/s (+61 %, pp512 base), numerically
    exact (4K KLD max 4e-6, 8K PPL identical to dense)
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
@@ -74,11 +74,11 @@ TAG_NOTE="$(cat results/igpu-CHECKLIST-$(date +%Y%m%d).md)" bench/igpu_update.sh
 `--push` runs the network calls through `host-spawn` when the script is inside
 `distrobox`, because the container's DNS is flaky here; the build still runs in
 the container. `TAG_NOTE` is appended to the tag message — use it for the 64K
-`pp512` numbers the checklist requires in the tag.
+`pp2048` numbers the checklist requires in the tag.
 
 Run the per-device checks before `--push`; the script builds but cannot benchmark.
 The checks are scripted: `bench/check_igpu_release.sh` (dual binary + the two
-single-backend baselines from the same tree, 16K/64K `pp512`,
+single-backend baselines from the same tree, 16K/64K `pp2048`,
 `test-backend-ops -o FLASH_ATTN_EXT`, 8K PPL) and writes `summary.txt` +
 `verdict.txt`.
 
@@ -101,12 +101,12 @@ CI is a **build gate only** — runners have no gfx1152.
 Both backends, same binary, same shape:
 
 1. `llama-bench --list-devices` shows Vulkan0 **and** ROCm0.
-2. 16K `pp512` on each device within 1 % of that backend's single-backend
+2. 16K `pp2048` on each device within 1 % of that backend's single-backend
    baseline. A dual build must not cost either backend.
 3. `test-backend-ops -o FLASH_ATTN_EXT` on each device: 6155/6155.
 4. 8K PPL on each device equals that backend's single-backend number to printed
    precision.
-5. 64K `pp512` on each device recorded in the tag message (no PPL at 64K).
+5. 64K `pp2048` on each device recorded in the tag message (no PPL at 64K).
 
 ## Reference contract
 

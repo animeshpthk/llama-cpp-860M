@@ -57,20 +57,20 @@ distrobox enter steambox -- env LD_LIBRARY_PATH=/opt/rocm/lib \
   "$DUAL" --list-devices >"$LOGD/devices-dual.log" 2>&1
 sed -n '/Available devices/,$p' "$LOGD/devices-dual.log" | tee -a "$SUM"
 
-# --- 2-3. pp512 at 16K and 64K ---------------------------------------------
+# --- 2-3. pp2048 at 16K and 64K --------------------------------------------
 pp() { # $1=label $2=bin $3=device(optional) $4=depth $5=timeout
   local label=$1 bin=$2 dev=${3:-} d=$4 t=$5 log=$LOGD/pp-$1.log
   gate || return 1
-  local args=("${COMMON[@]}" -p 512 -n 0 -d "$d" -r 5)
+  local args=("${COMMON[@]}" -p 2048 -n 0 -d "$d" -r 5)
   [ -n "$dev" ] && args+=(--device "$dev")
   bounded "$t" "$bin" "${args[@]}" >"$log" 2>&1
   grep -E '^\| qwen4exp|^\| qwen' "$log" | tee -a "$SUM" >/dev/null
   local ts; ts=$(grep -E '^\| qwen' "$log" | sed -E 's/.*\| +([0-9.]+) .*/\1/' | tail -1)
-  say "$label pp512 d=$d${dev:+ [$dev]}  ${ts:-MISSING} t/s  (log $(basename "$log"))"
+  say "$label pp2048 d=$d${dev:+ [$dev]}  ${ts:-MISSING} t/s  (log $(basename "$log"))"
   echo "${ts:-0}" >"$OUT/pp-$1.txt"
 }
 
-say "== 16K pp512 =="
+say "== 16K pp2048 =="
 if [ "$PP" = 1 ]; then
 pp dual-vk  "$DUAL" Vulkan0 16384 900
 pp dual-hip "$DUAL" ROCm0   16384 900
@@ -79,7 +79,7 @@ pp hip-only "$HIP"  ""      16384 900
 fi
 
 if [ "$SKIP_64K" != 1 ] && [ "$PP" = 1 ]; then
-  say "== 64K pp512 (record only) =="
+  say "== 64K pp2048 (record only) =="
   pp dual-vk64  "$DUAL" Vulkan0 65536 1200
   pp dual-hip64 "$DUAL" ROCm0   65536 1200
 fi
@@ -140,7 +140,7 @@ def rd(name):
 rows = []
 for dev, single in (("vk", "vk-only"), ("hip", "hip-only")):
     d = rd(f"pp-dual-{dev}.txt"); s = rd(f"pp-{single}.txt")
-    rows.append((f"16K pp512 {dev}", d, s, (d / s - 1) * 100 if s else None))
+    rows.append((f"16K pp2048 {dev}", d, s, (d / s - 1) * 100 if s else None))
 lines = []
 ok = True
 for name, d, s, pct in rows:

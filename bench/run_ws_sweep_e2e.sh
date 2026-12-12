@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # iter9 step 0b: FA incremental cost vs working set, untraced.
 #
-#   T(D) = time to prefill 512 tokens with a D-token KV already present.
+#   T(D) = time to prefill 2048 tokens with a D-token KV already present.
 #   Every op except attention is independent of D, so
 #       T(D) - T(0) = 10 layers * [cost(n_kv=D+512) - cost(512)]
 #   i.e. the marginal cost of the D extra KV rows. No profiler, no shape
@@ -36,7 +36,7 @@ run() { # $1 depth
     systemd-run --user --scope -q -p MemoryMax=27G -p MemorySwapMax=0 -- \
     env GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 \
     timeout --signal=INT --kill-after=120s 900 "$BIN/llama-bench" "${COMMON[@]}" \
-      -p 512 -d "$d" -r 3 >"$log" 2>&1
+      -p 2048 -d "$d" -r 3 >"$log" 2>&1
   local t; t=$(grep -E '^\| qwen' "$log" | sed -E 's/.*\| +([0-9.]+) .*/\1/' | tail -1)
   [ -z "$t" ] && { echo "$d NO T/S" >>"$OUT"; return 1; }
   echo "$d $t" >>"$OUT"
@@ -61,7 +61,7 @@ if not base:
 T0 = 512.0 / base * 1000.0
 print(f"\n# T(0) = {T0:.0f} ms for 512 tokens; per-row cost = (T(D)-T(0))/(10*D)")
 print(f"{'depth':>6} {'n_kv':>7} {'T ms':>8} {'dT ms':>8} {'us/row/layer':>13} {'TF marginal':>11}")
-fl_row = 4 * 16 * 256 * 512  # per KV row per layer, n_q=512
+fl_row = 4 * 16 * 256 * 2048  # per KV row per layer, n_q=512
 for d, t in rows:
     if d == 0:
         continue

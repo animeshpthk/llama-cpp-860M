@@ -142,7 +142,7 @@ lb() {
   local label=$1 bin=$2
   local log=$LOGD/llama-bench-ev-$TAG-$label.log
   stage "llama-bench $label depths=$DEPTHS reps=$REPS"
-  bounded "$bin" -m "$MODEL" -p 512 -n 128 -d "$DEPTHS" -r "$REPS" \
+  bounded "$bin" -m "$MODEL" -p 2048 -n 128 -d "$DEPTHS" -r "$REPS" \
       -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
       -ctk q8_0 -ctv q8_0 >"$log" 2>&1
   ev "llama-bench $label rc=$? (log $log)"
@@ -238,7 +238,7 @@ if [ "$HIP" = "1" ]; then
     stage "hip kernel trace $label d=$depth"
     rm -f "$pref"*.csv
     bounded "$ROCPROFV3" --kernel-trace -f csv -o "$pref" -- \
-      "$bin" -m "$MODEL" -p 512 -n 0 -d "$depth" -r 1 \
+      "$bin" -m "$MODEL" -p 2048 -n 0 -d "$depth" -r 1 \
         -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
         -ctk q8_0 -ctv q8_0 >"$log" 2>&1
     ev "hip kernel trace $label rc=$? (log $log)"
@@ -263,7 +263,7 @@ perf() {
   local log=$LOGD/llama-bench-ev-$TAG-perf-$label-$depth.log
   stage "perf $label d=$depth"
   GGML_VK_PERF_LOGGER=1 systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
-    "$bin" -m "$MODEL" -p 512 -n 0 -d "$depth" -r 1 \
+    "$bin" -m "$MODEL" -p 2048 -n 0 -d "$depth" -r 1 \
       -ngl 999 -fa on -lm mmap -lzm on -ot per_layer_token_embd=CPU \
       -ctk q8_0 -ctv q8_0 >"$log" 2>&1
   ev "perf $label d=$depth rc=$? (log $log)"

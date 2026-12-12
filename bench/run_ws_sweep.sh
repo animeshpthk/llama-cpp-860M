@@ -43,7 +43,7 @@ trace_run() { # $1 depth
     env GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 \
     timeout --signal=INT --kill-after=120s 900 \
     rocprofv3 --kernel-trace -f csv -o "$LOGD/ws-$d" -- "$BIN/llama-bench" "${COMMON[@]}" \
-      -p 512 -d "$d" > "$LOGD/ws-$d.log" 2>&1
+      -p 2048 -d "$d" > "$LOGD/ws-$d.log" 2>&1
   local csv; csv=$(ls "$LOGD"/ws-$d*kernel_trace.csv 2>/dev/null | head -1)
   [ -z "$csv" ] && { echo "$d NO CSV" >> "$OUT"; return; }
   python3 -c '
@@ -56,7 +56,7 @@ for r in csv.DictReader(open(f)):
 xs.sort()
 nkv = d + 512
 ms = xs[-1] / 1000.0
-fl = 4 * 256 * nkv * 512 * 16
+fl = 4 * 256 * nkv * 2048 * 16
 print(f"{nkv:6d} traced  deepest {ms:7.2f} ms  {fl/(ms/1000.0)/1e12:5.2f} TF  calls={len(xs)}")
 ' "$csv" "$d" >> "$OUT"
 }
@@ -69,13 +69,13 @@ e2e_run() { # $1 depth
     systemd-run --user --scope -q -p MemoryMax=27G -p MemorySwapMax=0 -- \
     env GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 \
     timeout --signal=INT --kill-after=120s 900 "$BIN/llama-bench" "${COMMON[@]}" \
-      -p 512 -d "$d" > "$LOGD/ws-$d.log" 2>&1
+      -p 2048 -d "$d" > "$LOGD/ws-$d.log" 2>&1
   local t; t=$(grep -E '^\| qwen4exp' "$LOGD/ws-$d.log" | sed -E 's/.*\| +([0-9.]+) .*/\1/')
   [ -z "$t" ] && { echo "$d NO T/S" >> "$OUT"; return; }
   python3 -c '
 import sys
 d, t, nonfa = int(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
-total = 512.0 / t * 1000.0
+total = 2048.0 / t * 1000.0
 fa = total - nonfa
 nkv = d + 512
 fl = 10 * 4 * 16 * 256 * nkv * 512   # 10 FA layer-calls; fa is the whole prefill
