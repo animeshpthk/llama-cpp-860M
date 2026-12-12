@@ -50,6 +50,18 @@ for p in "${PATCHES[@]}"; do
   fi
 done
 
+# The release branch must carry its own build workflow: GitHub only runs a
+# workflow that exists on the pushed ref, and the base is upstream master.
+# Copy it from this checkout (main) so `igpu` keeps a working CI gate.
+WF=.github/workflows/build-igpu.yml
+if [ -f "$ROOT/$WF" ] && ! cmp -s "$ROOT/$WF" "$WORK/$WF"; then
+  mkdir -p "$WORK/$(dirname "$WF")"
+  cp "$ROOT/$WF" "$WORK/$WF"
+  git -C "$WORK" add "$WF"
+  git -C "$WORK" commit -q -m "ci: dual-backend (Vulkan + HIP gfx1152) build for the igpu release"
+  echo "ci: added $WF"
+fi
+
 echo "series applies: $(git -C "$WORK" rev-list --count "$BASE"..HEAD) commits"
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then

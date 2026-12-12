@@ -26,6 +26,12 @@ A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
 without a manifest entry.
 
+The branch also carries one file that is not a patch: `.github/workflows/build-igpu.yml`,
+copied from `main` and committed on top of the series. GitHub only runs a
+workflow that exists on the pushed ref, and the base is upstream `master`, which
+does not have it. Without that commit a push to `igpu` triggers **no CI run**. It
+is a CI-only file, so the tree the checklist measured is the tree that ships.
+
 ## Patch policy: rebase-first, not upstream-first (2026-12-12)
 
 Upstreamability is no longer a gate. The gate is that the series replays onto
@@ -62,6 +68,10 @@ BASE=a48159cd9 bench/igpu_update.sh   # pin a specific base (reproduce an old bu
 ```
 
 Run the per-device checks before `--push`; the script builds but cannot benchmark.
+The checks are scripted: `bench/check_igpu_release.sh` (dual binary + the two
+single-backend baselines from the same tree, 16K/64K `pp512`,
+`test-backend-ops -o FLASH_ATTN_EXT`, 8K PPL) and writes `summary.txt` +
+`verdict.txt`.
 
 ## Build
 
