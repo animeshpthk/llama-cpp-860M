@@ -58,13 +58,18 @@ scales with depth is attention (FA, the QSA indexer and the selection), so the
 gap is in that block, and FA is ~50 % of the 64K pass.
 
 Vulkan's own 8K profile (`results/logs/hip-perop/qwen-vk-8k.log`) reports
-`FLASH_ATTN_EXT` at **3.89–4.09 TF** for n_kv 512…2048. HIP's FA at 64K works
-out ≈1.9 TF by the same 4·D·n_kv·n_q·H formula. So the deficit is **efficiency
-per FLOP in the tile kernel**, not traffic.
+`FLASH_ATTN_EXT` prefill at **3.2–3.4 TF** for n_kv 6656…10240 with n_q=512.
+HIP's FA over the 64K pass works out ≈1.9 TF by the same 4·D·n_kv·n_q·H
+formula (177 318 µs, `§2` of the analysis) — **but with a different n_q**, so
+this is an indication, not an attribution: fewer queries per K/V tile means
+less reuse at equal bytes. A same-shape comparison (same n_q, same n_kv, one
+profile each) is needed before calling the tile kernel inefficiency.
 
-No HIP split-K exists in `fattn*` (grep: none); Vulkan has
-`pipeline_flash_attn_split_k_reduce` and a split-K heuristic. RDNA tile config
-for DKQ=DV=256, 32 cols: 256 threads, occupancy 2, `nbatch_fa=32`, `nbatch_K=64`.
+What is established: HIP's FA cost grows faster with n_kv than Vulkan's, and
+the growth is not bytes (§2). No HIP split-K exists in `fattn*` (grep: none);
+Vulkan has `pipeline_flash_attn_split_k_reduce` and a split-K heuristic. RDNA
+tile config for DKQ=DV=256, 32 cols: 256 threads, occupancy 2, `nbatch_fa=32`,
+`nbatch_K=64`.
 
 ## 4. Open decisions for iter8
 
