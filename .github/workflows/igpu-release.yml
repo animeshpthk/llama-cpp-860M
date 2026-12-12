@@ -1,5 +1,11 @@
 name: igpu release
 
+# SUPERSEDED (2026-12-12) and disabled on the fork.
+# The release is now: patches/series + bench/igpu_update.sh (local, with the
+# per-device checklist) and .github/workflows/build-igpu.yml (build gate).
+# This job rebases and force-pushes `igpu` and publishes a Vulkan-only
+# prerelease without the series or the checklist; do not re-enable it.
+
 # Rebase the release payload onto the mirrored master, build Vulkan, and
 # publish a prerelease. Fails loudly and opens an issue on a rebase conflict,
 # a build failure, or a failed push.

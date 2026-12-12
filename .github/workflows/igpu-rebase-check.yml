@@ -39,6 +39,8 @@ jobs:
       - name: Replay the series on upstream/master
         run: |
           set -eu
+          git config --global user.name  "igpu-rebase-check"
+          git config --global user.email "igpu-rebase-check@users.noreply.github.com"
           scratch=$(mktemp -d)
           git worktree add --quiet "$scratch" upstream/master
           applied=0

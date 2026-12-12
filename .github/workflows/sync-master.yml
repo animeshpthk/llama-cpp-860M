@@ -27,14 +27,20 @@ jobs:
     steps:
       - name: Fast-forward master to upstream
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_TOKEN may not create/update .github/workflows/**; a classic PAT
+          # with the `workflow` scope stored as SYNC_TOKEN can.
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           before=$(gh api "repos/${GITHUB_REPOSITORY}/branches/master" --jq .commit.sha)
-          out=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" \
-                  -f branch=master 2>&1) || {
-            echo "merge-upstream failed (diverged or no permission):"; echo "$out"; exit 1;
-          }
+          if ! out=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" \
+                  -f branch=master 2>&1); then
+            if grep -qi "create or update workflow" <<<"$out"; then
+              echo "::warning::merge-upstream blocked: the token may not modify .github/workflows/**. Add SYNC_TOKEN (PAT with repo+workflow). master left unchanged."
+              exit 0
+            fi
+            echo "merge-upstream failed (diverged or no permission):"; echo "$out"; exit 1
+          fi
           after=$(gh api "repos/${GITHUB_REPOSITORY}/branches/master" --jq .commit.sha)
           echo "master: $before -> $after"
           echo "upstream: $(gh api repos/ggml-org/llama.cpp/commits/master --jq .sha)"
