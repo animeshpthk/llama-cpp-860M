@@ -31,9 +31,10 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
   accepted on the e2e + bit-exact evidence. Verdict
   `results/TUNING-VERDICT-iter7.md`; patch `results/iter7-gdn-unfuse.patch`.
   **Long context** (`results/LONGCTX-iter7.md`): +0.80% @64K, 128K inside the
-  single-pass spread; iter6 has no measurable long-context effect. Master
-  64K profile: FA 35.3%, MMQ 32.4%, GDN 6.54%, dsv4 post 3.26%, concat 1.80%,
-  dsv4 pre 1.58%. No PR.
+  single-pass spread; iter6 is +0.84% ±0.70 at 64K (all pairings positive, sub-1%).
+  Master 64K profile: FA 35.3%, MMQ 32.4%, GDN 6.54%, dsv4 post 3.26%, concat 1.80%,
+  dsv4 pre 1.58%. No PR. **Trace rule: never rocprofv3 above 16K — a 64K trace
+  hard-crashed the host on 2026-12-12 08:32; the runbook now refuses >16384.**
 - **iter6 (HIP `DSV4_HC_POST`) closed, kept local.** Verdict
   `results/TUNING-VERDICT-iter6.md`; patch export
   `results/iter6-dsv4-hc-post.patch`. Op 1.84x/2.37x, prefill +0.82%/+1.23%,
@@ -141,20 +142,25 @@ after the current probe because the scripts hardcode `ROOT`.
 
 ## Next
 
-1. **Bottleneck analysis is done: `results/BOTTLENECK-ANALYSIS-2026-12-12.md`.
-   Pick iter8 from it.** Ranking (share of wall 16K/64K, expected e2e):
-   (1) **FA long-KV efficiency** 20.5%/49.7%, +2.1..4.1%/+5.0..9.9%,
-   med-low confidence, high risk (256 VGPR + spills; iter4's FA attempts
-   regressed); (2) **`concat_non_cont`** 2.0%/1.2%, +1.1..1.4%, **high**
-   confidence, 1 day, bit-exact; (3) **q8_0 `m=260 k=8192`** 4.0%/2.2%,
-   +1.0..1.4%, med. `dsv4_hc_pre` is already at 1.11x Vulkan parity (~10% left)
-   and is **dropped**; MoE, dense GEMMs, iter4 FA gather and iter7 LDS are
-   closed with measured reasons. Two cheap probes decide the order:
-   (a) 64K q8_0 vs f16 KV + trace, to test whether the top-k mask is really
-   skipped (turns FA's sparse variant from +3-7% speculation into a target);
-   (b) 16K `-ot` removed vs kept + one trace, to attribute the ~185 ms/pass
-   (9.5%) non-kernel gap (PLE on CPU is the suspect, H1). Do (b) at 16K only;
-   (a) at 64K, bounded, `UM=0`. Do not start iter8 before those two.
+1. **Bottleneck analysis is done and reconciled:
+   `results/BOTTLENECK-ANALYSIS-2026-12-12.md` (§14) +
+   `results/RECONCILE-2026-12-12.md`. Pick iter8 from it.** Ranking (share of wall
+   16K/64K, expected e2e): (1) **FA long-KV efficiency**, 20.5%/49.7%, **22.4% of
+   decode** (top decode kernel, 12.68 ms/token), +2.1..4.1%/+5.0..9.9%, med-low
+   confidence, high risk (256 VGPR + spills; iter4's FA attempts regressed);
+   (2) **`concat_non_cont`** 2.0%/1.2%, +1.1..1.4%, **high** confidence, 1 day,
+   bit-exact; (3) **q8_0 `m=260 k=8192`** 4.0%/2.2%, +1.0..1.4%, med.
+   `dsv4_hc_pre` is at 1.11x Vulkan parity (~10% left) and is **dropped**; the
+   host/PLE gap (H1) is **demoted**: 1.1% steady state, backend-independent
+   (VK 110 ms vs HIP 115 ms), boundary-only on the sync-bracketed pass, no PLE
+   transfer. MoE, dense GEMMs, iter4 FA gather and iter7 LDS are closed with
+   measured reasons.
+   **Trace rule:** no rocprofv3 deeper than 16K on this host (a 64K trace
+   hard-crashed the machine on 2026-12-12 08:32); the runbook is capped and
+   refuses >16384 (`b5a3a07911`). 64K/128K are e2e-only, bounded, `UM=0`.
+   Remaining safe probe for rank #7 (f16 KV sparse): one **16K f16 trace** plus
+   a **64K f16 e2e with no profiler**, then `r16`/`r64`; do not run the old 64K
+   trace.
 2. **iter7 is landed locally; iter6 is closed and also kept local. No PRs for
    either** (user chose iter7 over a PR for iter6). Evidence:
    `results/TUNING-VERDICT-iter7.md`, `results/iter7-gdn-unfuse.patch`,
