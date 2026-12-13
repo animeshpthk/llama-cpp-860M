@@ -133,6 +133,29 @@ tuning stays in `main`/`igpu` as a patch.
       hit is per-dispatch inside the traced process, ~11 % at 16K with 119k
       dispatches, and language-independent). 
 
+## 4b. Maintenance & tracking (do not let these rot)
+
+- [ ] `bench/sync_upstream.sh` weekly (and before every rebuild): merged -> retire
+      the patch from `patches/series` + `manifest.tsv`, changed -> refresh, missing
+      -> investigate. This is the only thing that keeps the series honest; #34371
+      is the next one likely to merge.
+- [ ] Track **issue #17726** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Filed upstream,
+      do not duplicate, no local action until it moves.
+- [ ] Worktree / branch hygiene: 12 `src/llama-*` worktrees plus the `arm-*` arms.
+      Prune anything a doc does not reference; `bench/cleanup_branches.sh` exists.
+      Keep `llama-igpu` (release), `llama-gdn` (GDN work), `llama-latest` (stock
+      A/B). Removed 2026-12-13: `llama-p2test` (temporary replay test).
+- [ ] `results/logs/` is legacy: new runs go to `results/runs/<TAG>/` with
+      `summary.tsv`. Rotate or compress the old logs rather than growing that dir.
+- [ ] FA byte-side work (in-place dequant, SoA) from
+      `bench/results/FA-BACKEND-GAP-2026-12-12.md` §3 is still **open** ("§2 does
+      not rule it out"). Revisit only if FA is the target again (fusion 1a-1e
+      comes first).
+- [ ] After the next tag: re-baseline `BENCHMARKS.md`. HIP moves (+4.8 % at 16K,
+      +4.0 % at 64K from the GDN port), Vulkan does not, so the HIP-vs-Vulkan
+      table and the README headline both change. Also decide whether Vulkan stays
+      a co-equal target now that HIP leads at both depths.
+
 ## 5. Release duties
 
 - `igpu` is a rolling autobuild: upstream/master + `patches/series` (now **6**
