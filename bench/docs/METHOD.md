@@ -161,6 +161,12 @@ output layout are in `bench/README.md`. What this document owns is the protocol
 around it: the `pp2048` headline shape, same-batch pairing, the KLD cap, and the
 traps below.
 
+- **`-r 3` under-reports short rows; the suite uses `-r 5`.** A `pp2048@16K`
+  rep is ~7 s, so reps 1-2 are still on the clock ramp. The median of 3 is the
+  2nd sample (inside the ramp), the median of 5 is the 3rd (steady). Measured
+  2026-12-13: the same row gave 283.72 +/-18.99 at `-r 3` and 298.71 +/-0.69 at
+  `-r 5`, a 5.3 % difference. Long rows (128K) are less affected because the
+  ramp is a smaller share of the rep.
 ## Known measurement traps
 
 - **The recorded mean sclk is diluted by the model load.** The sampler runs for

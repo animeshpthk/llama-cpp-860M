@@ -880,7 +880,7 @@ def main() -> None:
     su.add_argument("--pp", type=int, default=PP)
     su.add_argument("--tg", type=int, default=128)
     su.add_argument("--dev", default=DEV)
-    su.add_argument("--reps", type=int, default=REPS)
+    su.add_argument("--reps", type=int, default=5)
     su.add_argument("--host", action="store_true", help="no ROCm: stock/host build")
     su.add_argument("--container", action="store_true", help="force distrobox")
     su.add_argument("--bundle", action="store_true", help="force the bundle")
