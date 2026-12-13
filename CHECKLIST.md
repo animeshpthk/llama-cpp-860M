@@ -87,6 +87,11 @@ tuning stays in `main`/`igpu` as a patch.
 - [x] Indexer kernel: closed, near roof (40-46 % of the 2.45 TF f32 peak);
       harness kept in `bench/tools/ixbench`.
 - [x] Strix tree transfer: closed, do not adopt (slower prefill at every depth).
+- [ ] Optional maintenance: fold the four runners into one CPython driver
+      (`subprocess` argument lists, structured summary). **Not** for speed - the
+      tracing hit is per-dispatch inside the traced process (~11 % at 16K with
+      119k dispatches) and is language-independent. Only if bash quoting bugs
+      keep costing runs. `kld_upstream.sh` / `check_igpu_release.sh` stay. 
 
 ## 5. Release duties
 
