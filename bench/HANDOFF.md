@@ -9,6 +9,14 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 **Start here.** iter9 is closed and shipped. The indexer prefill experiment is
 closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
 
+*Next work order (user decision 2026-12-13)*:
+1. fusion as a technique everywhere (prefill + decode, every opportunity),
+   KLD-gated; map in `bench/results/FUSION-INVENTORY-2026-12-13.md`
+   (23 % of prefill is non-matmul small kernels; ranked rules 1-5);
+2. then decode tuning (strix +17 %, fusion/launch map in `STRIX-OPS`);
+3. then extract the upstreamable pieces as one branch per change
+   (`pr/<name>`, evidence in the commit) so a PR is a rebase + one test run.
+
 *Prefill (CLOSED 2026-12-13)* — evidence
 `bench/results/PREFILL-INDEXER-ROOF-2026-12-13.md`.
 - Roof: hparams are head_count 4, key_length 128, top_k 2048, kpool 4 on 11 of
@@ -23,10 +31,18 @@ closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
 - Why: the indexer is 1.1 % of the 16K prompt and **4.4 % of 64K**; even an
   infinitely fast kernel is worth 4.4 % there. Selection total (indexer + top-k)
   is 8 % of 64K and ~51 % of the 12 % depth loss.
-- **Still unexplained: ~6 % of the depth loss** (124 ms per 512-token ubatch from
-  16K to 64K, untraced 1920 -> 2173 ms). Prime suspect: the sparse FA row gather,
-  the only other depth-touching path. Probe if prefill is resumed: untraced
-  pp2048 at d = 16K / 32K / 48K / 64K, looking for linear-in-depth vs a knee.
+- **Depth loss re-measured 2026-12-13**: it is ~8-9 %, not 12 % (16K 269.3 ->
+  64K 243.1 t/s, saturating by 48K; a warm 16K repeat is 1.9 % slower than a cold
+  one, so the box drifts). Selection is 63 % of it, ~3 pp unexplained. Against
+  stock upstream the curve is the whole story: stock Vulkan loses 34.9 %
+  (234.9 -> 153.0) where we lose 10 % - evidence
+  `bench/results/DEPTH-VS-STOCK-2026-12-13.md`.
+- **GDN chunked prefill is IN SERIES 2026-12-13** as `hip-gdn-chunk-rdna35.patch`
+  (6th patch): op 3925 -> 1176 us (3.3x), pp2048 16K 267.9 -> 280.8 (+4.8 %),
+  64K 241.2 -> 250.8 (+4.0 %), KLD at floor (mean -9e-6, top-p 100 %). Env
+  `GGML_GDN_CHUNK=0`. Evidence `bench/results/GDN-CHUNK-PORT-2026-12-13.md`.
+  Its e2e is a level shift, not a curve fix (GDN share falls 11.0 -> 9.0 % with
+  depth).
 
 *Prefill, open lever: GDN (2026-12-13)* — strix's gated-delta-net prefill is
 **2.3x faster at our shape** (op level, `test-backend-ops perf -o
@@ -46,7 +62,8 @@ launch-count reduction, not a faster kernel
 one activation read, gate+up+SiLU+expert reduction in one launch, `_fq` halving
 the type-8 launch count (14,210 vs our 28,420).
 
-*Release*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches) is
+*Release*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches; the
+series is now 6 with `hip-gdn-chunk-rdna35`, which ships in the next tag) is
 tagged, CI green, `src/llama-igpu` built at it. Numbers in `BENCHMARKS.md`.
 Re-run `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the
 next upstream move.
