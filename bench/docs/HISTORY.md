@@ -1063,3 +1063,24 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
   deleted; `kld_upstream.sh` and `check_igpu_release.sh` ported to
   `tools/kld_gate.py` and `tools/igpu_release.py`. strix kept as branch
   `gfx1152-retune` (`src/llama-strix`) for decode mining.
+
+## 2026-12-13: the HIP decode collapse was the quantized-KV dense fallback
+
+- **Trace**: `run.py p --tg` (new) at 8K and 16K plus `GGML_VK_PERF_LOGGER=1` at
+  the same depths. Only attention grows with depth: HIP `flash_attn_ext_vec`
+  767 -> 1492 us/call (7.7 -> 14.9 ms/token), Vulkan `FLASH_ATTN_EXT` 173 -> 272,
+  every matmul/GDN class flat. With **f16 KV** HIP switches to
+  `flash_attn_tile` at 68.5 us/call, so the kernel exists and is 21x cheaper.
+- **Cause**: `#32741`'s `fattn.cu` keeps a quantized K/V decode on the vector
+  kernel unless GQA >= 12 (tuned on gfx908/gfx1100/gfx1201). This model is GQA 8,
+  so q8_0 decode ran the dense O(n_kv) kernel, re-reading shared K/V 8x.
+- **Fix** (7th patch): on RDNA3.5 the threshold is 8. Same-binary A/B
+  (`GGML_CUDA_FA_TILE_DECODE=12` control): `tg128` 8K 18.22 -> 20.33, 16K 15.78
+  -> 20.03, 64K 8.58 -> 18.32 t/s. Prefill unchanged (294.8 vs 295.7 at 16K).
+  12K decode-shaped PPL (`run.py ppl --ub 1`) 4.7780 -> 4.7672, the tile arm
+  being the more accurate one.
+- **Harness**: `run.py p` gained `--tg`/`--kv`/`--env`; `trace_bins.py --decode`
+  sums the trailing per-token bins; `tools/vk_perf.py` parses the Vulkan logger;
+  `run.py ppl` runs perplexity with an explicit ubatch for decode-path checks.
+  `run.py p` now picks `*_kernel_trace.csv` (rocprofv3 also emits agent info).
+  Evidence: `results/DECODE-FA-GATE-2026-12-13.md`.

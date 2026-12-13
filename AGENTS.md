@@ -120,6 +120,12 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
      full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
      use a top-k approximation.
+   - **Decode-path numeric check.** The KLD gate batches 512 tokens, so a change
+     that only selects a different kernel when `n_tokens == 1` is invisible to it.
+     Gate those with `bench/run.py ppl --ub 1` at a depth where the path is
+     active (e.g. `--ctx 12288` for a gate at `n_kv >= 8192`); it decodes every
+     token and needs no logits file, so the full-vocab cap above does not apply.
+     A 7th-patch example: 12K decode PPL 4.7780 (control) vs 4.7672 (tile).
    - **The custom KLD harness was removed** (2026-12-13; formerly `kld_full.py`,
      `kld_recompute.py`, `kld_corpus.py`, `quality_gate.py`, `noise_floor.py`,
      `run_kld_*`; recover from git history if ever needed). Do not use it as a

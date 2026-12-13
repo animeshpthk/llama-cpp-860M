@@ -8,15 +8,24 @@ gives N different depths *inside one run* with no cross-run drift.
 
 Usage:
   trace_bins.py CSV [--qsa 11] [--tokens 512] [--json]
+  trace_bins.py CSV --decode [--qsa 10] [--steps N]
 
 Bins are cut at the QSA indexer calls: a graph issues exactly one per QSA layer,
 so every --qsa calls start a new ubatch.
+
+--decode is for a `tg` trace: the KV depth is constant inside the run, so bins
+are per token, not per depth. The trace still contains the warmup and the depth
+fill, which are the leading bins; llama-bench always finishes with `n_gen` decode
+steps, so --steps keeps the last N bins (the `tg` count) and per-kernel time is
+summed over them. The per-bin table printed first shows the split. Compare two
+depths by running this on each trace and diffing the kernel table.
 """
 
 import argparse
 import collections
 import csv
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -54,11 +63,27 @@ def classify(name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
-    ap.add_argument("--qsa", type=int, default=11, help="indexer calls per ubatch (QSA layers)")
+    ap.add_argument(
+        "--qsa", type=int, default=10, help="indexer calls per graph (QSA layers; Qwen4-35B-A3B=10)"
+    )
     ap.add_argument(
         "--tokens", type=int, default=512, help="tokens per ubatch, for the n_kv column"
     )
     ap.add_argument("--json", action="store_true")
+    ap.add_argument(
+        "--decode",
+        action="store_true",
+        help="tg trace: keep short bins (per token) and aggregate per kernel",
+    )
+    ap.add_argument(
+        "--steps",
+        type=int,
+        default=0,
+        help="decode mode: keep the last N bins (default: all short)",
+    )
+    ap.add_argument(
+        "--max-bin-ms", type=float, default=500.0, help="cutoff when --steps is 0 (default 500 ms)"
+    )
     a = ap.parse_args()
 
     with Path(a.csv).open() as fh:
@@ -72,6 +97,7 @@ def main():
     bounds = [ix[i] for i in range(0, len(ix) - a.qsa + 1, a.qsa)]
     per = collections.defaultdict(collections.Counter)
     calls = collections.defaultdict(collections.Counter)
+    kern = collections.defaultdict(collections.Counter)
     for r in rows:
         s = int(r["Start_Timestamp"])
         b = 0
@@ -88,6 +114,7 @@ def main():
         dur = (int(r["End_Timestamp"]) - s) / 1e6
         per[b][classify(r["Kernel_Name"])] += dur
         calls[b][r["Kernel_Name"]] += 1
+        kern[b][r["Kernel_Name"]] += dur
 
     labels = [c for c, _ in CLASSES] + ["other"]
     out = []
@@ -96,6 +123,45 @@ def main():
         for lab in labels:
             row[lab] = per[b][lab]
         out.append(row)
+
+    if a.decode:
+        bins = sorted(per)
+        if a.steps:
+            keep = bins[-a.steps :]
+        else:
+            keep = [b for b in bins if sum(per[b].values()) <= a.max_bin_ms]
+        if not keep:
+            sys.exit(f"no decode bins under {a.max_bin_ms:g} ms: is this a tg trace?")
+        print(f"# bins: {len(bins)} total, keeping {len(keep)} (last {a.steps or 'short'})")
+        for b in bins:
+            mark = "*" if b in keep else " "
+            print(
+                f"# {mark} bin {b:3d} {sum(per[b].values()):9.1f} ms "
+                f"{sum(calls[b].values()):6d} kernels"
+            )
+        total = collections.Counter()
+        count = collections.Counter()
+        for b in keep:
+            for name, dur in kern[b].items():
+                total[name] += dur
+                count[name] += calls[b][name]
+        bins_total = sum(sum(per[b].values()) for b in keep)
+        print(
+            f"# {len(keep)} decode bins, median {statistics.median([sum(per[b].values()) for b in keep]):.1f} ms/bin"
+        )
+        print(f"{'kernel':48s} {'calls':>8} {'mean_us':>9} {'total_ms':>9} {'%':>6}")
+        for name, dur in total.most_common():
+            print(
+                f"{name[:48]:48s} {count[name]:8d} {dur / count[name] * 1000:9.1f} "
+                f"{dur:9.1f} {100 * dur / bins_total:6.1f}"
+            )
+        print(f"{'TOTAL':48s} {sum(count.values()):8d} {'':9s} {bins_total:9.1f} {100.0:6.1f}")
+        print()
+        by_class = collections.Counter()
+        for name, dur in total.items():
+            by_class[classify(name)] += dur
+        print("by class: " + "  ".join(f"{k}={v:.1f} ms" for k, v in by_class.most_common()))
+        return
 
     if a.json:
         print(json.dumps(out, indent=1))

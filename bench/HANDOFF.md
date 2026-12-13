@@ -6,9 +6,9 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 
 ## Compaction state (2026-12-13, final)
 
-**Start here.** `CHECKLIST.md` is a scratchpad of open work; section 1 (decode
-profiling) is active. Durable facts live here, in `BENCHMARKS.md`, `AGENTS.md`
-and `HISTORY.md`.
+**Start here.** `CHECKLIST.md` is a scratchpad of open work; section 2 (fusion)
+is next, section 3 (decode tuning) is open but no longer urgent. Durable facts
+live here, in `BENCHMARKS.md`, `AGENTS.md` and `HISTORY.md`.
 
 *Bench standard*: the `gpu-first` TuneD profile - 65 W package ceiling, CPU boost
 capped at 3.5 GHz - mapped onto PPD `balanced`; `bench/host/` holds the profile
@@ -23,8 +23,8 @@ Python: `tools/kld_gate.py`, `tools/igpu_release.py`; the remaining shell is
 `build_igpu.sh`, `igpu_update.sh`, `sync_upstream.sh`.
 
 *Published matrix* (`cfg1214r5`, base `d6affb538`): ours = `src/llama-fork-dual`
-(series head `582c70551`), reference = `src/llama-upstream-dual` (no patches),
-both dual-backend, same day.
+(series head `14c8f565c`, 7 patches), reference = `src/llama-upstream-dual` (no
+patches), both dual-backend, same day.
 
 | `pp2048` | ours HIP | upstream HIP | ours VK | upstream VK |
 |---|---:|---:|---:|---:|
@@ -37,16 +37,22 @@ KLD vs upstream is at the control floor on both backends (HIP -9e-6 max 1e-6,
 Vulkan -0 max 5.5e-5, top-p 100 %); the 0.0236 HIP-vs-Vulkan and ~0.030 q8->q4
 rows are identical in the unpatched build. Tables in `BENCHMARKS.md`.
 
-*Next: decode profiling* (checklist section 1). HIP decode is the worst number:
-`tg128` 18.2 / 15.4 / 8.6 t/s at 8K/16K/64K against Vulkan 21.3 / 20.9 / 19.2,
-and identical in the upstream build, so it is not our patches. Upstream HIP has
-no #32741 and still lands at 8.6 at 64K, which rules sparse out; 1b is a 16K
-trace to name the HIP cost that scales with KV (indexer/top-k, q8_0
-dequant/gather, or dense FA at depth). Evidence
-`results/DECODE-DEPTH-2026-12-13.md`.
+*Decode fixed* (7th patch). HIP decode was collapsing with depth because a q8_0
+KV cache kept the **dense vector** FA kernel: the sparse tile is gated off for
+quantized K/V below GQA 12 (#32741, tuned on gfx1100/gfx1201) and this model is
+GQA 8. The trace showed `flash_attn_ext_vec` at 767/1492 us/call at 8K/16K,
+linear in KV, while f16 KV switched to `flash_attn_tile` at 68.5 us. Lowering
+the threshold for RDNA3.5 at `n_kv >= 8192` gives `tg128` **20.33 / 20.03 /
+18.32 t/s** at 8K/16K/64K (control 18.22 / 15.78 / 8.58), against Vulkan's
+21.28 / 20.92 / 19.18. Prefill unchanged; 12K decode-shaped PPL 4.7780 ->
+4.7672. Env `GGML_CUDA_FA_TILE_DECODE` is the A/B. Evidence
+`results/DECODE-FA-GATE-2026-12-13.md`. The old "sparsity is ruled out" note in
+`results/DECODE-DEPTH-2026-12-13.md` was about the **prefill** sparse patch; in
+decode the tile is the right kernel once the gate is fixed.
 
 *Shipped tag*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches +
-CI) predates the GDN patch; the series is 6 and ships in the next tag. Its rows
+CI) predates the GDN and decode-tile patches; the series is 7 and ships in the
+next tag. Its rows
 were measured under `balanced` with `-r 3` and are history only.
 
 *Gotchas*: `run0` cannot exec a script under `/var/home` (rc=203) - use an
@@ -179,9 +185,10 @@ profile, base `d6affb538`): ours vs upstream master at `pp2048` is +12.6 % / +8.
 % / +71.5 % / +137 % on HIP at 0/16K/64K/128K, and +1.0 / +1.9 / +32.6 / +46.9 %
 on Vulkan; depth loss 16K->64K is 10.1 % (HIP) and 11.5 % (Vulkan) against
 upstream's 43 % / 44 %. KLD vs upstream is at the control floor on both backends
-(HIP -9e-6 max 1e-6, Vulkan -0 max 5.5e-5, top-p 100 %). Decode: ours == upstream
-(HIP 15.4 -> 8.6 t/s from 16K to 64K, Vulkan 20.9 -> 19.2), so the HIP decode
-deficit is a backend defect, not a patch (checklist section 1).
+(HIP -9e-6 max 1e-6, Vulkan -0 max 5.5e-5, top-p 100 %). Decode: HIP 20.3 / 20.0 /
+18.3 t/s at 8K/16K/64K against Vulkan 21.3 / 20.9 / 19.2 (7th patch; the old
+15.4 -> 8.6 collapse was the q8_0 dense-vec fallback). Upstream HIP still
+collapses, so the fix is ours.
 
 ## Branch model
 

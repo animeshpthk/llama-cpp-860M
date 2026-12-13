@@ -8,9 +8,10 @@
   run.py b abs  TAG BIN DEPTH  [--pp N --tg N --dev D --reps N --host --env K=V --note S]
   run.py suite  TAG BIN  [--depths 16384,65536,131072] [same b options]   # depth ladder
   run.py b pair TAG BIN_A BIN_B DEPTH  [same options]        # A B B A, order-reversed
-  run.py p      TAG BIN DEPTH  [--pp N --qsa N --tokens N]   # rocprofv3 + ubatch bins
+  run.py p      TAG BIN DEPTH  [--pp N --tg N --qsa N --kv T]  # rocprofv3 kernel trace
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
   run.py k      TAG BASE TEST  [--env-base K=V --env-test K=V --ctx N --chunks N]
+  run.py ppl    TAG PERPLEXITY [--ctx N --chunks N --ub N --env K=V]  # plain PPL, decode check
   run.py bundle OUT [BIN_DIR]  [--arch gfx1152]              # self-contained ROCm runtime
 
 Why Python and not shell: the two harness failures we had were shell argument
@@ -139,12 +140,19 @@ def bin_sha(binary: str) -> str:
     if not os.path.exists(os.path.join(d, ".git")):
         return "-"
     try:
-        return subprocess.run(
+        sha = subprocess.run(
             ["git", "-C", d, "rev-parse", "--short=12", "HEAD"],
             capture_output=True,
             text=True,
             check=True,
         ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "-C", d, "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        return sha + ("+dirty" if dirty else "")
     except subprocess.CalledProcessError:
         return "-"
 
@@ -234,7 +242,9 @@ def execute(
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w") as log:
         try:
-            rc = subprocess.run(inner, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
+            rc = subprocess.run(
+                inner, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
+            ).returncode
         except subprocess.TimeoutExpired:
             rc = 124
     if rc != 0:
@@ -536,7 +546,8 @@ def cmd_profile(args) -> None:
             f"refusing a trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12"
         )
     d = run_dir(args.tag)
-    pref = os.path.join(d, f"trace-pp{args.pp}@d{args.depth}")
+    shape = f"tg{args.tg}@d{args.depth}" if args.tg else f"pp{args.pp}@d{args.depth}"
+    pref = os.path.join(d, f"trace-{shape}")
     for f in os.listdir(d):
         if f.startswith(os.path.basename(pref)) and f.endswith(".csv"):
             os.remove(os.path.join(d, f))
@@ -556,10 +567,10 @@ def cmd_profile(args) -> None:
             args.bin,
             "-m",
             MODEL,
-            *lb_flags(args.depth, args.pp, 0, args.dev, 1),
+            *lb_flags(args.depth, 0 if args.tg else args.pp, args.tg, args.dev, 1, args.kv),
         ],
         runtime=RUNTIME_CONTAINER,
-        extra_env=[],
+        extra_env=list(args.env or []),
     )
     sampler.stop_flag.set()
     sampler.join(timeout=2)
@@ -568,6 +579,8 @@ def cmd_profile(args) -> None:
     csv = sorted(
         f for f in os.listdir(d) if f.startswith(os.path.basename(pref)) and f.endswith(".csv")
     )
+    # rocprofv3 also writes an *_agent_info.csv; only the kernel trace has kernels
+    csv = [f for f in csv if "kernel_trace" in f] or csv
     if not csv:
         die(f"no csv produced for {pref}")
     out = pref + ".txt"
@@ -586,7 +599,8 @@ def cmd_profile(args) -> None:
                 "--qsa",
                 str(args.qsa),
                 "--tokens",
-                str(args.tokens),
+                "1" if args.tg else str(args.tokens),
+                *(["--decode", "--steps", str(args.tg)] if args.tg else []),
             ],
             stdout=fh,
         )
@@ -596,7 +610,7 @@ def cmd_profile(args) -> None:
         date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         tag=args.tag,
         kind="trace",
-        shape=f"pp{args.pp}@d{args.depth}",
+        shape=shape,
         device=args.dev,
         reps=1,
         value=csv[0],
@@ -648,7 +662,7 @@ def cmd_op(args) -> None:
     )
 
 
-def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None) -> list[str]:
+def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None, ub: int = 512) -> list[str]:
     flags = [
         "-m",
         MODEL,
@@ -671,7 +685,7 @@ def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None) -> list[st
         "-ot",
         "per_layer_token_embd=CPU",
         "-ub",
-        "512",
+        str(ub),
         "-ctk",
         kv,
         "-ctv",
@@ -774,6 +788,49 @@ def cmd_kld(args) -> None:
     )
 
 
+def cmd_ppl(args) -> None:
+    """Plain perplexity with an explicit ubatch, for what the KLD gate misses.
+
+    The KLD gate runs prefill-shaped batches (512 tokens), so a change that only
+    picks a different kernel when n_tokens == 1 is invisible to it. `-ub 1`
+    decodes every token one at a time, which is the path under test.
+    """
+    d = run_dir(args.tag)
+    log = os.path.join(d, f"ppl-ctx{args.ctx}-ub{args.ub}-chunks{args.chunks}.log")
+    rc = execute(
+        log,
+        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, args.ub)],
+        runtime=runtime_of(args),
+        extra_env=list(args.env or []),
+        timeout=args.timeout,
+    )
+    if rc != 0:
+        die(f"ppl run failed, see {log}")
+    m = re.search(r"Final estimate: PPL = ([0-9.]+) \+/- ([0-9.]+)", Path(log).read_text())
+    if not m:
+        die(f"could not parse PPL from {log}")
+    value, sd = m.group(1), m.group(2)
+    print(
+        f"{args.tag} ppl ctx{args.ctx} ub{args.ub} chunks{args.chunks} "
+        f"{args.dev or ''} -> {value} +/- {sd}"
+    )
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="ppl",
+        shape=f"ctx{args.ctx}-ub{args.ub}-chunks{args.chunks}",
+        device=args.dev or "GPU",
+        reps=args.chunks,
+        value=value,
+        sd=sd,
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk="",
+        note=f"env={','.join(args.env or ['none'])}",
+    )
+
+
 def cmd_bundle(args) -> None:
     """Assemble a self-contained ROCm user-mode runtime (checklist 0a).
 
@@ -873,8 +930,8 @@ def main() -> None:
             action="store_true",
             help="force the self-contained bundle (default when present)",
         )
-        p.add_argument("--env", action="append", metavar="K=V")
         p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+        p.add_argument("--env", action="append", metavar="K=V")
         p.add_argument("--note", default="")
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")
@@ -903,9 +960,14 @@ def main() -> None:
     p.add_argument("bin")
     p.add_argument("depth", type=int)
     p.add_argument("--pp", type=int, default=PP)
+    p.add_argument(
+        "--tg", type=int, default=0, help="trace decode (tg N tokens) instead of prefill"
+    )
     p.add_argument("--dev", default=DEV)
-    p.add_argument("--qsa", type=int, default=11)
+    p.add_argument("--qsa", type=int, default=10, help="indexer calls per graph (Qwen4 = 10)")
     p.add_argument("--tokens", type=int, default=512)
+    p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    p.add_argument("--env", action="append", metavar="K=V")
 
     o = sub.add_parser("op", help="test-backend-ops perf")
     o.add_argument("tag")
@@ -945,6 +1007,19 @@ def main() -> None:
         sub_p.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
         sub_p.add_argument("--bundle", action="store_true", help="force the bundle")
 
+    pp = sub.add_parser("ppl", help="perplexity (llama-perplexity binary) with an explicit ubatch")
+    pp.add_argument("tag")
+    pp.add_argument("bin")
+    pp.add_argument("--ctx", type=int, default=512)
+    pp.add_argument("--chunks", type=int, default=4)
+    pp.add_argument("--ub", type=int, default=1, help="ubatch per step; 1 decodes every token")
+    pp.add_argument("--kv", default="q8_0")
+    pp.add_argument("--dev", help="backend device (needed on a dual-backend binary)")
+    pp.add_argument("--env", action="append", metavar="K=V")
+    pp.add_argument("--timeout", type=int, default=7200)
+    pp.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
+    pp.add_argument("--bundle", action="store_true", help="force the bundle")
+
     bu = sub.add_parser("bundle", help="self-contained ROCm runtime next to a HIP build")
     bu.add_argument("out")
     bu.add_argument("bins", nargs="?", default=os.path.join(ROOT, "src/llama-igpu/build/bin"))
@@ -967,6 +1042,8 @@ def main() -> None:
         cmd_op(a)
     elif a.cmd == "k":
         cmd_kld(a)
+    elif a.cmd == "ppl":
+        cmd_ppl(a)
     elif a.cmd == "bundle":
         cmd_bundle(a)
 

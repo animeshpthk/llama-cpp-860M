@@ -29,9 +29,10 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 bench/run.py b abs  TAG BIN DEPTH          # one number
 bench/run.py suite  TAG BIN                # 16K + 64K + 128K ladder for one binary
 bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
-bench/run.py p      TAG BIN DEPTH          # rocprofv3 trace + ubatch bins (<= 16K)
+bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --tg traces decode)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
+bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-shaped PPL
 ```
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
@@ -117,7 +118,8 @@ a row. `results/logs/` is legacy and should not grow.
 |---|---|
 | `benv.py` | `.env` loader for machine paths |
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
-| `tools/trace_bins.py` | bins a trace by ubatch (`run.py p` calls it) |
+| `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
+| `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |
 | `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |

@@ -25,7 +25,8 @@ same host, same day. Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.
 
 | other | value |
 |---|---:|
-| decode `tg128` 16K, Vulkan / HIP | 20.92 / 15.36 t/s |
+| decode `tg128` 16K, Vulkan / HIP | 20.92 / **20.03** t/s |
+| decode `tg128` 64K, Vulkan / HIP | 19.18 / **18.32** t/s |
 | KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
 | `FLASH_ATTN_EXT` ops, HIP | 4532/4532 |
 

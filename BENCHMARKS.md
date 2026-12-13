@@ -4,7 +4,8 @@ Numbers that this fork actually stands behind. Every row names the command that
 produced it, the config it was measured under, and the binary's commit. If a
 number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
-**Last updated: 2026-12-13** (suite `cfg1214r5`).
+**Last updated: 2026-12-13** (suite `cfg1214r5`; HIP decode rows from the
+7-patch build, same day).
 
 ## Host and shape
 
@@ -28,8 +29,8 @@ build. Run-to-run variance still exists; the `sd` is reported, not hidden.
 Both builds dual-backend (Vulkan + HIP), same upstream base `d6affb538`:
 
 - **upstream** — `src/llama-upstream-dual`, no patches
-- **ours** — `src/llama-fork-dual`, `patches/series` (6 patches) on the same base,
-  head `582c70551`
+- **ours** — `src/llama-fork-dual`, `patches/series` (7 patches) on the same base,
+  head `14c8f565c`
 
 Command: `bench/run.py suite cfg1214r5 --plan bench/suite.json --only prefill,tg`.
 
@@ -48,13 +49,22 @@ All rows within ±1.6 % sd except `pp2048@d0` ours HIP (±4.2, 1.0 %).
 
 | depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan |
 |---:|---:|---:|---:|---:|
-| 8K | 18.16 | 18.05 | **21.28** | 21.12 |
-| 16K | 15.36 | 15.85 | **20.92** | 20.43 |
-| 64K | 8.57 | 8.55 | **19.18** | 19.59 |
+| 8K | 20.33 | 18.05 | **21.28** | 21.12 |
+| 16K | 20.03 | 15.85 | **20.92** | 20.43 |
+| 64K | 18.32 | 8.55 | **19.18** | 19.59 |
 
-Our patches do not move decode: the same rows in the upstream build are within
-1-3 %, inside sd. The HIP deficit is a backend property, and it is present
-upstream without `#32741` — see `bench/results/DECODE-DEPTH-2026-12-13.md`.
+The Vulkan and upstream columns are the `cfg1214r5` run; the ours-HIP column is
+re-measured after the 7th patch (same day, `-r 5`, same profile), because that
+patch changes only decode. Command: `run.py b abs <tag> <bin> <depth> --pp 0
+--tg 128 --dev ROCm0 --reps 5`. Before it, ours HIP read 18.22 / 15.78 / 8.58
+and collapsed with depth.
+
+The collapse was the q8_0 decode falling back to the dense vector kernel: the
+sparse tile is gated off for quantized K/V below a GQA ratio of 12, tuned on
+gfx1100/gfx1201, and this model is GQA 8. On RDNA3.5 the gate now allows GQA 8
+at `n_kv >= 8192`; same-binary A/B with `GGML_CUDA_FA_TILE_DECODE=12` as the
+control gives +11.6 % / +26.9 % / +113.5 % at 8K/16K/64K. Evidence and the trace:
+`bench/results/DECODE-FA-GATE-2026-12-13.md`.
 
 ### Quality (upstream `llama-perplexity --kl-divergence`, `-c 512 --chunks 4`)
 
@@ -118,9 +128,10 @@ release history, not as a reference point.
 - **HIP leads Vulkan on prefill at every depth** in this build: +4.5 % at 0K,
   +5.2 % at 16K, +6.8 % at 64K, +3.6 % at 128K. The earlier "Vulkan ahead at
   64K" reading came from `pp512` and from the tagged build; do not reuse it.
-- **Decode is HIP's weak side**: 15.36 vs 20.92 t/s at 16K, 8.57 vs 19.18 at 64K,
-  and both numbers match upstream, so this is a backend defect to profile, not a
-  patch of ours to tune (`CHECKLIST.md` §1).
+- **HIP decode is now flat with depth** (20.33 / 20.03 / 18.32 t/s at 8K/16K/64K
+  against Vulkan's 21.28 / 20.92 / 19.18): a consistent 4-5 % gap instead of the
+  old 15 % at 8K and 55 % at 64K. The fix is the 7th patch; the residual is the
+  intrinsic vector-kernel gap and the non-attention kernels (`CHECKLIST.md` §3).
 - `#33585` (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape; it is a
   correctness fix, so the base is not pinned to recover the speed.
 - Prefill is not bandwidth-bound: 16K prefill moves 38 GB/s of the ~89 GB/s

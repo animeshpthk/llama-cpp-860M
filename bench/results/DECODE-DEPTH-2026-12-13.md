@@ -1,5 +1,11 @@
 # Decode falls with depth on HIP only, and it is not the sparse patch
 
+> **Resolved 2026-12-13** in `DECODE-FA-GATE-2026-12-13.md`: the cost was the
+> **dense vector** FA kernel, which q8_0 KV takes because the sparse tile is
+> gated off below GQA 12 (#32741); this model is GQA 8. The decode tile is the
+> right kernel — "sparse ruled out" below refers to the prefill sparse patch.
+> The fix is the 7th patch: 64K decode 8.58 -> 18.32 t/s.
+
 Question: why does `tg128` collapse on HIP (18.2 → 15.4 → 8.6 t/s at 8K → 16K →
 64K) while Vulkan stays flat (21.3 → 20.9 → 19.2)? Measured with
 `run.py suite cfg1214r5 --only prefill,tg`, `-r 5`, `gpu-first` profile.

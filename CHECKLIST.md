@@ -8,30 +8,7 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 `bench/docs/METHOD.md`. Current state: `HANDOFF.md`. Full plan history:
 `bench/docs/HISTORY.md`.
 
-## 1. Decode profiling — ACTIVE (decides what §2 and §3 do)
-
-HIP decode is the worst number we publish: `tg128` 18.2 / 15.4 / **8.6** t/s at
-8K / 16K / 64K, against Vulkan's 21.3 / 20.9 / 19.2. Our patches do not cause it
-(upstream HIP is 18.1 / 15.9 / 8.6, differences inside sd). Two components, and
-only one is depth: an intrinsic HIP-vs-Vulkan gap visible at 8K, and a HIP-only
-cost that grows with KV. Sparsity is *not* the second one (upstream HIP has no
-`#32741` and collapses identically).
-
-- [x] 1a. Intrinsic gap measured: `tg128` at 8K is 18.1 (HIP) vs 21.2 (Vulkan),
-      ~15 %, and identical in both builds (decode rows differ by <=3 %, inside sd).
-      The depth cost is HIP-only and also build-independent: +62 ms/token from
-      8K to 64K on HIP, +4 ms on Vulkan. **Because upstream HIP has no #32741
-      and still lands at 8.5 t/s at 64K, the sparse patch is not the cause**;
-      "gate sparse on `n_tokens > 1`" is dead.
-- [ ] 1b. One HIP trace at 16K (`run.py p`, <= 16K limit), bucketed by kernel,
-      plus one Vulkan `GGML_VK_PERF_LOGGER=1` decode run at the same depth.
-      Look for a HIP cost that scales with KV: indexer/top-k selection, q8_0 KV
-      dequant/gather, or the dense FA kernel at depth - not attention sparsity.
-- [ ] 1c. Decide from 1a/1b: gate sparse on `n_tokens > 1`, a decode-shaped
-      sparse kernel, dense + gather, or work the non-attention kernels if the gap
-      is already there at 8K. Write the decision here, then it moves to §3.
-
-## 2. Fusion as a technique, everywhere (prefill) — after §1
+## 2. Fusion as a technique, everywhere (prefill)
 
 Map: `bench/results/FUSION-INVENTORY-2026-12-13.md`. One rule per patch, env
 gate `GGML_CUDA_FUSE_<name>=0/1`, same-binary A/B at 16K + 64K + decode, KLD at
@@ -50,13 +27,22 @@ ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
 - [ ] 2e. `cpy_scalar` / `mm_ids_helper<8>` bookkeeping. Low value.
 - [ ] 2f. Does Vulkan need any of these rules? `fusion.cu` is CUDA/HIP only.
 
-## 3. Decode tuning — after §1 names the defect
+## 3. Decode tuning — after the collapse fix (7th patch)
+
+HIP decode now reads 20.33 / 20.03 / 18.32 t/s at 8K/16K/64K against Vulkan's
+21.28 / 20.92 / 19.18: a consistent 4-5 %, not the old 15 %/55 %. The residual is
+the intrinsic vector-kernel gap and the non-attention kernels
+(`results/DECODE-FA-GATE-2026-12-13.md`).
 
 - [ ] 3a. `_fq` split: halve the type-8 matvec launches (28,420 -> 14,210).
 - [ ] 3b. Grouped single-column matvecs sharing one activation read.
 - [ ] 3c. Routed-expert fusion: gate+up+SiLU+reduce in one launch.
 - [ ] 3d. Measure what #33868 and the GDN cache fusion already give us at decode
       before adding anything.
+- [ ] 3f. The sparse tile is now the decode kernel; check whether `n_kv_max`
+      (the selection size) and `V_cols_per_iter` leave throughput on the table at
+      16K/64K, and whether the whole-cache f16 conversion can be narrowed to the
+      selected rows (it is ~1 ms/token of the ~44 at 16K).
 - [ ] 3e. Mine strix's decode commits (kept at `src/llama-strix`, branch
       `gfx1152-retune`): MoE decode fusion, grouped single-column matvecs, fused
       GDN decode chain, Qwen4 fixed-grid short-row matvec. Bisect by area on our
