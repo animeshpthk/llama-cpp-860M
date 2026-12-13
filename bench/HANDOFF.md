@@ -1,34 +1,48 @@
 # HANDOFF — current state
 
-Updated **2026-12-12**. Entry point after a context compaction. Read this, then
-`docs/METHOD.md` (stable method), `docs/TUNING-ROLES.md` (loop contract), and
-`docs/HISTORY.md` (append-only history).
+Updated **2026-12-13**. Entry point after a context compaction. Read this, then
+`bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
+(loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-12)
+## Compaction state (2026-12-13)
 
-**Start here after compaction** — two independent tracks:
+**Start here.** iter9 is closed and shipped. Open work: one prefill experiment
+(two steps) and one parked decode track.
 
-- *Research:* read `results/iter9-PLAN-INPUT.md`, run `bash bench/run_ws_sweep.sh`,
-  apply its decision rule (capacity vs per-iteration latency), then open iter9
-  with fan-out planning (3 lenses + master planner).
-- *Release:* **done 2026-12-12** — `igpu-20261212` (`bf20001a4`) is pushed and
-  the release worktree is built at the tag (dual backend, both devices). Re-run
-  `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the next
-  upstream move.
+*Prefill (active)* — the 64K depth loss is our indexer, not attention.
+Evidence `bench/results/PREFILL-SCALING-2026-12-13.md`.
 
+- Step 1: read the model's indexer hparams (`indexer_n_head`,
+  `indexer_head_size`, `indexer_top_k`, `indexer_kpool`) and compute the roof
+  for `lightning_indexer_kernel_tile`. Measured: 243 ms in the 16K prefill
+  window, 63 calls, ~3.9 ms/call; ~1 s at 64K, which is the 12 % depth loss
+  (ours 268.3 -> 235.7 t/s, theirs 224.8 -> 216.8).
+- Step 2: if far from the roof, tune that kernel. Target >= 5 % at 64K.
+- Stop: near the roof, or step 2 does not move >= 5 % -> switch to decode.
 
-- **Active focus: choose iter8** from `results/BOTTLENECK-ANALYSIS-2026-12-12.md`
-  (§14) and `results/RECONCILE-2026-12-12.md`, **corrected by
-  `results/FA-BACKEND-GAP-2026-12-12.md`**: at 64K Vulkan is +19.3 % over HIP
-  *dense* (174.97 vs 146.65); upstream's sparse gather is −1.5 % there; the
-  historical +13.7 % is the sparse-prefill layout patch, not the gather. The
-  entire 64K gap is FA: HIP 1.773 s / 3.1 TF vs Vulkan 1.219 s / 4.73 TF, and
-  non-FA is identical (1.719 vs 1.707 s). Bytes are ruled out on both backends
-  (f16 vs q8_0 KV: HIP 0 %, Vulkan 2.5 %). Both use matrix cores (HIP WMMA,
-  Vulkan coopmat1). iter8 target: HIP FA 3.1 → 4.5 TF, ~+17.5 % at 64K,
-  developed on the 16K per-call number (43.0 → ~29 ms). Sparse is second (it
-  needs the ncols1=1 layout, which HIP already pins); `concat_non_cont` stays
-  the safe +1.2 %.
+*Decode (parked, after prefill)*: strix is +17 % (18.70 vs 15.95 t/s at 16K).
+It is fusion and launch-count reduction, not a faster kernel
+(`bench/results/STRIX-OPS-2026-12-13.md`): grouped single-column matvecs sharing
+one activation read, gate+up+SiLU+expert reduction in one launch, `_fq` halving
+the type-8 launch count (14,210 vs our 28,420).
+
+*Release*: `igpu-20261213` (`dc63455b8` = upstream `5b65817405` + 6 patches) is
+tagged, CI green, `src/llama-igpu` built at it. Numbers in `BENCHMARKS.md`.
+Re-run `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the
+next upstream move.
+
+Facts that are easy to re-derive wrongly:
+
+- `main` is harness-only (orphan, 188 files); llama.cpp source lives in
+  worktrees; old history at `archive/main-src`. `build_igpu.sh` requires `SRC`.
+- `pp2048` is the headline shape. `pp512` over-reports the amortized rate and
+  made HIP look 2 % faster than Vulkan at 64K when it is 8.4 % slower.
+- Dual-vs-single is only resolvable to ~3 % here; use order-reversed pairs.
+- Our tree already has the compact QSA selection (`build_qsa_sel` -> row list);
+  the full mask is only the fallback. Do not port strix's selection.
+- Strix prefill is slower at every depth (their `qsa_decode_partial` alone costs
+  5 s at 16K); their flat curve never overtakes us. Do not adopt their tree.
+
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
 - **Policy change (2026-12-12): rebase-first, not upstream-first.** Upstream
@@ -190,8 +204,8 @@ Updated **2026-12-12**. Entry point after a context compaction. Read this, then
 | branch | role |
 |---|---|
 | `master` `d3178706c4` | read-only upstream mirror; never commit; `sync-master.yml` fast-forwards |
-| `main` | harness + tests + docs; no source patches; this suite lives here |
-| `igpu` `bf20001a4` (`igpu-20261212`) | release payload: pinned master + accepted patches/PRs; build target; tag it |
+| `main` | harness + docs + patches (harness-only orphan); no source |
+| `igpu` `dc63455b8` (`igpu-20261213`) | release payload: pinned master + accepted patches/PRs; build target; tag it |
 | `kv/fastpath` `c10119e4e5` | PR #34371 |
 | `sparse-prefill` `c0353ffc9` | local sparse-prefill patch (no upstream PR yet) |
 | `archive/iter4-direct-gather` `fda2f760a` | archived 1.9x I/O-cut gather; blocked by dequant instruction rate |
