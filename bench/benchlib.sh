@@ -41,6 +41,8 @@ sclk() { cat /sys/class/drm/card0/device/pp_dpm_sclk 2>/dev/null | grep '\*' | t
 # record the mean: a throttled run then shows up as a low mean instead of as an
 # unexplained 5 % drop in t/s.
 CLK_STAT="sclk -/-"
+# a failed/aborted run must not leave the sampler subprocess behind
+trap '[ -n "${CLK_PID:-}" ] && kill "$CLK_PID" 2>/dev/null' EXIT
 clk_probe_start() {
     CLK_FILE=$(mktemp)
     ( while :; do

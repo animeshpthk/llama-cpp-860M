@@ -54,6 +54,14 @@ number comparable, and today running anything on HIP requires our container.
       the host python lacks numpy so GGUF reads had to go through the container.
       Keep `kld_upstream.sh` and `check_igpu_release.sh` as bash - they are
       release gates and proven.
+- [ ] 0d. **Stock reference = upstream `llama.cpp 1.1.1`** (build 12977, commit
+      1579b0254), the release build people download: Vulkan0 + CPU + BLAS, no HIP.
+      Headline comparisons are `igpu` ROCm0 vs Vulkan0 vs this stock build, all at
+      `pp2048` and both depths. Measure it with `bench/b.sh abs --host` (it is a
+      host binary; `--host` skips the container). **This is the first run on the
+      repaired harness** (0a/0b), and then a standing duty: re-measure whenever a
+      change ships. The older stock numbers (`HEAD-65c9b15`, 234.9 / 153.0) are
+      superseded and only kept in `DEPTH-VS-STOCK-2026-12-13.md` for the record.
 - [ ] 0c. **Evaluate llama-cpp-python** as a test vehicle, then decide. It vendors
       its own llama.cpp and links either that or `LLAMA_CPP_LIB`, so binding it to
       our worktree tests a *different* build than the one we ship, and its pinned
@@ -129,6 +137,13 @@ tuning stays in `main`/`igpu` as a patch.
 - [x] Indexer kernel: closed, near roof (40-46 % of the 2.45 TF f32 peak);
       harness kept in `bench/tools/ixbench`.
 - [x] Strix tree transfer: closed, do not adopt (slower prefill at every depth).
+- [x] Wave knob (`GDNC_SCAN_WAVES`): settled 2026-12-13. 16 interleaved 16K
+      runs, `pp2048`: waves 1/4/6/8 all within 1.5 % (means 278.19 / 277.96 /
+      275.73 / 273.88; W=8 ranged 267.1-280.6). The op-level 1.4x (6 -> 4) does
+      not surface at the model level. Ship 4 (power-of-two, fast cluster, no
+      spills at 4/6/8). The W=4 "clock did not ramp" hypothesis is dead: all four
+      values have identical occupancy (34 KiB LDS -> 1 block/CU), so there is
+      nothing for the governor to see differently. Do not re-run.
 - [x] Runner language: settled - see 0b (correctness, not speed; the tracing
       hit is per-dispatch inside the traced process, ~11 % at 16K with 119k
       dispatches, and language-independent). 
