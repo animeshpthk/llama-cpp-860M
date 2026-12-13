@@ -126,7 +126,6 @@ a row. `results/logs/` is legacy and should not grow.
 | `prefill_ab.py`, `decode_bench.py`, `kv_kld.py` | legacy server-driven arms (prefill append, decode, KV-type KL) |
 | `ppl_multi.py`, `ppl_pairs.py`, `analyze.py` | paired PPL over short runs, KV PPL table, run summaries |
 | `quality_tasks.py` | task-level quality probes (NIAH), not gates |
-| `run_tuning_evidence.sh`, `run_ws_sweep*.sh` | old tester/workingset drivers, kept for their recorded protocol |
 | `host/` | TuneD profile and the exact power/CPU state the numbers assume |
 | `docs/`, `results/` | method + references, one-file-per-question evidence |
 

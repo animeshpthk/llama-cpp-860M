@@ -185,15 +185,16 @@ variant the provider offers (`#low` on the current provider); the prompt must
 also forbid analysis, because a low variant can still reason. Run exactly:
 
 ```bash
-# src/llama-igpu is checked out at the release tag pinned in HANDOFF.md.
-# Run measurement through bench/run.py (see METHOD.md), not ad-hoc commands.
-BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-igpu/build/bin/llama-server \
-TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-tune4/build/bin/llama-server \
-TAG=<iter> [DEEP=1] [OP=FLASH_ATTN_EXT] \
-bash /var/home/fine/llama-swap/bench/direct/run_tuning_evidence.sh
+# Every arm goes through bench/run.py (see bench/README.md), never ad-hoc.
+BASE=/var/home/fine/llama-swap/bench/direct/src/llama-base/build/bin
+TEST=/var/home/fine/llama-swap/bench/direct/src/llama-tunex/build/bin
+bench/run.py b pair <iter> "$BASE/llama-bench" "$TEST/llama-bench" 16384
+bench/run.py b pair <iter> "$BASE/llama-bench" "$TEST/llama-bench" 65536
+bench/run.py k      <iter> "$BASE/llama-perplexity" "$TEST/llama-perplexity"
+bench/run.py op     <iter> "$TEST/test-backend-ops" <OP> --case "<params>"
 ```
 
-Rapid runs use 8K/16K; `DEEP=1` adds 64K/128K.
+Rapid runs use 16K; add 64K/128K when the question needs depth.
 
 After a passing run, update `BENCHMARKS.md` and the README headline with the new
 number, its date, the tag/base and the flags (`AGENTS.md` rule 9). A benchmark

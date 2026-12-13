@@ -105,9 +105,9 @@ Quality: `kld_upstream.sh --base <base>/llama-perplexity --test
 <test>/llama-perplexity --tag <tag> --ctx 512 --chunks 4`. Same-binary control:
 same command with `--test <base>/llama-perplexity --force`.
 
-The tester runbook is `run_tuning_evidence.sh` (v2): server `/health` smoke,
-`llama-bench` 8K/16K (DEEP adds 64K/128K), KLD, 16K PPL, `test-backend-ops`,
-and a separate instrumented attribution run.
+The tester flow is `bench/run.py suite --plan bench/suite.json` for the full
+matrix, or `run.py b abs|pair` + `run.py op` + `run.py k` for one arm; commands
+and runtime modes are in `bench/README.md`.
 
 Use `systemd-run --scope -p MemoryMax=26G -p MemorySwapMax=0` for every model
 load; without `-lzm on` the PLE loads resident and OOMs the session.

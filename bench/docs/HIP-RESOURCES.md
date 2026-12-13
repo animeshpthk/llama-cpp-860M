@@ -123,16 +123,17 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
 
 ## HIP evidence runbook
 
-`run_tuning_evidence.sh` takes `HIP=1`: every measured process is bounded by
-`timeout`, the user-scope memory guard falls back to a plain run when the
-container has no systemd bus, and the attribution stage runs
-`rocprofv3 --kernel-trace` and aggregates it with `tools/hip_perop.py`
-(count, total ms, mean us per kernel symbol).
+Every arm goes through `bench/run.py`; the memory guard, the in-run clock and
+the trace cap are built in. Attribution is `run.py p` (rocprofv3 kernel trace,
+bucketed by ubatch with `tools/trace_bins.py`) and `tools/hip_perop.py` for a raw
+per-kernel table.
 
 ```bash
-BASE_BIN=src/llama-hip/build-hip/bin/llama-server \
-TEST_BIN=src/llama-hip-tune/build-hip/bin/llama-server \
-TAG=iter6 HIP=1 OP=DSV4_HC_POST REPS=3 bash run_tuning_evidence.sh
+bench/run.py b pair <iter> src/llama-hip/build/bin/llama-bench \
+  src/llama-hip-tune/build/bin/llama-bench 16384
+bench/run.py op <iter> src/llama-hip-tune/build/bin/test-backend-ops \
+  DSV4_HC_POST --case "ne=[...]"
+bench/run.py p  <iter> src/llama-hip-tune/build/bin/llama-bench 16384
 ```
 
 The profile run mixes ubatch shapes (512-token and larger depth-fill calls), so
