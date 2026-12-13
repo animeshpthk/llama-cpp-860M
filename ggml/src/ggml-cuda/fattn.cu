@@ -1112,7 +1112,18 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
     const bool quantized_kv = ggml_is_quantized(K->type) || ggml_is_quantized(V->type);
     const bool fast_convert = ggml_is_contiguously_allocated(K) && ggml_is_contiguously_allocated(V) &&
         (!GGML_CUDA_CC_IS_RDNA(cc) || n_kv >= 8192);
-    if (gqa_opt_applies && gqa_ratio % 2 == 0 && (!quantized_kv || Q->ne[1] > 2 || (gqa_ratio >= 12 && fast_convert)) &&
+    // the >= 12 threshold was tuned on gfx908/gfx1100/gfx1201. An RDNA3.5 APU pays for the whole-cache
+    // f16 conversion out of a small LPDDR5X budget, so a q8_0 decode gains from the sparse tile at GQA 8
+    // (16 q / 2 kv heads) once the context is long. GGML_CUDA_FA_TILE_DECODE overrides the threshold for
+    // the A/B (12 reproduces the old choice).
+    static const int tile_decode_env = []() {
+        const char * env = getenv("GGML_CUDA_FA_TILE_DECODE");
+        return env ? atoi(env) : -1;
+    }();
+    const int gqa_tile_min = !GGML_CUDA_CC_IS_RDNA3_5(cc) ? 12
+                           : tile_decode_env >= 0                ? tile_decode_env
+                                                                 : 8;
+    if (gqa_opt_applies && gqa_ratio % 2 == 0 && (!quantized_kv || Q->ne[1] > 2 || (gqa_ratio >= gqa_tile_min && fast_convert)) &&
             ggml_cuda_flash_attn_ext_tile_shall_use_sparse(cc, dst, Q->ne[0], V->ne[0])) {
         return BEST_FATTN_KERNEL_TILE;
     }
