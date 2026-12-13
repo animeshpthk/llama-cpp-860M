@@ -34,10 +34,23 @@ bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
 ```
 
-`suite` is the "full bench" for a binary: `pp2048` at 16384, 65536 and 131072,
-one row per depth in `summary.tsv`. Budget ~2 min per 16K row, ~5-6 min per 64K
-row and ~10-15 min per 128K row (the fill dominates, and stock is slower than
-ours). `--depths` overrides the ladder, e.g. `--depths 131072` to fill in one row.
+`suite` is the "full bench": either one binary, or a plan file that owns the
+whole matrix.
+
+```bash
+bench/run.py suite TAG BIN                      # one binary, 0/16K/64K/128K
+bench/run.py suite TAG --plan bench/suite.json  # the full suite
+```
+
+`bench/suite.json` is the definition, so the matrix cannot drift per session:
+**upstream master and ours, both dual-backend**, `pp2048` at 0, 16K, 64K and
+128K, plus the KLD deviation check. There is deliberately no Homebrew/1.1.1 row:
+upstream master is the only reference point, and a stale release is not one.
+
+Budget ~30 s per 0K row, ~2 min per 16K, 5-6 min per 64K and 10-15 min per 128K
+(the fill dominates). Quality pairs run `llama-perplexity --kl-divergence` at
+`-c 512 --chunks 4` (the memory cap), one base logits file per base build,
+reused by every test build.
 
 Examples:
 

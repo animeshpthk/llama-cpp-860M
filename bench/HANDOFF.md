@@ -27,10 +27,11 @@ Gotchas: `run.py` refuses to start while another bench runs (one GPU owner);
 traces refuse depth > 16384; a run's clock is sampled in-run (post-run sampling
 reads the idle clock); `results/runs/<TAG>/summary.tsv` is the index.
 
-*Stock reference (0b)*: upstream `llama.cpp 1.1.1` (build 12977, 1579b0254;
-Vulkan0 + CPU, no HIP) measured with `run.py b abs --host`. This is the first run
-to do on the repaired harness; old `HEAD-65c9b15` stock numbers are superseded.
-Headline comparisons are `igpu` ROCm0 vs Vulkan0 vs that build, `pp2048`.
+*Reference arm*: upstream `llama.cpp` master, dual-backend, built the same day as
+ours; the Homebrew 1.1.1 build is retired because a fixed old release is not a
+useful reference when master moves. The full matrix (both builds, both backends,
+0/16K/64K/128K, plus KLD) is `run.py suite --plan bench/suite.json`. Headline
+comparisons are ours ROCm0 vs ours Vulkan0 vs upstream master, `pp2048`.
 
 *Shipped*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches + CI);
 series is **6 patches** with `hip-gdn-chunk-rdna35.patch`, shipping in the next

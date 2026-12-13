@@ -239,7 +239,7 @@ def execute(log_path: str, argv: list[str], runtime: str, extra_env: list[str]) 
     return rc
 
 
-def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int) -> list[str]:
+def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int, kv: str = "q8_0") -> list[str]:
     return [
         "-p",
         str(pp),
@@ -262,9 +262,9 @@ def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int) -> list[str]:
         "-ot",
         "per_layer_token_embd=CPU",
         "-ctk",
-        "q8_0",
+        kv,
         "-ctv",
-        "q8_0",
+        kv,
         "--device",
         dev,
     ]
@@ -293,7 +293,12 @@ def cmd_bench(args) -> None:
         sampler.start()
         rc = execute(
             log,
-            [binary, "-m", MODEL, *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps)],
+            [
+                binary,
+                "-m",
+                MODEL,
+                *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv),
+            ],
             runtime=runtime,
             extra_env=extra,
         )
@@ -355,25 +360,85 @@ def cmd_bench(args) -> None:
     )
 
 
+def load_plan(path: str) -> dict:
+    with open(path) as f:
+        return json.load(f)
+
+
 def cmd_suite(args) -> None:
-    """The standard depth ladder for one binary: 16K, 64K, 128K, one b-abs row each."""
-    for depth in (int(x) for x in args.depths.split(",")):
-        sub = argparse.Namespace(
-            tag=args.tag,
-            bins=[args.bin],
-            mode="abs",
-            depth=depth,
-            pp=args.pp,
-            tg=args.tg,
-            dev=args.dev,
-            reps=args.reps,
-            host=args.host,
-            container=getattr(args, "container", False),
-            bundle=getattr(args, "bundle", False),
-            env=args.env,
-            note=args.note,
+    """Full bench: every (build, depth) row, then the KLD deviation check.
+
+    Two forms:
+      suite TAG BIN [--depths a,b,c]          one binary
+      suite TAG --plan suite.json             the plan owns builds, depths, quality
+
+    The plan is the definition of "full bench" so it cannot drift per session.
+    """
+    plan = load_plan(args.plan) if args.plan else None
+    if plan is None:
+        if not args.bin:
+            die("suite needs either BIN or --plan")
+        builds = [{"label": os.path.basename(args.bin), "bin": args.bin, "dev": args.dev}]
+        depths = [int(x) for x in (args.depths or "0,16384,65536,131072").split(",")]
+        kv = args.kv
+        quality = None
+    else:
+        builds = plan["builds"]
+        depths = [int(x) for x in (args.depths or plan.get("depths", [0, 16384, 65536, 131072]))]
+        kv = args.kv or plan.get("kv", "q8_0")
+        quality = plan.get("quality")
+
+    for b in builds:
+        for depth in depths:
+            ns = argparse.Namespace(
+                tag=args.tag,
+                bins=[b["bin"]],
+                mode="abs",
+                depth=int(depth),
+                pp=args.pp,
+                tg=args.tg,
+                dev=b.get("dev", args.dev),
+                reps=args.reps,
+                kv=kv,
+                host=b.get("host", args.host),
+                container=b.get("container", False),
+                bundle=b.get("bundle", False),
+                env=b.get("env"),
+                note=f"{b['label']} {b.get('note', '')}".strip(),
+            )
+            cmd_bench(ns)
+
+    if not quality:
+        return
+    by_label = {b["label"]: b for b in builds}
+    pairs = quality.get("pairs") or [
+        {"base": quality["base"], "test": t} for t in quality.get("tests", [])
+    ]
+    kld_cache: dict[str, str] = {}
+    for pair in pairs:
+        base_label, test_label = pair["base"], pair["test"]
+        base_entry, entry = by_label[base_label], by_label[test_label]
+        if base_label not in kld_cache:
+            kld_cache[base_label] = os.path.join(
+                ROOT, "results", f"kld-base-{args.tag}-{base_label}.kld"
+            )
+        base_kld = kld_cache[base_label]
+        print(f"--- KLD {test_label} vs {base_label} (base logits {base_kld})")
+        ns = argparse.Namespace(
+            tag=f"{args.tag}-kld-{test_label}-vs-{base_label}",
+            base=base_entry["bin"],
+            test=entry["bin"],
+            env_base=None,
+            env_test=entry.get("env"),
+            ctx=quality.get("ctx", 512),
+            chunks=quality.get("chunks", 4),
+            force=False,
+            base_kld=base_kld,
+            host=entry.get("host", False),
+            container=entry.get("container", False),
+            bundle=entry.get("bundle", False),
         )
-        cmd_bench(sub)
+        cmd_kld(ns)
 
 
 def cmd_profile(args) -> None:
@@ -497,7 +562,9 @@ def cmd_op(args) -> None:
 def cmd_kld(args) -> None:
     """Perplexity + KLD against the same-binary control (the acceptance gate)."""
     d = run_dir(args.tag)
-    base_kld = os.path.join(ROOT, "results", f"kld-base-{args.tag}.kld")
+    base_kld = getattr(args, "base_kld", None) or os.path.join(
+        ROOT, "results", f"kld-base-{args.tag}.kld"
+    )
     common = [
         "-m",
         MODEL,
@@ -672,6 +739,7 @@ def main() -> None:
             help="force the self-contained bundle (default when present)",
         )
         p.add_argument("--env", action="append", metavar="K=V")
+        p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
         p.add_argument("--note", default="")
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")
@@ -680,8 +748,10 @@ def main() -> None:
 
     su = sub.add_parser("suite", help="standard depth ladder (16K/64K/128K) for one binary")
     su.add_argument("tag")
-    su.add_argument("bin")
-    su.add_argument("--depths", default="16384,65536,131072")
+    su.add_argument("bin", nargs="?")
+    su.add_argument("--plan", help="JSON plan: builds, depths, kv, quality")
+    su.add_argument("--depths", help="override, e.g. 0,16384,65536,131072")
+    su.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
     su.add_argument("--pp", type=int, default=PP)
     su.add_argument("--tg", type=int, default=TG)
     su.add_argument("--dev", default=DEV)

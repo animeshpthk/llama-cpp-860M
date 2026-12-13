@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import glob
 import sys
+import time
 
 PROFILE = "/sys/firmware/acpi/platform_profile"
 BOOST = "/sys/devices/system/cpu/cpufreq/boost"
@@ -73,7 +74,12 @@ def write(path: str, value: str) -> bool:
 
 
 def apply_cap(ghz: float) -> int:
-    """65 W profile, CPU boost allowed up to `ghz`, frugal idle policy."""
+    """65 W profile, CPU boost allowed up to `ghz`, frugal idle policy.
+
+    `cpuinfo_max_freq` is the nominal clock while `boost=0`, so the frequency cap
+    is out of range until boost is enabled: enable it and wait for the range to
+    widen before writing the cap, otherwise the kernel rejects it with EINVAL.
+    """
     failed = 0
     if read(PROFILE) != "performance":
         failed += not write(PROFILE, "performance")
@@ -81,10 +87,19 @@ def apply_cap(ghz: float) -> int:
         failed += not write(BOOST, "1")
     khz = int(ghz * 1_000_000)
     for p in POLICIES:
+        top = int(read(p + "/cpuinfo_max_freq") or 0)
+        for _ in range(20):
+            if top >= khz:
+                break
+            time.sleep(0.1)
+            top = int(read(p + "/cpuinfo_max_freq") or 0)
+        cap = str(min(khz, top))
+        if top < khz:
+            print(f"  {p}: boost max {top} kHz < requested {khz} kHz, clamping", file=sys.stderr)
         for name, value in (
             ("scaling_governor", CAP_POLICY[1]),
             ("energy_performance_preference", CAP_POLICY[2]),
-            ("scaling_max_freq", str(khz)),
+            ("scaling_max_freq", cap),
         ):
             path = f"{p}/{name}"
             if read(path) != value:

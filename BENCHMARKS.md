@@ -107,8 +107,12 @@ Fixed: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7 -lm mmap -lzm on
 `systemd-run MemoryMax=27G`. Add `--host` for a host build (the stock reference).
 
 Rows below dated before 2026-12-13 were run with those same llama-bench flags by
-hand; from now on every row must name its `run.py` command. The stock comparison
-row is upstream `llama.cpp 1.1.1` (build 12977, 1579b0254; Vulkan0).
+hand; from now on every row must name its `run.py` command.
+
+The comparison arm is **upstream `llama.cpp` master built dual-backend**, the
+same day as ours (`bench/run.py suite --plan bench/suite.json`). The Homebrew
+1.1.1 build used before is retired: master moves, so a fixed old release is not a
+useful reference, and the rows that used it stay below as history only.
 
 ## History
 

@@ -1,0 +1,36 @@
+{
+  "kv": "q8_0",
+  "depths": [0, 16384, 65536, 131072],
+  "builds": [
+    {
+      "label": "ours-hip",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-bench",
+      "dev": "ROCm0"
+    },
+    {
+      "label": "ours-vk",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-bench",
+      "dev": "Vulkan0"
+    },
+    {
+      "label": "upstream-hip",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-upstream-dual/build/bin/llama-bench",
+      "dev": "ROCm0"
+    },
+    {
+      "label": "upstream-vk",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-upstream-dual/build/bin/llama-bench",
+      "dev": "Vulkan0"
+    }
+  ],
+  "quality": {
+    "ctx": 512,
+    "chunks": 4,
+    "pairs": [
+      { "base": "upstream-hip", "test": "ours-hip" },
+      { "base": "upstream-vk", "test": "ours-vk" },
+      { "base": "ours-hip", "test": "ours-hip" },
+      { "base": "ours-vk", "test": "ours-vk" }
+    ]
+  }
+}
