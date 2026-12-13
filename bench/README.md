@@ -44,7 +44,9 @@ bench/run.py suite TAG --plan bench/suite.json  # the full suite
 
 `bench/suite.json` is the definition, so the matrix cannot drift per session:
 **upstream master and ours, both dual-backend**, `pp2048` at 0, 16K, 64K and
-128K, plus the KLD deviation check. There is deliberately no Homebrew/1.1.1 row:
+128K, `tg128` decode at 16K and 64K, plus the KLD deviation check. `--only`
+runs one leg (`prefill`, `tg`, `logits`, `pairs`), so a repeat does not redo the
+whole matrix. There is deliberately no Homebrew/1.1.1 row:
 upstream master is the only reference point, and a stale release is not one.
 
 Budget ~30 s per 0K row, ~2 min per 16K, 5-6 min per 64K and 10-15 min per 128K

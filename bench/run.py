@@ -425,6 +425,7 @@ def cmd_suite(args) -> None:
 
     The plan is the definition of "full bench" so it cannot drift per session.
     """
+    only = {x.strip() for x in (args.only or "prefill,tg,logits,pairs").split(",")}
     plan = load_plan(args.plan) if args.plan else None
     if plan is None:
         if not args.bin:
@@ -433,13 +434,15 @@ def cmd_suite(args) -> None:
         depths = [int(x) for x in (args.depths or "0,16384,65536,131072").split(",")]
         kv = args.kv
         quality = None
+        tg_depths: list[int] = []
     else:
         builds = plan["builds"]
         depths = [int(x) for x in (args.depths or plan.get("depths", [0, 16384, 65536, 131072]))]
         kv = args.kv or plan.get("kv", "q8_0")
+        tg_depths = plan.get("tg_depths", [])
         quality = plan.get("quality")
 
-    for b in builds:
+    for b in builds if "prefill" in only else []:
         for depth in depths:
             ns = argparse.Namespace(
                 tag=args.tag,
@@ -459,7 +462,28 @@ def cmd_suite(args) -> None:
             )
             cmd_bench(ns)
 
-    logits = plan.get("logits") if plan else None
+    if "tg" in only:
+        for b in builds:
+            for depth in tg_depths:
+                ns = argparse.Namespace(
+                    tag=args.tag,
+                    bins=[b["bin"]],
+                    mode="abs",
+                    depth=int(depth),
+                    pp=0,
+                    tg=args.tg,
+                    dev=b.get("dev", args.dev),
+                    reps=args.reps,
+                    kv=kv,
+                    host=b.get("host", args.host),
+                    container=b.get("container", False),
+                    bundle=b.get("bundle", False),
+                    env=b.get("env"),
+                    note=f"{b['label']} decode".strip(),
+                )
+                cmd_bench(ns)
+
+    logits = plan.get("logits") if plan and ({"logits", "pairs"} & only) else None
     if logits:
         files = save_logits(args, builds, logits)
         run_pairs(args, builds, logits, files)
@@ -849,13 +873,14 @@ def main() -> None:
     su.add_argument("--depths", help="override, e.g. 0,16384,65536,131072")
     su.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
     su.add_argument("--pp", type=int, default=PP)
-    su.add_argument("--tg", type=int, default=TG)
+    su.add_argument("--tg", type=int, default=128)
     su.add_argument("--dev", default=DEV)
     su.add_argument("--reps", type=int, default=REPS)
     su.add_argument("--host", action="store_true", help="no ROCm: stock/host build")
     su.add_argument("--container", action="store_true", help="force distrobox")
     su.add_argument("--bundle", action="store_true", help="force the bundle")
     su.add_argument("--env", action="append", metavar="K=V")
+    su.add_argument("--only", help="prefill,tg,logits,pairs (default all)")
     su.add_argument("--note", default="")
 
     p = sub.add_parser("p", help="rocprofv3 kernel trace + ubatch bins")
