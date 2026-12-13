@@ -26,12 +26,18 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 ## Everyday commands
 
 ```bash
-bench/run.py b abs  TAG BIN DEPTH          # the number that goes in BENCHMARKS.md
+bench/run.py b abs  TAG BIN DEPTH          # one number
+bench/run.py suite  TAG BIN                # 16K + 64K + 128K ladder for one binary
 bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH          # rocprofv3 trace + ubatch bins (<= 16K)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
 ```
+
+`suite` is the "full bench" for a binary: `pp2048` at 16384, 65536 and 131072,
+one row per depth in `summary.tsv`. Budget ~2 min per 16K row, ~5-6 min per 64K
+row and ~10-15 min per 128K row (the fill dominates, and stock is slower than
+ours). `--depths` overrides the ladder, e.g. `--depths 131072` to fill in one row.
 
 Examples:
 

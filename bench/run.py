@@ -6,6 +6,7 @@
 """Canonical benchmark runner for llama-cpp-860M. One entry point, fixed flags.
 
   run.py b abs  TAG BIN DEPTH  [--pp N --tg N --dev D --reps N --host --env K=V --note S]
+  run.py suite  TAG BIN  [--depths 16384,65536,131072] [same b options]   # depth ladder
   run.py b pair TAG BIN_A BIN_B DEPTH  [same options]        # A B B A, order-reversed
   run.py p      TAG BIN DEPTH  [--pp N --qsa N --tokens N]   # rocprofv3 + ubatch bins
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
@@ -354,6 +355,27 @@ def cmd_bench(args) -> None:
     )
 
 
+def cmd_suite(args) -> None:
+    """The standard depth ladder for one binary: 16K, 64K, 128K, one b-abs row each."""
+    for depth in (int(x) for x in args.depths.split(",")):
+        sub = argparse.Namespace(
+            tag=args.tag,
+            bins=[args.bin],
+            mode="abs",
+            depth=depth,
+            pp=args.pp,
+            tg=args.tg,
+            dev=args.dev,
+            reps=args.reps,
+            host=args.host,
+            container=getattr(args, "container", False),
+            bundle=getattr(args, "bundle", False),
+            env=args.env,
+            note=args.note,
+        )
+        cmd_bench(sub)
+
+
 def cmd_profile(args) -> None:
     if args.depth > TRACE_MAX_DEPTH:
         die(
@@ -656,6 +678,20 @@ def main() -> None:
     b.add_argument("mode", choices=("abs", "pair"))
     common(b)
 
+    su = sub.add_parser("suite", help="standard depth ladder (16K/64K/128K) for one binary")
+    su.add_argument("tag")
+    su.add_argument("bin")
+    su.add_argument("--depths", default="16384,65536,131072")
+    su.add_argument("--pp", type=int, default=PP)
+    su.add_argument("--tg", type=int, default=TG)
+    su.add_argument("--dev", default=DEV)
+    su.add_argument("--reps", type=int, default=REPS)
+    su.add_argument("--host", action="store_true", help="no ROCm: stock/host build")
+    su.add_argument("--container", action="store_true", help="force distrobox")
+    su.add_argument("--bundle", action="store_true", help="force the bundle")
+    su.add_argument("--env", action="append", metavar="K=V")
+    su.add_argument("--note", default="")
+
     p = sub.add_parser("p", help="rocprofv3 kernel trace + ubatch bins")
     p.add_argument("tag")
     p.add_argument("bin")
@@ -699,6 +735,8 @@ def main() -> None:
                 a.depth = DEPTH_DEFAULT
             a.bins = [a.bin]
         cmd_bench(a)
+    elif a.cmd == "suite":
+        cmd_suite(a)
     elif a.cmd == "p":
         cmd_profile(a)
     elif a.cmd == "op":
