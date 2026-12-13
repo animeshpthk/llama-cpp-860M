@@ -6,22 +6,30 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 
 ## Compaction state (2026-12-13)
 
-**Start here.** iter9 is closed and shipped. Open work: one prefill experiment
-(two steps) and one parked decode track.
+**Start here.** iter9 is closed and shipped. The indexer prefill experiment is
+closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
 
-*Prefill (active)* — the 64K depth loss is our indexer, not attention.
-Evidence `bench/results/PREFILL-SCALING-2026-12-13.md`.
+*Prefill (CLOSED 2026-12-13)* — evidence
+`bench/results/PREFILL-INDEXER-ROOF-2026-12-13.md`.
+- Roof: hparams are head_count 4, key_length 128, top_k 2048, kpool 4 on 11 of
+  41 layers. One call = 512 x n_pool x 4 x 128 x 2; at 16K that is 2.15 GFLOP in
+  2.16 ms = 994 GF/s = **40-46 % of the measured 2.45 TF f32 peak**, ~2/3 of its
+  own instruction-mix ceiling (61.5 %). Near the roof.
+- Step 2 was still built and measured: 32-token tile + `half2` queries +
+  `__builtin_amdgcn_fdot2` (`v_dual_dot2acc_f32_f16` on gfx11) = 1.66 ms vs the
+  replica's 3.18 (53 % of peak), 1.3x against the real kernel. e2e at 16K: no
+  resolvable change (264.8 / 251.0 vs 266.6 / 266.6). Source reverted; harness
+  kept in `bench/tools/ixbench`.
+- Why: the indexer is 1.1 % of the 16K prompt and **4.4 % of 64K**; even an
+  infinitely fast kernel is worth 4.4 % there. Selection total (indexer + top-k)
+  is 8 % of 64K and ~51 % of the 12 % depth loss.
+- **Still unexplained: ~6 % of the depth loss** (124 ms per 512-token ubatch from
+  16K to 64K, untraced 1920 -> 2173 ms). Prime suspect: the sparse FA row gather,
+  the only other depth-touching path. Probe if prefill is resumed: untraced
+  pp2048 at d = 16K / 32K / 48K / 64K, looking for linear-in-depth vs a knee.
 
-- Step 1: read the model's indexer hparams (`indexer_n_head`,
-  `indexer_head_size`, `indexer_top_k`, `indexer_kpool`) and compute the roof
-  for `lightning_indexer_kernel_tile`. Measured: 243 ms in the 16K prefill
-  window, 63 calls, ~3.9 ms/call; ~1 s at 64K, which is the 12 % depth loss
-  (ours 268.3 -> 235.7 t/s, theirs 224.8 -> 216.8).
-- Step 2: if far from the roof, tune that kernel. Target >= 5 % at 64K.
-- Stop: near the roof, or step 2 does not move >= 5 % -> switch to decode.
-
-*Decode (parked, after prefill)*: strix is +17 % (18.70 vs 15.95 t/s at 16K).
-It is fusion and launch-count reduction, not a faster kernel
+*Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and
+launch-count reduction, not a faster kernel
 (`bench/results/STRIX-OPS-2026-12-13.md`): grouped single-column matvecs sharing
 one activation read, gate+up+SiLU+expert reduction in one launch, `_fq` halving
 the type-8 launch count (14,210 vs our 28,420).
@@ -42,6 +50,13 @@ Facts that are easy to re-derive wrongly:
   the full mask is only the fallback. Do not port strix's selection.
 - Strix prefill is slower at every depth (their `qsa_decode_partial` alone costs
   5 s at 16K); their flat curve never overtakes us. Do not adopt their tree.
+- Per-call times from a single rocprofv3 trace **drift ~1.8x between trace
+  runs**; never attribute kernel cost from one windowed trace. Bucket by ubatch
+  instead (the fill grows the cache monotonically, so one trace yields 36
+  depths with no cross-run drift).
+- Below `n_kv ~ 9.5K` the graph runs the dense masked `flash_attn_ext_f16`;
+  above it the sparse `flash_attn_tile` of #32741, which is flat at 38-40 ms/call.
+  The sparse path is only cheaper from ~9.5K up.
 
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
