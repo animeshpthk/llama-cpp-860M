@@ -35,6 +35,7 @@ must never be parked "somewhere so we do not lose it".
 | `BENCHMARKS.md` | published numbers + how each was measured | plans, pending work |
 | `bench/HANDOFF.md` | live state + the compaction block | plans (CHECKLIST), history (HISTORY) |
 | `bench/README.md` | harness usage: commands, flags, runtime modes, outputs | protocol, state, numbers |
+| `bench/host/README.md` | host/OS configuration the published numbers assume | device facts, numbers |
 | `bench/docs/METHOD.md` | measurement protocol: shapes, pairing, KLD cap, traps | command reference (bench/README), state |
 | `bench/docs/TUNING-ROLES.md` | planner/implementer/reviewer/tester contract | state |
 | `bench/docs/RELEASE-igpu.md` | release policy, tag contract, rebase rules | numbers |
