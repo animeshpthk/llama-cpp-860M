@@ -272,221 +272,26 @@ HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
 
 ## Docs map
 
-Canonical copies live on `main`: `AGENTS.md`, `README.md`,
-`bench/HANDOFF.md`, `bench/docs/{METHOD,TUNING-ROLES,HISTORY}.md`,
-`bench/results/README.md`. The direct suite symlinks these paths, so there is
-one editable copy.
-
 ```
-AGENTS.md                # non-negotiable suite rules
-README.md                # what the fork is, build/run
-HANDOFF.md               # this file: current state and next
-docs/METHOD.md           # method, KLD cap, harness, references
-docs/HARDWARE-gfx1152.md # per-SKU hardware dossier, official vs measured
-docs/ROOFLINE.md         # measured peaks, protocol, deficit ranking
-docs/PROFILING.md        # perf logger, amdgpu_top, Vulkan counters, umr/RGP
-docs/HIP-RESOURCES.md   # HIP/gfx1152 data, build env, external docs
-docs/TUNING-ROLES.md     # planner/implementer/reviewer/tester contract
-docs/HISTORY.md          # append-only history (project, plans, iterations)
-results/                 # per-iteration evidence and raw logs
-results/drafts/          # PR/issue drafts; do not commit to the fork
-results/archive/         # older iteration artifacts
+AGENTS.md                  # rules: language policy, measurements, quality gates
+README.md                  # what the fork is, how to build/run
+CHECKLIST.md               # scratchpad: open work in priority order (delete when done)
+BENCHMARKS.md              # published numbers + how each was measured
+bench/HANDOFF.md           # live state + compaction block (this file)
+bench/docs/METHOD.md       # method, canonical runner, measurement traps
+bench/docs/TUNING-ROLES.md # planner/implementer/reviewer/tester contract
+bench/docs/RELEASE-igpu.md # rebase-first release policy and tag contract
+bench/docs/HISTORY.md      # append-only history (project, plans, iterations)
+bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md
+bench/run.py               # THE measurement entry point (b/p/op/k/bundle)
+bench/tools/trace_bins.py  # ubatch binning for traces
+bench/results/*.md         # per-iteration evidence (one file per question)
+bench/archive/scripts|results  # retired one-off drivers and superseded docs
+patches/series|manifest.tsv    # the release payload, in order
 ```
 
-`main` also carries `.github/workflows/igpu-release.yml`: scheduled + manual;
-it rebases `igpu` onto `master`, builds Vulkan, pushes `igpu`, publishes an
-`igpu-<sha>` prerelease, and opens an issue on a conflict/build failure. Enable
-Actions in the fork; the upstream self-hosted jobs do not run.
-
-The harness scripts/results are still a snapshot under `bench/` on `main`; the
-direct tree is the working harness. A physical worktree move is deferred until
-after the current probe because the scripts hardcode `ROOT`.
-
-## Next
-
-1. **Bottleneck analysis is done and reconciled:
-   `results/BOTTLENECK-ANALYSIS-2026-12-12.md` (§14) +
-   `results/RECONCILE-2026-12-12.md`. Pick iter8 from it.** Ranking (share of wall
-   16K/64K, expected e2e): (1) **FA long-KV efficiency**, 20.5%/49.7%, **22.4% of
-   decode** (top decode kernel, 12.68 ms/token), +2.1..4.1%/+5.0..9.9%, med-low
-   confidence, high risk (256 VGPR + spills; iter4's FA attempts regressed);
-   (2) **`concat_non_cont`** 2.0%/1.2%, +1.1..1.4%, **high** confidence, 1 day,
-   bit-exact; (3) **q8_0 `m=260 k=8192`** 4.0%/2.2%, +1.0..1.4%, med.
-   `dsv4_hc_pre` is at 1.11x Vulkan parity (~10% left) and is **dropped**; the
-   host/PLE gap (H1) is **demoted**: 1.1% steady state, backend-independent
-   (VK 110 ms vs HIP 115 ms), boundary-only on the sync-bracketed pass, no PLE
-   transfer. MoE, dense GEMMs, iter4 FA gather and iter7 LDS are closed with
-   measured reasons.
-   **Trace rule:** no rocprofv3 deeper than 16K on this host (a 64K trace
-   hard-crashed the machine on 2026-12-12 08:32); the runbook is capped and
-   refuses >16384 (`b5a3a07911`). 64K/128K are e2e-only, bounded, `UM=0`.
-   Remaining safe probe for rank #7 (f16 KV sparse): one **16K f16 trace** plus
-   a **64K f16 e2e with no profiler**, then `r16`/`r64`; do not run the old 64K
-   trace.
-2. **iter7 is landed locally; iter6 is closed and also kept local. No PRs for
-   either** (user chose iter7 over a PR for iter6). Evidence:
-   `results/TUNING-VERDICT-iter7.md`, `results/iter7-gdn-unfuse.patch`,
-   `results/TUNING-VERDICT-iter6.md`, `results/iter6-dsv4-hc-post.patch`.
-   Worktrees `src/llama-hip-iter7` (`hip/iter7`, working tree clean) and
-   `src/llama-hip-tune` (`hip/iter6`, uncommitted). If a PR is wanted later the
-   diffs are ready; CUDA is CI-only. Do not rebuild either number without
-   `UM=0`.
-3. Vulkan iter5 (dense int8 A-prefetch) is queued as a ~1% prefill win; implement
-   only if ROCm stalls or as a small safe follow-up. iter5.5 SoA FA is queued
-   behind it; E0 is the first gate.
-4. **#34371 is updated and awaiting review/CI** (rebased onto `a48159cd9`,
-   2 commits, reply posted 2026-12-12). No further push or comment until the
-   reviewer or a maintainer responds.
-5. `main` has the `igpu-release` workflow (rebase, Vulkan build, release,
-   failure issue); enable Actions and run it once manually to seed the release.
-6. Keep the forced 4K sparse KLD for sparse changes; a 16K full-vocab KLD is
-   not feasible on this host.
-7. Keep using the target repo's `skills/code-review/SKILL.md` on the committed
-   tip before any PR.
-
-## Measurement build-out (before iter5 implementation)
-
-- `bench/tools/peak_ops.cpp`: f32/f16 GEMM, q8_0/q5_K/q6_K MMQ, DRAM stream,
-  FA. Settles the open int8 question (12.3 vs 6.144 TOPS) and refreshes the
-  measured peaks with date/driver/clocks.
-- `bench/tools/vk_pipeline_stats.cpp`: VGPR/SGPR/LDS/spills/occupancy from
-  `VK_KHR_pipeline_executable_properties`, keyed to shader/spec constants.
-- `bench/tools/vk_counters.cpp`: enumerate `VK_KHR_performance_query`; enable
-  around one dispatch if the counters are useful.
-- `peak_ops` is built and measured (2026-12-11): f32 3.23–3.61, f16 4.26–4.34,
-  q8_0 4.89–5.47 TF, DRAM add 102.3 GB/s at ~2.9 GHz. Vendor peaks: FP32 6.14,
-  FP16 12.29, INT8 12.29, INT4 24.58 (TechPowerUp). Balanced vs performance
-  within 2%; keep stock balanced.
-- `VK_KHR_performance_query` + pipeline properties are the profiling path.
-  debugfs is not feasible here, so umr/RGP are out.
-- Update `HARDWARE-gfx1152.md`/`ROOFLINE.md` with measured values and have the
-  user spot-check the official citations.
-
-## HIP spike (2026-12-11) — depth and phase change the ranking
-
-ROCm 10.2 stack (`hipconfig --version` reports HIP 7.17.0; clang 24) in the Arch `steambox` distrobox sees gfx1152;
-hipBLAS/hipBLASLt work. Built `hip/spike` from `igpu` `63dea6ee9` with the
-documented HIP args.
-
-**Runtime correction (2026-12-11): use `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`.**
-Unified memory was wrong for Qwen4 on this APU. Serialized arms:
-`UM=0` 16K = 16.6 GiB RSS (0.4 anon / 15.6 file), 20.8 GB GTT, 267 t/s;
-Vulkan 16K = 19.8 GiB, 20.6 GB, 262 t/s; `UM=0` 64K = 19.1 GiB, 21.5 GB,
-153.9 t/s; `UM=1` 64K = 28.2 GiB (21.7 anon), 0.32 GB GTT, 145.3 t/s. With
-`UM=0`, HIP uses GTT like Vulkan, `amdgpu_top` shows it, 64K is 5.9% faster,
-and 128K fits in the 24.0 GB GTT. An earlier "cudaMalloc failed" was an
-overlapping run, not a GTT limit. All iter6 numbers below were collected with
-`UM=1` and must be re-validated with `UM=0`.
-
-All HIP runs were bounded by `timeout` because of the ROCm GTT spin bug; Qwen
-at 8K and 16K completed cleanly.
-
-Toy ops, HIP vs Vulkan (burn + one case, ~2.8–3.0 GHz):
-
-| op | HIP | Vulkan |
-|---|---:|---:|
-| f32 4096³ | **0.484** | 3.232 |
-| f16 4096³ | 4.703 | 4.261 |
-| q8_0 4096³ | 5.471 | 5.386 |
-| q5_K 4096³ | 4.714 | 3.778 |
-| q6_K 4096³ | 4.455 | 4.133 |
-| q8_0 FFN | 5.324 | 4.845 |
-| q5_K FFN | 4.756 | 3.668 |
-| q4_0 4096³ | 5.860 | 5.683 |
-| q4_0 FFN | **6.098** | 5.302 |
-| DRAM add | 93.9 GB/s | 102.3 GB/s |
-
-**Case-separated, profiled, -r 3:**
-
-| run | Vulkan | HIP | winner |
-|---|---:|---:|---|
-| Gemma pp16384 @ d0 | **347.82 ± 0.68** | 230.30 ± 0.31 | Vulkan +51% |
-| Qwen pp16384 @ d0 | 287.98 ± 0.82 | **287.46 ± 0.40** | parity |
-| Gemma tg512 @ d0 | **29.34 ± 0.10** | 29.29 ± 0.54 | parity |
-| Qwen tg512 @ d0 | 21.33 ± 0.20 | **24.13 ± 0.47** | HIP +13% |
-| Qwen tg512 @ d16384 | **20.06 ± 0.13** | 18.69 ± 0.11 | Vulkan +7.3% |
-
-At 8K (`pp2048 + tg128 @ d8192`) Qwen HIP was +10% pp; at 16K it is parity.
-Gemma is the opposite: Vulkan +54% at 8K and +51% at 16K. The d0/pp128 ranking
-(Qwen HIP -32%) was short-batch/engram overhead, not representative.
-
-Per-op, pp16K (full logs in `results/logs/hip-perop/`):
-
-- Gemma: Vulkan total 185 s vs HIP 283 s. HIP's `mul_mat_q<q4_0,32>` is 135 s
-  vs Vulkan's `MUL_MAT_ID q4_0` 66 s, and HIP FA is 80 s vs Vulkan 53 s. Vulkan
-  wins both the q4_0 MoE and FA at 16K.
-- Qwen: Vulkan 212 s vs HIP 214 s. HIP wins the MMQ paths (IQ4_XS 33 vs 40 s,
-  q5_K 22 vs 26 s, q4_K 20 vs 23 s, q8_0 ~26 s vs ~27 s), but loses
-  `gated_delta_net` (20 vs 12 s), `dsv4` (15 vs 8 s), `concat` (5.4 vs 3.2 s)
-  and is level on FA (26 vs 27 s). That offsets the MMQ gain at 16K.
-- tg512: both are matvec-dominated. Gemma is parity (q4_0 `mul_mat_vec_q` 43 s
-  vs Vulkan 40 s). Qwen HIP wins q8/q6 matvec but loses q5_K; net +13%.
-
-The q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30, square 5.86 vs 5.68), so
-Gemma's q4_0 loss is the MoE/`MUL_MAT_ID` dispatch, not the q4_0 ceiling. That
-is a concrete, upstreamable HIP fix.
-
-Qwen decode does not survive depth: HIP is +13% at d0 but -7% at d16384; the
-depth penalty is -22.5% (HIP) vs -6.0% (Vulkan). Vulkan wins 16K decode.
-
-Conclusion: no switch. Qwen4 is parity at 16K prefill, Vulkan wins 16K decode,
-Gemma is a Vulkan prefill win, and HIP's MMQ advantage is offset by
-GDN/dsv4/concat and the MoE/ID path. No 64K/128K run.
-
-HRX is not applicable: `docs/build.md` targets TinyStories-15M and supports
-only MUL_MAT q4_0 x f32, SET_ROWS/CPY/DUP/CONT/FILL; it is not a Qwen/Gemma
-path and has no NPU device selection. Dropped.
-
-## HRX spike (2026-12-11) — experimental, not usable for the target
-
-The old `docs/build.md` HRX section is stale. The current general backend is the
-AMD-Ecosystem `llama.cpp` branch `hrx-integration` (4c6ce60, June 2026) against
-`ROCm/hrx` `e8275fbb` (June 2026); it has kernels for q4_K/q5_K/q6_K/q8_0,
-FA decode/prefill, GDN, MoE and SwiGLU. Built the HRX SDK and `llama-bench` for
-gfx1152; `--list-devices` shows only `HRX0` (GPU). No NPU device is exposed:
-the HRX runtime has XDNA/NPU support, but the llama backend enumerates
-`hrx_gpu_device_count` only.
-
-Results on HRX0:
-- TinyStories-15M q4_0 (backend validation): pp128 6702 t/s, tg32 508 t/s.
-- Gemma4 QAT Q4_K_XL: pp128 **41.3** t/s, tg32 **13.9** t/s (Vulkan/HIP are
-  ~300 pp / ~25 tg). The HRX path is experimental and far from competitive.
-- Qwen4 IQ4_XS + CPU engram: **failed to load** ("failed to load model");
-  IQ4_XS/split/engram is not supported by this backend path.
-
-HRX is not a switch candidate. It also needs an exact llama-branch/HRX-SDK
-pairing; the ROCm/llama.cpp CI pin and the HRX source do not agree on the API
-(`constant_count`, stream flags, `hrx_gpu_shutdown`), and the docs are behind.
-No PR; keep it as a research note only.
-
-## iter5.5 (queued after iter5): Vulkan SoA gather
-
-Revisit the q8_0 sparse gather with a **structure-of-arrays row layout**, not a
-change to `block_q8_0` (34 B: f16 scale + 32 int8, 8.5 bpw). A 256-element row is
-still 272 B as `f16 d[8]` + `int8 qs[256]`, but `qs` is 16 B aligned and one
-16 B load covers 16 elements. This attacks the actual instruction bottleneck
-without changing the file format.
-
-Three tests, in order:
-
-1. **E0 timing diagnostic (throwaway):** replace `dequantize4` with a plain load
-   (garbage math) and measure at 16K. If FA falls to the f16 floor (~37.8 ms),
-   dequant instruction cost is the target; if it stays ~41 ms, the layout
-   rewrite will not pay.
-2. **E1 SoA scratch (upstreamable):** convert the q8 KV cache to an SoA q8
-   scratch once per layer/ubatch (same 272 B/row, half the bytes of the f16
-   scratch), then gather with 16 B/lane loads and dequantize 16 elements/lane.
-   Same dequant formula and f32 accumulation; KLD gate unchanged.
-3. **E2 global KV SoA layout (fork-only, `igpu`):** store the KV cache directly
-   in the SoA layout, removing the conversion pass. This is a homegrown
-   performance patch for the `igpu` release, not an upstream proposal: it
-   changes the KV representation seen by other ops. Still generic across models,
-   still KLD-gated, documented and reversible.
-
-Rules: 16K first; no 64K/128K until a clear 16K win and explicit approval. Keep
-E1 on a PR-shaped branch; keep E2 off upstream branches and only merge it into
-`igpu` with a manifest entry and task tag after evidence. iter4 stays archived and
-untouched.
+`main` also carries the release workflow; `igpu` is the built branch and the
+tags are the contract (`docs/RELEASE-igpu.md`).
 
 ## Host
 
