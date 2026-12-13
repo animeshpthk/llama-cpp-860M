@@ -10,22 +10,15 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 done; durable facts live here, in HISTORY, BENCHMARKS or AGENTS). Section 0 is
 the current priority: finish the stable benchmark setup before anything else.
 
-*Harness (checklist 0a-0c) - START HERE AFTER COMPACTION*: one entry point,
-`bench/run.py` (PEP 723 + `uv run`; `uv` is on PATH). It is written and
-arg-parses, but **only the failure paths are tested** - it has never run a real
-benchmark. Do, in order:
-
-1. `bench/run.py bundle /var/home/fine/llama-swap/bench/direct/dist/rocm`
-   Must end by printing `ROCm0` from `llama-bench --list-devices` under `env -i`.
-   If a `.so` is missing the loader names it; widen the closure in the glue and
-   rerun. This is the whole of 0a: after it, a HIP build runs without the
-   container (builds and `rocprofv3` still need it).
-2. Smoke the other three subcommands on the GDN worktree binary
-   (`src/llama-gdn/build/bin`, HIP-only): `run.py b abs smoke ... 16384 --reps 1`,
-   `run.py op smoke ... GATED_DELTA_NET --case "head_count=32,head_size=128,n_seq_tokens=512"`,
-   `run.py k smoke ... --env-base GGML_GDN_CHUNK=0 --env-test GGML_GDN_CHUNK=1`
-   (KLD ~2 min). Expected: op ~1200 us chunk on / ~3900 off, KLD mean ~-9e-6.
-3. Only then 0b (stock + igpu rows) and BENCHMARKS rows naming their command.
+*Harness: DONE 2026-12-13.* `bench/run.py` is the only entry point and it now
+runs real benchmarks: `bundle` prints `ROCm0` under `env -i`; HIP runs go through
+the bundle with no container (bundle == container to 0.4 %); `op`/`k` reproduce
+the GDN port (3991 vs 1290 us, KLD mean -9e-6, top-p 100 %). Stock and igpu rows
+are in `BENCHMARKS.md` with their commands. Three bugs it found and fixed: the
+bundle was copying `libggml-hip.so` and shadowing the freshly built backend
+(env gates looked inert), `op` parsed the first case row instead of the
+`--case` match, and `b abs` lost its `bin` argument. Remaining: 0c (port
+`kld_upstream.sh` / `check_igpu_release.sh` when next touched).
 
 Binaries: release `src/llama-igpu/build/bin` (HIP+Vulkan, at `igpu-20261213`),
 GDN worktree `src/llama-gdn/build/bin` (HIP only), stock

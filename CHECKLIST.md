@@ -10,14 +10,9 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 
 ## 0. Stable benchmark setup — ACTIVE (everything else waits on this)
 
-- [ ] 0a. Validate `run.py bundle`: `bench/run.py bundle
-      /var/home/fine/llama-swap/bench/direct/dist/rocm` must print `ROCm0` under
-      `env -i` (that is the whole check). Container stays for builds +
-      `rocprofv3`.
-- [ ] 0b. Smoke `run.py b/op/k` on `src/llama-gdn/build/bin` (op ~1200 us with
-      `GGML_GDN_CHUNK=1` vs ~3900 off; KLD mean ~-9e-6), then the stock
-      `1.1.1` rows (`--host --dev Vulkan0`) and the igpu ROCm0/Vulkan0 rows, and
-      put each in `BENCHMARKS.md` naming its command.
+- [x] 0a/0b DONE 2026-12-13: bundle prints ROCm0 under `env -i`; `b`/`op`/`k`
+      reproduce the GDN numbers (op 3991 vs 1290 us, KLD mean -9e-6); stock and
+      igpu rows are in `BENCHMARKS.md`. Bundle runtime == container to 0.4 %.
 - [ ] 0c. Port `kld_upstream.sh` and `check_igpu_release.sh` to Python when next
       touched. Not before: they are release gates.
 
