@@ -6258,6 +6258,13 @@ struct test_gated_delta_net : public test_case {
 
     const ggml_type type_qkv; // type of q, k and v
 
+    // the chunked prefill path runs its matrix products on fp16 WMMA operands (NMSE ~2e-7 vs the
+    // fp32 reference) instead of the exact fp32 recurrence: HIP on RDNA3.5, S_v = 128, >= 256
+    // tokens per sequence, final state only
+    double max_nmse_err() override {
+        return (head_size == 128 && n_seq_tokens >= 256 && !kda) ? 1e-6 : 1e-7;
+    }
+
     std::string vars() override {
         std::string s = VARS_TO_STR12(type, head_count, head_size, n_seq_tokens, n_seqs, v_repeat, permuted, kda, correlated, padded_v, padded_q, permuted_k);
         if (g_min != -20.0f) {

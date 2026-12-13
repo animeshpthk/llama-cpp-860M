@@ -1,5 +1,6 @@
 #include "gated_delta_net.cuh"
 #include "gated-delta-net-mma.cuh"
+#include "gated-delta-net-chunk.cuh"
 #include "ggml-cuda/common-context.cuh"
 #include "ggml-cuda/common-launch.cuh"
 #include "ggml-cuda/common-reduce.cuh"
@@ -585,6 +586,11 @@ static void ggml_cuda_op_gated_delta_net_t(
                 S_v, H, n_tokens, n_seqs, sq1, sq2, sq3, sv1, sv2, sv3,
                 sb1, sb2, sb3, neqk1, rq3, scale, state_slot_stride, K, rep, stream, /*prologue =*/ true);
         }
+        return;
+    }
+
+    // chunked prefill: RDNA3.5, S_v = 128, no KDA, no snapshot, no replay (see gated-delta-net-chunk.cu)
+    if (ggml_cuda_gdn_chunk_launch(ctx, dst, cache)) {
         return;
     }
 
