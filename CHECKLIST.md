@@ -8,18 +8,18 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 `bench/docs/METHOD.md`. Current state: `HANDOFF.md`. Full plan history:
 `bench/docs/HISTORY.md`.
 
-## 0. Stable benchmark setup — ACTIVE (everything else waits on this)
+## 0. Harness and the benchmark standard — DONE 2026-12-13
 
-- [x] 0a/0b DONE 2026-12-13: bundle prints ROCm0 under `env -i`; `b`/`op`/`k`
-      reproduce the GDN numbers (op 3991 vs 1290 us, KLD mean -9e-6); stock and
-      igpu rows are in `BENCHMARKS.md`. Bundle runtime == container to 0.4 %.
-- [ ] 0c. Port `kld_upstream.sh` and `check_igpu_release.sh` to Python when next
-      touched. Not before: they are release gates.
-
-- [ ] Re-baseline `BENCHMARKS.md` under the `gpu-first` profile (65 W + 3.5 GHz
-      CPU cap, `bench/host/`): igpu HIP/Vulkan 16K+64K, stock 16K+64K. Rows
-      measured under `balanced` are not comparable to these. Matrix runs are
-      tagged `cfg-*` in `results/runs/`.
+- [x] `run.py bundle` prints ROCm0 under `env -i`; HIP runs need no container
+      (bundle == container to 0.4 %).
+- [x] `b`/`op`/`k` reproduce the GDN port (op 3991 vs 1290 us; KLD mean -9e-6).
+- [x] Host standard is the `gpu-first` TuneD profile (65 W ceiling, CPU 3.5 GHz),
+      mapped onto PPD's `balanced`; `bench/host/`. Prefill +9-15 % over `balanced`.
+- [x] `suite --plan bench/suite.json` is the full bench: upstream master vs ours,
+      both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 16K/64K, and the
+      KLD pair matrix from saved logits.
+- [ ] Publish `cfg1214` into `BENCHMARKS.md` + README headline once the CI
+      repeats finish (the 3 rows with sd > 1 %).
 - [ ] 0c. Port `kld_upstream.sh` / `check_igpu_release.sh` to Python when next
       touched (release gates, not before).
 
@@ -28,6 +28,10 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 Map: `bench/results/FUSION-INVENTORY-2026-12-13.md`. One rule per patch, env
 gate `GGML_CUDA_FUSE_<name>=0/1`, same-binary A/B at 16K + 64K + decode, KLD at
 `-c 512`. Accept >= 2 % e2e or a decode win with no prefill loss.
+
+Why this is the right lever: 16K prefill moves 38 GB/s of the 89 GB/s DRAM
+ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
+(`results/MEMORY-BW-SOURCES-2026-12-13.md`).
 
 - [ ] 1a. GDN prefill chain: conv-state concat + conv + SiLU + q/k norm +
       gate/beta -> chunk prep. ~3-4 %. Must gate on chunk eligibility.
@@ -38,12 +42,20 @@ gate `GGML_CUDA_FUSE_<name>=0/1`, same-binary A/B at 16K + 64K + decode, KLD at
 - [ ] 1e. `cpy_scalar` / `mm_ids_helper<8>` bookkeeping. Low value.
 - [ ] Does Vulkan need any of these rules? `fusion.cu` is CUDA/HIP only.
 
-## 2. Decode tuning — after fusion
+## 2. Decode — HIP at depth is the worst number we have
 
-- [ ] 2a. `_fq` split: halve the type-8 matvec launches (28,420 -> 14,210).
-- [ ] 2b. Grouped single-column matvecs sharing one activation read.
-- [ ] 2c. Routed-expert fusion: gate+up+SiLU+reduce in one launch.
-- [ ] 2d. Measure what #33868 and the GDN cache fusion already give us at decode
+`cfg1214` (`tg128`, `pp2048`-clean rows): HIP 15.94 t/s @16K -> **8.58 @64K**,
+Vulkan 21.06 -> 19.55. Vulkan is 2.3x ahead at 64K, so HIP decode past the
+sparse threshold is now the top decode defect, ahead of the launch-count work.
+
+- [ ] 2a. HIP decode at depth: sparse tile FA is flat ~38-40 ms/call, which is
+      fine for prefill and expensive per token. Measure the decode path cost
+      (`flash_attn_tile` vs dense) at 16K/64K, then pick: gate sparse on
+      n_tokens > 1, a decode-shaped sparse kernel, or dense + gather.
+- [ ] 2b. `_fq` split: halve the type-8 matvec launches (28,420 -> 14,210).
+- [ ] 2c. Grouped single-column matvecs sharing one activation read.
+- [ ] 2d. Routed-expert fusion: gate+up+SiLU+reduce in one launch.
+- [ ] 2e. Measure what #33868 and the GDN cache fusion already give us at decode
       before adding anything.
 
 ## 3. Upstreamable pieces -> one `pr/<name>` branch each — after decode
@@ -67,8 +79,6 @@ Only generic changes get a branch; device-specific tuning stays in the series.
 - [ ] Track issue **#17726** (rocBLAS/hipBLASLt gfx1152 f32 GEMM); no local action.
 - [ ] Prune worktrees/branches a doc does not reference (12 `src/llama-*` + arms).
 - [ ] `results/logs/` is legacy; new runs go to `results/runs/<TAG>/`.
-- [ ] Re-baseline `BENCHMARKS.md` after the next tag (HIP moves, Vulkan does not)
-      and decide whether Vulkan stays a co-equal target now that HIP leads.
 - [ ] **iter5.5 Vulkan SoA gather** (never started): 272 B q8_0 row, SoA so `qs`
       is 16 B aligned; attacks gather *instruction* cost. Gate on its E0
       diagnostic (plain load instead of `dequantize4`) before writing anything.
