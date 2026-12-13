@@ -11,4 +11,5 @@ it, append a dated `## Correction` block rather than editing the original.
 
 No index or "current iteration" section: that went stale every week. Find files
 by date or by the topic name in `CHECKLIST.md`/`HANDOFF.md` that links them.
-Superseded files move to `bench/archive/results/`.
+Superseded files are **deleted**; git history keeps them (recover with
+`git log --diff-filter=D --name-only` then `git show <sha>^:<path>`).

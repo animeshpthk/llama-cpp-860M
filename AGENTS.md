@@ -47,10 +47,9 @@ must never be parked "somewhere so we do not lose it".
 (`bench/run.py` for measurement, `bench/tools/*.py` for analysis), runnable with
 `uv run` and, when it grows dependencies, a PEP 723 inline block at the top. Bash
 survives only for (a) thin release gates that already work
-(`kld_upstream.sh`, `check_igpu_release.sh`, `igpu_update.sh`), (b) container-side
-glue that must run where `/opt/rocm` lives, and (c) legacy scripts in
-`bench/archive/scripts/`. Convert a shell script when you next touch it rather
-than rewriting it for its own sake. Two harness bugs came from shell argument
+(`kld_upstream.sh`, `check_igpu_release.sh`, `igpu_update.sh`) and (b)
+container-side glue that must run where `/opt/rocm` lives. Convert a shell
+script when you next touch it rather than rewriting it for its own sake. Two harness bugs came from shell argument
 handling (a `pkill` matching its own command line, a nested heredoc); that is the
 reason for the rule.
 
@@ -69,8 +68,9 @@ Do **not** invent a benchmark script per question. That is how we ended up with
   and its env.
 - Ad-hoc commands are for exploration only and never become evidence: re-run
   through the canonical entry point before quoting a number.
-- One-off scripts that already exist live in `bench/archive/scripts/`; do not add
-  to that pile.
+- Nothing is kept "just in case": retired scripts and superseded docs are
+  **deleted**, not archived. Git history is the archive - recover a file with
+  `git log --diff-filter=D --name-only`, then `git show <sha>^:<path>`.
 
 ## Non-negotiable rules
 
@@ -112,10 +112,10 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
      full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
      use a top-k approximation.
-   - **The custom KLD harness is archived** in `bench/archive/kld-custom/`
-     (formerly `kld_full.py`, `kld_recompute.py`, `kld_corpus.py`,
-     `quality_gate.py`, `noise_floor.py`, and the `run_kld_*` runners). Do not
-     use it as a gate. The old top-k path charged ~20.7 nats per top-20 boundary
+   - **The custom KLD harness was removed** (2026-12-13; formerly `kld_full.py`,
+     `kld_recompute.py`, `kld_corpus.py`, `quality_gate.py`, `noise_floor.py`,
+     `run_kld_*`; recover from git history if ever needed). Do not use it as a
+     gate. The old top-k path charged ~20.7 nats per top-20 boundary
      swap; `0.669762` was one token at p=0.038. `kld_upstream.sh` is the only
      KLD runner.
    - A PR claiming a quality *improvement* still goes to a scheduled deep-test
@@ -162,7 +162,6 @@ bench/run.py      THE measurement entry point (b/p/op/k/bundle)
 bench/tools/      trace_bins.py and other analysis
 bench/docs/       METHOD, TUNING-ROLES, RELEASE-igpu, HISTORY, device references
 bench/results/    one markdown file per question (evidence + verdict)
-bench/archive/    retired drivers and superseded docs (not maintained)
 patches/          format-patch series + manifest.tsv
 build-igpu/       gitignored build output of bench/build_igpu.sh (live)
 ```

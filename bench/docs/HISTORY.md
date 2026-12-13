@@ -1,6 +1,10 @@
 # History
 
-Append-only project history. Current state is in `HANDOFF.md`; method is in `bench/docs/METHOD.md`.
+Append-only project history. **Paths under `bench/archive/` and
+`bench/results/archive/` mentioned below were deleted on 2026-12-13**
+(the repo does not keep an archive; git history does). Recover with
+`git log --diff-filter=D --name-only` then `git show <sha>^:<path>`.
+ Current state is in `HANDOFF.md`; method is in `bench/docs/METHOD.md`.
 
 ## Project handover (pre-iter4)
 

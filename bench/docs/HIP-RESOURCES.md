@@ -15,7 +15,7 @@ contract in `docs/TUNING-ROLES.md`.
 - `results/logs/peak-ops-q4-hip-*.jsonl`, `peak-ops-q4-vk-*.jsonl`
 - `results/logs/peak-ops-*-*.jsonl` (f32/f16/q8/q5_K/q6_K/DRAM)
 - `results/logs/hip-perop/qwen-vk-pp16k-prof.log`, `qwen-vk-tg512-prof.log`
-- `bench/results/archive/iter4/ROOT-CAUSE.md` (what not to repeat)
+- iter4's ROOT-CAUSE study (deleted 2026-12-13; `git log --diff-filter=D --name-only -- '*ROOT-CAUSE*'`)
 
 Raw 16K HIP traces are large and remain in the `steambox` container under
 `/tmp/qwen_hip_*_kernel_trace.csv`; the summaries are on the host.

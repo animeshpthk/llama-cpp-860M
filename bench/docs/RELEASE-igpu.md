@@ -134,7 +134,7 @@ Live references to update whenever `igpu` moves:
 - `bench/HANDOFF.md` compaction-state bullet.
 - `bench/docs/HISTORY.md` — **append only**, one entry per move.
 
-Archived results (`bench/results/archive/**`, `bench/results/*.md`) keep the
+The result files (`bench/results/*.md`) keep the
 `igpu` sha they were measured against. Those are historical statements; do not
 rewrite them, and do not treat their "base igpu <sha>" as the current branch.
 

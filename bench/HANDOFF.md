@@ -18,8 +18,8 @@ sampling, one `summary.tsv` row per run in `results/runs/<TAG>/`, and a refusal
 to start while another benchmark runs. `--host` runs a host build (stock
 reference) without the container. The five bash runners it replaced are gone;
 `run.py bundle` is **written but not validated** (must print `ROCm0` under
-`env -i`). 50 one-off drivers moved to `bench/archive/scripts/` (README there);
-only 10 `.sh` remain in `bench/` (build, gates, quality/evidence drivers).
+`env -i`). One-off drivers were deleted (git history keeps them); only 10 `.sh`
+remain in `bench/` (build, gates, quality/evidence drivers).
 
 *Policy (AGENTS.md)*: Python over bash; **no throwaway bench scripts** - a new
 measurement becomes a `run.py` subcommand or a named script with a header
@@ -230,7 +230,6 @@ bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md
 bench/run.py               # THE measurement entry point (b/p/op/k/bundle)
 bench/tools/trace_bins.py  # ubatch binning for traces
 bench/results/*.md         # per-iteration evidence (one file per question)
-bench/archive/scripts|results  # retired one-off drivers and superseded docs
 patches/series|manifest.tsv    # the release payload, in order
 ```
 
