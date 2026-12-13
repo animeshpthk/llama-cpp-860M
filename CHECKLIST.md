@@ -31,12 +31,16 @@ cause it (upstream HIP measures 15.87 / 8.53, i.e. identical). Two causes are on
 the table and they need different fixes: the intrinsic HIP-vs-Vulkan decode gap,
 and the sparse tile FA cost that grows with depth.
 
-- [ ] 1a. Size the intrinsic gap: `tg128` at 8K, both backends, no sparse
-      (`cfg1214r5` already carries it). HIP 18.21; Vulkan pending. This number
-      bounds how much any sparse change can recover.
+- [x] 1a. Intrinsic gap measured: `tg128` at 8K is 18.1 (HIP) vs 21.2 (Vulkan),
+      ~15 %, and identical in both builds (our patches move decode <0.6 %).
+      The depth cost is HIP-only and also build-independent: +62 ms/token from
+      8K to 64K on HIP, +4 ms on Vulkan. **Because upstream HIP has no #32741
+      and still lands at 8.5 t/s at 64K, the sparse patch is not the cause**;
+      "gate sparse on `n_tokens > 1`" is dead.
 - [ ] 1b. One HIP trace at 16K (`run.py p`, <= 16K limit), bucketed by kernel,
       plus one Vulkan `GGML_VK_PERF_LOGGER=1` decode run at the same depth.
-      Compare against the 8K dense decode to see which kernels gained time.
+      Look for a HIP cost that scales with KV: indexer/top-k selection, q8_0 KV
+      dequant/gather, or the dense FA kernel at depth - not attention sparsity.
 - [ ] 1c. Decide from 1a/1b: gate sparse on `n_tokens > 1`, a decode-shaped
       sparse kernel, dense + gather, or work the non-attention kernels if the gap
       is already there at 8K. Write the decision here, then it moves to §3.
