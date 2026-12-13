@@ -21,6 +21,37 @@ HISTORY/HANDOFF/BENCHMARKS/AGENTS), `BENCHMARKS.md`
 (numbers), `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract).
 
+## Language
+
+**Python over bash.** Anything past a handful of lines is a Python script
+(`bench/run.py` for measurement, `bench/tools/*.py` for analysis), runnable with
+`uv run` and, when it grows dependencies, a PEP 723 inline block at the top. Bash
+survives only for (a) thin release gates that already work
+(`kld_upstream.sh`, `check_igpu_release.sh`, `igpu_update.sh`), (b) container-side
+glue that must run where `/opt/rocm` lives, and (c) legacy scripts in
+`bench/archive/scripts/`. Convert a shell script when you next touch it rather
+than rewriting it for its own sake. Two harness bugs came from shell argument
+handling (a `pkill` matching its own command line, a nested heredoc); that is the
+reason for the rule.
+
+## Measurements: no throwaway scripts
+
+Do **not** invent a benchmark script per question. That is how we ended up with
+50 archived one-off drivers and numbers nobody could reproduce.
+
+- If a measurement is needed more than once, or is a deliverable, it becomes a
+  named entry in `bench/`: a subcommand of `bench/run.py` when it is a variant of
+  an existing kind (`b`/`p`/`op`/`k`/`bundle`), otherwise a new script there.
+- Every such script carries a header docstring saying what it measures, when to
+  use it, what it is not for, and a usage example.
+- Every published number says which script and which arguments produced it.
+  `BENCHMARKS.md` rows name their `run.py` command; result docs name the driver
+  and its env.
+- Ad-hoc commands are for exploration only and never become evidence: re-run
+  through the canonical entry point before quoting a number.
+- One-off scripts that already exist live in `bench/archive/scripts/`; do not add
+  to that pile.
+
 ## Non-negotiable rules
 
 1. **Quality gate first — use the upstream tool.** Any patch that changes

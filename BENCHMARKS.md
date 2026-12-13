@@ -67,6 +67,27 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 | 4K KLD, sparse forced, vs dense | max 4e-6, top-p 100 % | n/a |
 | `test-backend-ops -o FLASH_ATTN_EXT` | 4532/4532 | 6156/6156 |
 
+## How these were measured
+
+Canonical entry point: `bench/run.py` (fixed flags, in-run clock sampling, one
+row per run in `results/runs/<TAG>/summary.tsv`).
+
+```
+bench/run.py b abs  <tag> <bin> <depth>            # one absolute number
+bench/run.py b pair <tag> <binA> <binB> <depth>    # A B B A order-reversed pair
+bench/run.py p      <tag> <bin> <depth>            # trace + ubatch bins (<= 16384)
+bench/run.py op     <tag> <bin> <OP> --case "..."  # single-kernel signal
+bench/run.py k      <tag> <base> <test> --env-base K=V --env-test K=V
+```
+
+Fixed: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7 -lm mmap -lzm on
+-ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`, `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`,
+`systemd-run MemoryMax=27G`. Add `--host` for a host build (the stock reference).
+
+Rows below dated before 2026-12-13 were run with those same llama-bench flags by
+hand; from now on every row must name its `run.py` command. The stock comparison
+row is upstream `llama.cpp 1.1.1` (build 12977, 1579b0254; Vulkan0).
+
 ## History
 
 | date | tag | base | shape | HIP 64K | Vulkan 64K | change |

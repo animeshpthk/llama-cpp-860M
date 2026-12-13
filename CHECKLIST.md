@@ -10,21 +10,16 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 
 ## 0. Stable benchmark setup — ACTIVE (everything else waits on this)
 
-- [ ] 0a. **Bundle the ROCm user-mode stack** so HIP binaries run without the
-      container (host has no `/opt/rocm` at all). `bench/bundle_rocm.sh` exists as
-      a **draft**: validate that it prints `ROCm0` under `env -i`, trim
-      `rocblas/library` to gfx1152 (19 MB of 878 MB), record the ROCm version in
-      `info.txt`. Container stays for builds and `rocprofv3`.
-- [ ] 0b. **One Python driver under uv** replacing `bench/b.sh` / `p.sh` / `op.sh`
-      / `k.sh`: single file, PEP 723 inline deps, same flags, same
-      `results/runs/<TAG>/summary.tsv`. Correctness (no quoting bugs, numpy/gguf
-      on the host), not speed. Keep `kld_upstream.sh` + `check_igpu_release.sh`
-      as bash — they are release gates.
-- [ ] 0d. **Stock reference run**: upstream `llama.cpp 1.1.1` (build 12977,
-      1579b0254; Vulkan0 + CPU, no HIP) via `b.sh abs --host`, 16K and 64K
-      `pp2048`, as the first benchmark on the repaired harness. Then a standing
-      duty: re-measure when a change ships and keep the stock row in
-      `BENCHMARKS.md` current.
+- [ ] 0a. **Validate `run.py bundle`** so HIP binaries run without the container
+      (host has no `/opt/rocm`). Must print `ROCm0` under `env -i`, trim
+      `rocblas/library` to gfx1152 (19 MB of 878 MB), record the ROCm version.
+      Container stays for builds and `rocprofv3`.
+- [ ] 0b. First real runs on `bench/run.py`: stock reference `llama.cpp 1.1.1`
+      (build 12977, 1579b0254; Vulkan0 + CPU, no HIP) at 16K and 64K `pp2048`
+      with `--host`, then the `igpu` ROCm0/Vulkan0 numbers beside it. Keep the
+      stock row in `BENCHMARKS.md` current as a standing duty.
+- [ ] 0c. Port `kld_upstream.sh` and `check_igpu_release.sh` to Python when next
+      touched (language policy in AGENTS.md). Not before: they are release gates.
 
 ## 1. Fusion as a technique, everywhere (prefill + decode)
 
