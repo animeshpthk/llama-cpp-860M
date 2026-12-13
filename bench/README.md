@@ -1,0 +1,117 @@
+# bench/ — the harness
+
+Everything that measures this fork lives here. **`run.py` is the only entry point
+for a benchmark**; the other scripts are the release gates, the analysis tools and
+a few legacy arm drivers. Measurement protocol and known traps are in
+`docs/METHOD.md`; current state is `HANDOFF.md`.
+
+## Once per machine
+
+1. `uv` on PATH (`run.py` is a PEP 723 script; it installs nothing).
+2. The `steambox` container with ROCm, used for **building**, for `rocprofv3`, and
+   as the source of the ROCm runtime:
+
+   ```bash
+   bench/run.py bundle "$BENCH_ROCM_BUNDLE" \
+     src/llama-igpu/build/bin
+   ```
+
+   `bundle` copies the transitive ldd closure (container-side tool:
+   `tools/rocm_closure.py`) and then *proves* it: `llama-bench --list-devices`
+   must print `ROCm0` with `env -i` and only the bundle on `LD_LIBRARY_PATH`. After
+   that, HIP runs need neither distrobox nor `/opt/rocm`.
+3. `cp .env.example .env` and edit the paths. `.env` is gitignored; `benv.py`
+   reads it, and an exported variable of the same name still wins.
+
+## Everyday commands
+
+```bash
+bench/run.py b abs  TAG BIN DEPTH          # the number that goes in BENCHMARKS.md
+bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
+bench/run.py p      TAG BIN DEPTH          # rocprofv3 trace + ubatch bins (<= 16K)
+bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
+bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
+```
+
+Examples:
+
+```bash
+# 16K prefill, HIP, through the bundle
+bench/run.py b abs gdn-w4 src/llama-gdn/build/bin/llama-bench 16384
+
+# stock upstream on the host (Vulkan only; no ROCm, no container)
+bench/run.py b abs stock-1.1.1 "$BENCH_STOCK_BIN/llama-bench" 16384 --dev Vulkan0 --host
+
+# one kernel before an e2e run
+bench/run.py op gdn-w4 src/llama-gdn/build/bin/test-backend-ops GATED_DELTA_NET \
+  --case "head_count=32,head_size=128,n_seq_tokens=512"
+
+# quality gate: same binary, chunking off vs on
+bench/run.py k gdn-chunk src/llama-gdn/build/bin/llama-perplexity \
+  src/llama-gdn/build/bin/llama-perplexity \
+  --env-base GGML_GDN_CHUNK=0 --env-test GGML_GDN_CHUNK=1
+```
+
+## Runtime selection
+
+| mode | when | how it runs |
+|---|---|---|
+| `bundle` (default when built) | any ROCm run | host process, `LD_LIBRARY_PATH=$BENCH_ROCM_BUNDLE/lib` |
+| `container` (`--container`) | traces, and fallback before a bundle exists | `distrobox enter steambox -- …` with `/opt/rocm` |
+| `host` (`--host`) | stock/upstream build | plain host process, no ROCm in the environment |
+
+`--bundle` forces the bundle, `--container` forces distrobox, `--host` disables
+ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
+
+## What every run does
+
+- `systemd-run --user --scope -p MemoryMax=27G -p MemorySwapMax=0`, so a bad
+  shape dies instead of taking the session with it.
+- `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`.
+- `llama-bench`: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7 -lm mmap
+  -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0 --device DEV`.
+- Refuses to start while another `llama-bench` / `llama-perplexity` /
+  `llama-server` is running (one GPU owner). The check looks at `argv[0]`, not at
+  the whole command line, so a shell that merely mentions the name is ignored.
+- Samples the SM clock **during** the run; sampling afterwards reads the idle
+  clock and is useless.
+
+## Outputs
+
+`results/runs/<TAG>/` per tag: raw log per arm plus `summary.tsv`, one row per
+run (`date tag kind shape device reps value sd bin sha sclk note`). That file is
+the index you compare against months later — a number is only quotable if it has
+a row. `results/logs/` is legacy and should not grow.
+
+## Hard limits
+
+- No `rocprofv3` trace above **16384** depth: a 64K trace hard-crashed this host.
+- Full-vocab KLD is capped at ~4K context (`n_ctx * n_vocab * 4` f32 logits);
+  16K PPL is OOM. See `docs/METHOD.md`.
+- One GPU owner: no build and no second benchmark while an arm runs.
+
+## Other files
+
+| file | what |
+|---|---|
+| `benv.py` | `.env` loader for machine paths |
+| `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
+| `tools/trace_bins.py` | bins a trace by ubatch (`run.py p` calls it) |
+| `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
+| `kld_upstream.sh` | the release KLD gate (bash gate, being ported to `run.py k`) |
+| `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |
+| `igpu_update.sh`, `check_igpu_release.sh` | rebuild the `igpu` branch / release checklist |
+| `sync_upstream.sh`, `fork_setup.sh` | patch-manifest check / private-mirror setup |
+| `prefill_ab.py`, `decode_bench.py`, `kv_kld.py` | legacy server-driven arms (prefill append, decode, KV-type KL) |
+| `ppl_multi.py`, `ppl_pairs.py`, `analyze.py` | paired PPL over short runs, KV PPL table, run summaries |
+| `quality_tasks.py`, `agentic_toy.py`, `run_agentic.sh` | task-level quality probes, not gates |
+| `run_tuning_evidence.sh`, `run_ws_sweep*.sh` | old tester/workingset drivers, kept for their recorded protocol |
+| `docs/`, `results/` | method + references, one-file-per-question evidence |
+
+## Style
+
+Python over bash; `uvx ruff check bench` and `uvx ruff format bench` must pass
+(config in `../pyproject.toml`). A new measurement needed twice becomes a
+subcommand here or a named script with a header docstring — never a throwaway
+shell loop, and never something archived "just in case" (git history is the
+archive).

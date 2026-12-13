@@ -13,13 +13,14 @@ This harness runs deterministic, exactly-scorable probes on the same server:
 
 Every probe is exact-match, so the result is a pass rate rather than a distance.
 """
+
 import argparse
 import json
 import re
 import time
 
-import prefill_ab as pa
 import kv_kld as kk
+import prefill_ab as pa
 
 ROOT = pa.ROOT
 CORPORA = {
@@ -47,14 +48,17 @@ def prefix_with(corpus, depth, pos, needle):
 
 def ask(prefix, query, gen=32):
     pa.complete(prefix, True)
-    resp = pa.post("/completion", {
-        "prompt": prefix + query,
-        "n_predict": gen,
-        "cache_prompt": True,
-        "temperature": 0,
-        "top_k": 1,
-        "seed": 1,
-    })
+    resp = pa.post(
+        "/completion",
+        {
+            "prompt": prefix + query,
+            "n_predict": gen,
+            "cache_prompt": True,
+            "temperature": 0,
+            "top_k": 1,
+            "seed": 1,
+        },
+    )
     return (resp.get("content") or "").strip()
 
 
@@ -78,16 +82,22 @@ def build_tasks(scale):
     def niah(depth, pos):
         key = f"{1000000 + (hash((depth, pos)) % 8999999):07d}"
         needle = f"\nThe vault pass key is {key}.\n"
-        tasks.append(dict(
-            name=f"niah-{depth // 1024}k-{int(pos * 100)}",
-            corpus="wiki", depth=depth, pos=pos, needle=needle,
-            query="\n\nQuestion: what is the vault pass key? Answer with the digits only.",
-            expect=key, checker="digits",
-        ))
+        tasks.append(
+            {
+                "name": f"niah-{depth // 1024}k-{int(pos * 100)}",
+                "corpus": "wiki",
+                "depth": depth,
+                "pos": pos,
+                "needle": needle,
+                "query": "\n\nQuestion: what is the vault pass key? Answer with the digits only.",
+                "expect": key,
+                "checker": "digits",
+            }
+        )
 
-    for pos in ((0.1, 0.5, 0.9) if scale == "full" else (0.1, 0.9)):
+    for pos in (0.1, 0.5, 0.9) if scale == "full" else (0.1, 0.9):
         niah(8192, pos)
-    for pos in ((0.1, 0.5, 0.9) if scale == "full" else (0.5,)):
+    for pos in (0.1, 0.5, 0.9) if scale == "full" else (0.5,):
         niah(32768, pos)
     niah(65536, 0.5)
     if scale == "full":
@@ -95,37 +105,62 @@ def build_tasks(scale):
         niah(65536, 0.9)
 
     build_id = "ZX81-QWERTY-42"
-    tasks.append(dict(
-        name="code-build-id", corpus="code", depth=16384, pos=0.5,
-        needle=f"\n// BUILD_ID: {build_id}\n",
-        query="\n\nWhat is the BUILD_ID in the comment? Answer with the token only.",
-        expect=build_id, checker="contains",
-    ))
+    tasks.append(
+        {
+            "name": "code-build-id",
+            "corpus": "code",
+            "depth": 16384,
+            "pos": 0.5,
+            "needle": f"\n// BUILD_ID: {build_id}\n",
+            "query": "\n\nWhat is the BUILD_ID in the comment? Answer with the token only.",
+            "expect": build_id,
+            "checker": "contains",
+        }
+    )
 
     number = "739184"
-    tasks.append(dict(
-        name="multi-number", corpus="multi", depth=16384, pos=0.5,
-        needle=f"\nDie Nummer des Tresors ist {number}. 金庫の番号は {number} です。 तिजोरी की संख्या {number} है।\n",
-        query="\n\nWhich six-digit number appears in the text? Answer with digits only.",
-        expect=number, checker="digits",
-    ))
+    tasks.append(
+        {
+            "name": "multi-number",
+            "corpus": "multi",
+            "depth": 16384,
+            "pos": 0.5,
+            "needle": f"\nDie Nummer des Tresors ist {number}. 金庫の番号は {number} です。 तिजोरी की संख्या {number} है।\n",
+            "query": "\n\nWhich six-digit number appears in the text? Answer with digits only.",
+            "expect": number,
+            "checker": "digits",
+        }
+    )
 
     city, unit = "Osaka", "celsius"
-    tasks.append(dict(
-        name="tool-call", corpus="wiki", depth=16384, pos=0.5,
-        needle=f"\nRequest: city={city}, unit={unit}.\n",
-        query=("\n\nReply with JSON only, no prose: "
-               '{"tool":"get_weather","city":"<CITY>","unit":"<UNIT>"}'),
-        expect={"tool": "get_weather", "city": city, "unit": unit},
-        checker="json",
-    ))
+    tasks.append(
+        {
+            "name": "tool-call",
+            "corpus": "wiki",
+            "depth": 16384,
+            "pos": 0.5,
+            "needle": f"\nRequest: city={city}, unit={unit}.\n",
+            "query": (
+                "\n\nReply with JSON only, no prose: "
+                '{"tool":"get_weather","city":"<CITY>","unit":"<UNIT>"}'
+            ),
+            "expect": {"tool": "get_weather", "city": city, "unit": unit},
+            "checker": "json",
+        }
+    )
 
-    tasks.append(dict(
-        name="arith", corpus="code", depth=16384, pos=0.5,
-        needle="\n// operands: a=137, b=29\n",
-        query="\n\nReturn a*b as digits only.",
-        expect="3973", checker="digits",
-    ))
+    tasks.append(
+        {
+            "name": "arith",
+            "corpus": "code",
+            "depth": 16384,
+            "pos": 0.5,
+            "needle": "\n// operands: a=137, b=29\n",
+            "query": "\n\nReturn a*b as digits only.",
+            "expect": "3973",
+            "checker": "digits",
+        }
+    )
     return tasks
 
 
@@ -149,7 +184,7 @@ def main():
     out = ROOT / "results" / f"quality-tasks-{a.label}.jsonl"
 
     opts = kk.make_opts(a.label, a.ctx, a.ctk, a.ctv)
-    proc, logf, log, wd = pa.start_server(opts, opts.ckpt, opts.env)
+    proc, logf, _log, wd = pa.start_server(opts, opts.ckpt, opts.env)
     rows = []
     try:
         pa.complete("hello", False)
@@ -168,18 +203,26 @@ def main():
             elif t["checker"] == "json":
                 j = first_json(got)
                 ok = isinstance(j, dict) and all(
-                    str(j.get(k, "")).lower() == str(v).lower()
-                    for k, v in t["expect"].items()
+                    str(j.get(k, "")).lower() == str(v).lower() for k, v in t["expect"].items()
                 )
             row = {
-                "ts": time.strftime("%FT%T"), "label": a.label, "task": t["name"],
-                "kv": f"{a.ctk}/{a.ctv}", "depth": t["depth"], "ok": ok,
-                "expect": t["expect"], "got": got[:120], "wall_s": round(time.time() - t0, 1),
+                "ts": time.strftime("%FT%T"),
+                "label": a.label,
+                "task": t["name"],
+                "kv": f"{a.ctk}/{a.ctv}",
+                "depth": t["depth"],
+                "ok": ok,
+                "expect": t["expect"],
+                "got": got[:120],
+                "wall_s": round(time.time() - t0, 1),
             }
             rows.append(row)
             with open(out, "a") as f:
                 f.write(json.dumps(row) + "\n")
-            print(f"[{a.label}] {t['name']:18s} {'PASS' if ok else 'FAIL'}  got={got[:50]!r}", flush=True)
+            print(
+                f"[{a.label}] {t['name']:18s} {'PASS' if ok else 'FAIL'}  got={got[:50]!r}",
+                flush=True,
+            )
     finally:
         print(f"[{a.label}] watchdog: {pa.stop_server(proc, logf, wd)}", flush=True)
 

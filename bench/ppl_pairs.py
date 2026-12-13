@@ -8,12 +8,15 @@ so the comparison is paired and text variance cancels.
 Reports mean PPL, and paired delta of ln(PPL) vs a reference with a 95% CI.
 A CI that contains 0 means "indistinguishable on this corpus".
 """
+
 import json
 import math
 import pathlib
 import sys
 
-ROOT = pathlib.Path("/var/home/fine/llama-swap/bench/direct")
+import benv
+
+ROOT = pathlib.Path(benv.get_path("BENCH_ROOT", "/var/home/fine/llama-swap/bench/direct"))
 SRC = ROOT / "results" / "ppl-chunks.jsonl"
 OUT = ROOT / "results" / "ppl-pairs.txt"  # overridable below
 
@@ -43,12 +46,15 @@ def paired(a, b, name_a, name_b):
         verdict = f"{name_b} has LOWER ppl (better on this corpus)"
     else:
         verdict = f"{name_b} has HIGHER ppl (worse on this corpus)"
-    return (f"{name_a} -> {name_b}: n={n} mean dlnPPL={mean:+.6f} "
-            f"95%CI=[{lo:+.6f},{hi:+.6f}]  {verdict}")
+    return (
+        f"{name_a} -> {name_b}: n={n} mean dlnPPL={mean:+.6f} "
+        f"95%CI=[{lo:+.6f},{hi:+.6f}]  {verdict}"
+    )
 
 
 def main() -> int:
     import argparse
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(SRC))
     ap.add_argument("--out", default=str(OUT))

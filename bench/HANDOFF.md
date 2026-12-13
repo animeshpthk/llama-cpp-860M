@@ -229,7 +229,8 @@ README.md                  # what the fork is, how to build/run
 CHECKLIST.md               # scratchpad: open work in priority order (delete when done)
 BENCHMARKS.md              # published numbers + how each was measured
 bench/HANDOFF.md           # live state + compaction block (this file)
-bench/docs/METHOD.md       # method, canonical runner, measurement traps
+bench/README.md            # harness usage: run.py commands, runtime modes, outputs
+bench/docs/METHOD.md       # measurement protocol, shapes, KLD cap, traps
 bench/docs/TUNING-ROLES.md # planner/implementer/reviewer/tester contract
 bench/docs/RELEASE-igpu.md # rebase-first release policy and tag contract
 bench/docs/HISTORY.md      # append-only history (project, plans, iterations)

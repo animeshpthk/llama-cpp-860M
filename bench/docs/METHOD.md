@@ -151,35 +151,12 @@ load; without `-lzm on` the PLE loads resident and OOMs the session.
 - Run a build while a benchmark arm is running.
 - Start from the rejected `#33412` codegen branch.
 
-## Canonical runner (2026-12-13)
+## Runner
 
-One Python entry point, `bench/run.py` (PEP 723 + `uv run`, stdlib only). Use it
-instead of composing a command line: flag drift and lost metadata are what broke
-comparability before (a run without its clock and binary sha cannot be compared
-to anything).
-
-| command | what | when |
-|---|---|---|
-| `run.py b abs TAG BIN DEPTH` | unprofiled llama-bench | the number that goes in BENCHMARKS.md |
-| `run.py b pair TAG A B DEPTH` | A B B A order-reversed pair | the only shape that resolves a small delta (~3 % floor) |
-| `run.py p TAG BIN DEPTH` | rocprofv3 trace + ubatch bins | attribution; refuses depth > 16384 |
-| `run.py op TAG BIN OP --case ...` | `test-backend-ops perf` | before any e2e run; resolves 5-10 % effects e2e cannot see |
-| `run.py k TAG BASE TEST --env-base/test` | perplexity + KLD vs same-binary control | the quality gate |
-| `run.py bundle OUT` | self-contained ROCm runtime next to a HIP build | release packaging; validate it prints ROCm0 under `env -i` |
-
-Add `--host` for a host build that must not see the container (the stock
-upstream reference). Fixed across all of them: `-p 2048 -n 0 -d DEPTH -r 3 -fa on
--ngl 999 -t 7 -lm mmap -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`,
-`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`, `systemd-run MemoryMax=27G`, in-run clock
-sampling, and a refusal to start while another benchmark runs (one GPU owner).
-
-Outputs: `results/runs/<TAG>/` holds raw logs plus one `summary.tsv` row per run
-(`date tag kind shape device reps value sd bin sha sclk note`). That file is the
-index to compare against months later; `results/logs/` is legacy and should not
-grow.
-
-Trace analysis is `bench/tools/trace_bins.py` (`run.py p` calls it): bins cut at
-the QSA indexer calls, so one trace yields one row per ubatch (= per depth).
+`bench/run.py` is the only entry point; its commands, flags, runtime modes and
+output layout are in `bench/README.md`. What this document owns is the protocol
+around it: the `pp2048` headline shape, same-batch pairing, the KLD cap, and the
+traps below.
 
 ## Known measurement traps
 

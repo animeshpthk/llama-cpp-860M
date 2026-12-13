@@ -5,10 +5,10 @@ Starts a direct llama-server for each KV type, prefills to a target depth,
 generates a short greedy continuation with n_probs, and compares the top-k
 distributions. Reports top-1 agreement and approximate KL divergence.
 """
+
 import argparse
 import json
 import math
-import sys
 import time
 from types import SimpleNamespace
 
@@ -67,8 +67,7 @@ def extract(resp):
     for item in cps:
         # The server emits "top_probs" only when post_sampling_probs is honoured,
         # otherwise "top_logprobs"; accept every spelling we have seen.
-        probs = (item.get("top_probs") or item.get("top_logprobs")
-                 or item.get("probs") or [])
+        probs = item.get("top_probs") or item.get("top_logprobs") or item.get("probs") or []
         if isinstance(probs, dict):
             probs = [{"token": k, "prob": v} for k, v in probs.items()]
         d = {}
@@ -85,14 +84,21 @@ def extract(resp):
             # one-shot diagnostic: what did the server actually send?
             try:
                 import json as _j
-                with open("/var/home/fine/llama-swap/bench/direct/results/kld-probe.txt", "w") as f:
+
+                with (pa.RESULTS / "kld-probe.txt").open("w") as f:
                     f.write("item keys: " + repr(sorted(item.keys())) + "\n")
                     inner = item.get("top_probs") or item.get("top_logprobs") or item.get("probs")
-                    f.write("inner type: " + type(inner).__name__ + " len: " + str(len(inner) if hasattr(inner,'__len__') else '?') + "\n")
+                    f.write(
+                        "inner type: "
+                        + type(inner).__name__
+                        + " len: "
+                        + str(len(inner) if hasattr(inner, "__len__") else "?")
+                        + "\n"
+                    )
                     if isinstance(inner, list) and inner:
                         f.write("inner[0] keys: " + repr(sorted(inner[0].keys())) + "\n")
                     f.write("raw item: " + _j.dumps(item)[:1200] + "\n")
-            except Exception as e:
+            except Exception:
                 pass
         out.append({"tok": item.get("token") or item.get("content"), "probs": d})
     return out
@@ -100,7 +106,7 @@ def extract(resp):
 
 def run_one(label, ctx, ctk, ctv, depth, gen, n_probs):
     opts = make_opts(label, ctx, ctk, ctv)
-    proc, logf, log, wd = pa.start_server(opts, opts.ckpt, opts.env)
+    proc, logf, _log, wd = pa.start_server(opts, opts.ckpt, opts.env)
     try:
         pa.complete("hello", False)
         prefix = pa.text_tokens(depth)
@@ -175,20 +181,17 @@ def compare(a, b):
         if ta["tok"] != tb["tok"]:
             break
         matched += 1
-    print(
-        f"\nA={a['label']} B={b['label']} positions={n} "
-        f"top1_match={matched}/{n}"
-    )
+    print(f"\nA={a['label']} B={b['label']} positions={n} top1_match={matched}/{n}")
     if klds:
         print(
-            f"legacy-KLD mean={sum(klds)/len(klds):.6f} "
-            f"median={sorted(klds)[len(klds)//2]:.6f} "
+            f"legacy-KLD mean={sum(klds) / len(klds):.6f} "
+            f"median={sorted(klds)[len(klds) // 2]:.6f} "
             f"max={max(klds):.6f}   [truncation-dominated, do not use]"
         )
     if jss:
         print(
-            f"JS mean={sum(jss)/len(jss):.6f} "
-            f"median={sorted(jss)[len(jss)//2]:.6f} "
+            f"JS mean={sum(jss) / len(jss):.6f} "
+            f"median={sorted(jss)[len(jss) // 2]:.6f} "
             f"max={max(jss):.6f}   [bounded, mass-conserving]"
         )
 
@@ -205,10 +208,8 @@ def main():
     ap.add_argument("--b-ctv", default="q4_0")
     args = ap.parse_args()
 
-    a = run_one("kld-q8", args.ctx, args.a_ctk, args.a_ctv, args.depth,
-                args.gen, args.n_probs)
-    b = run_one("kld-q4", args.ctx, args.b_ctk, args.b_ctv, args.depth,
-                args.gen, args.n_probs)
+    a = run_one("kld-q8", args.ctx, args.a_ctk, args.a_ctv, args.depth, args.gen, args.n_probs)
+    b = run_one("kld-q4", args.ctx, args.b_ctk, args.b_ctv, args.depth, args.gen, args.n_probs)
     compare(a, b)
 
 

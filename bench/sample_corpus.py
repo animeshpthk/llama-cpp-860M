@@ -5,8 +5,10 @@ The corpus is never used for training, so it is always held out; random sampling
 just prevents quietly reusing one favourable slice. The seed is printed and must
 be recorded with the results so a comparison can be reproduced.
 """
+
 import argparse
 import random
+from pathlib import Path
 
 
 def main():
@@ -17,13 +19,10 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    text = open(a.corpus, encoding="utf8", errors="replace").read()
+    text = Path(a.corpus).read_text(encoding="utf8", errors="replace")
     n = min(a.chars, len(text))
-    if n >= len(text):
-        start = 0
-    else:
-        start = random.Random(a.seed).randrange(0, len(text) - n + 1)
-    open(a.out, "w").write(text[start:start + n])
+    start = 0 if n >= len(text) else random.Random(a.seed).randrange(0, len(text) - n + 1)
+    Path(a.out).write_text(text[start : start + n])
     print(f"sample corpus={a.corpus} chars={n} start={start} seed={a.seed} -> {a.out}")
 
 

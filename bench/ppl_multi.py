@@ -20,8 +20,8 @@ averaged away.
 Cost: one model load (~25 s) + 4 chunks (~60 s) per process, so ~1.5 min per
 (slice, arm). 6 slices x 2 arms ~= 20 min.
 """
+
 import argparse
-import json
 import math
 import pathlib
 import statistics as st
@@ -29,37 +29,85 @@ import subprocess
 import sys
 import time
 
-ROOT = pathlib.Path("/var/home/fine/llama-swap/bench/direct")
+import benv
+
+ROOT = pathlib.Path(benv.get_path("BENCH_ROOT", "/var/home/fine/llama-swap/bench/direct"))
 RESULTS = ROOT / "results"
-MODEL = "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-IQ4_XS.gguf"
-PLE = "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-engram-Q8_0.gguf"
+MODEL = str(
+    benv.get_path(
+        "BENCH_MODEL", "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-IQ4_XS.gguf"
+    )
+)
+PLE = str(
+    benv.get_path("BENCH_PLE", pathlib.Path(MODEL).with_name("Qwen4-35B-A3B-engram-Q8_0.gguf"))
+)
 CHUNK_RE = __import__("re").compile(r"\[(\d+)\]\s*([0-9]+\.[0-9]+)")
 FINAL_RE = __import__("re").compile(r"Final estimate: PPL = ([0-9.]+)")
 
 
 def make_slice(seed: int, chars: int, out: pathlib.Path) -> None:
-    subprocess.run([sys.executable, str(ROOT / "sample_corpus.py"),
-                    "--corpus", str(RESULTS / "corpus-large.txt"),
-                    "--chars", str(chars), "--seed", str(seed), "--out", str(out)],
-                   check=True, capture_output=True)
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "sample_corpus.py"),
+            "--corpus",
+            str(RESULTS / "corpus-large.txt"),
+            "--chars",
+            str(chars),
+            "--seed",
+            str(seed),
+            "--out",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
 
 
-def run_arm(bin_path: pathlib.Path, sample: pathlib.Path, chunks: int,
-            ctx: int, kv: str, tag: str) -> dict:
+def run_arm(
+    bin_path: pathlib.Path, sample: pathlib.Path, chunks: int, ctx: int, kv: str, tag: str
+) -> dict:
     log = RESULTS / f"pplm-{tag}.log"
-    cmd = [str(bin_path), "-m", MODEL, "--ple", PLE, "-f", str(sample),
-           "-c", str(ctx), "--chunks", str(chunks), "-fa", "on", "-ngl", "999",
-           "-t", "7", "-ctk", kv, "-ctv", kv, "-lm", "mmap", "-lzm", "on",
-           "-ot", "per_layer_token_embd=CPU"]
+    cmd = [
+        str(bin_path),
+        "-m",
+        MODEL,
+        "--ple",
+        PLE,
+        "-f",
+        str(sample),
+        "-c",
+        str(ctx),
+        "--chunks",
+        str(chunks),
+        "-fa",
+        "on",
+        "-ngl",
+        "999",
+        "-t",
+        "7",
+        "-ctk",
+        kv,
+        "-ctv",
+        kv,
+        "-lm",
+        "mmap",
+        "-lzm",
+        "on",
+        "-ot",
+        "per_layer_token_embd=CPU",
+    ]
     with open(log, "w") as f:
-        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT,
-                            timeout=900).returncode
+        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=900).returncode
     text = log.read_text(errors="replace")
     ppls = {int(i): float(v) for i, v in CHUNK_RE.findall(text)}
     final = FINAL_RE.search(text)
-    return {"rc": rc, "chunks": ppls,
-            "ppl": float(final.group(1)) if final else None,
-            "log": log.name}
+    return {
+        "rc": rc,
+        "chunks": ppls,
+        "ppl": float(final.group(1)) if final else None,
+        "log": log.name,
+    }
 
 
 def main() -> int:
@@ -74,12 +122,15 @@ def main() -> int:
     ap.add_argument("--out", default=str(RESULTS / "ppl-multi.txt"))
     a = ap.parse_args()
 
-    chars = a.chunks * a.ctx * 5 + 4096     # slack for tokenizer
+    chars = a.chunks * a.ctx * 5 + 4096  # slack for tokenizer
     bin_a, bin_b = pathlib.Path(a.bin_a), pathlib.Path(a.bin_b)
     rows, per_slice = [], []
 
-    print(f"=== paired PPL: {a.slices} slices x {a.chunks} chunks "
-          f"({a.slices * a.chunks * a.ctx} tokens/arm) {time.strftime('%FT%T')}", flush=True)
+    print(
+        f"=== paired PPL: {a.slices} slices x {a.chunks} chunks "
+        f"({a.slices * a.chunks * a.ctx} tokens/arm) {time.strftime('%FT%T')}",
+        flush=True,
+    )
     for s in range(a.slices):
         seed = a.seed0 + s
         sample = RESULTS / f"pplm-slice-{seed}.txt"
@@ -98,8 +149,11 @@ def main() -> int:
             ds.append(d)
             rows.append({"slice": seed, "chunk": c, "dln": d})
         per_slice.append((seed, st.mean(ds), len(ds)))
-        print(f"[slice {seed}] n={len(ds)} mean dlnPPL={st.mean(ds):+.6f} "
-              f"ppl A={ra['ppl']:.4f} B={rb['ppl']:.4f}", flush=True)
+        print(
+            f"[slice {seed}] n={len(ds)} mean dlnPPL={st.mean(ds):+.6f} "
+            f"ppl A={ra['ppl']:.4f} B={rb['ppl']:.4f}",
+            flush=True,
+        )
 
     if not rows:
         print("no paired chunks", file=sys.stderr)
@@ -110,17 +164,21 @@ def main() -> int:
     mean = st.mean(ds)
     sd = st.stdev(ds) if n > 1 else 0.0
     ci = 1.96 * sd / math.sqrt(n) if n > 1 else float("inf")
-    lines = [f"=== paired PPL, many short runs ({time.strftime('%FT%T')}) ===",
-             f"bin A: {bin_a}",
-             f"bin B: {bin_b}",
-             f"kv: {a.kv}   ctx: {a.ctx}   chunks/run: {a.chunks}   slices: {len(per_slice)}",
-             f"paired chunks: {n}  (tokens/arm: {n * a.ctx})",
-             "",
-             "per slice (guard against one pathological passage):"]
+    lines = [
+        f"=== paired PPL, many short runs ({time.strftime('%FT%T')}) ===",
+        f"bin A: {bin_a}",
+        f"bin B: {bin_b}",
+        f"kv: {a.kv}   ctx: {a.ctx}   chunks/run: {a.chunks}   slices: {len(per_slice)}",
+        f"paired chunks: {n}  (tokens/arm: {n * a.ctx})",
+        "",
+        "per slice (guard against one pathological passage):",
+    ]
     for seed, m, k in per_slice:
         lines.append(f"  seed {seed}: n={k}  mean dlnPPL={m:+.6f}")
-    lines += ["",
-              f"pooled: mean dlnPPL={mean:+.6f}  sd={sd:.6f}  95%CI=[{mean-ci:+.6f},{mean+ci:+.6f}]"]
+    lines += [
+        "",
+        f"pooled: mean dlnPPL={mean:+.6f}  sd={sd:.6f}  95%CI=[{mean - ci:+.6f},{mean + ci:+.6f}]",
+    ]
     if mean - ci <= 0.0 <= mean + ci:
         lines.append("verdict: indistinguishable (CI contains 0)")
     else:

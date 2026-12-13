@@ -34,7 +34,8 @@ must never be parked "somewhere so we do not lose it".
 | `CHECKLIST.md` | open work in priority order (scratchpad) | completed items, decisions, numbers |
 | `BENCHMARKS.md` | published numbers + how each was measured | plans, pending work |
 | `bench/HANDOFF.md` | live state + the compaction block | plans (CHECKLIST), history (HISTORY) |
-| `bench/docs/METHOD.md` | method, canonical runner, measurement traps | state, published numbers |
+| `bench/README.md` | harness usage: commands, flags, runtime modes, outputs | protocol, state, numbers |
+| `bench/docs/METHOD.md` | measurement protocol: shapes, pairing, KLD cap, traps | command reference (bench/README), state |
 | `bench/docs/TUNING-ROLES.md` | planner/implementer/reviewer/tester contract | state |
 | `bench/docs/RELEASE-igpu.md` | release policy, tag contract, rebase rules | numbers |
 | `bench/docs/HISTORY.md` | append-only record of what happened | anything live |
@@ -52,6 +53,12 @@ container-side glue that must run where `/opt/rocm` lives. Convert a shell
 script when you next touch it rather than rewriting it for its own sake. Two harness bugs came from shell argument
 handling (a `pkill` matching its own command line, a nested heredoc); that is the
 reason for the rule.
+
+- **Lint is part of the change:** `uvx ruff check bench` and `uvx ruff format
+  bench` must pass (config in `pyproject.toml`) before committing Python.
+- **Machine paths live in `.env`** (gitignored, template `.env.example`), read
+  through `bench/benv.py`. Never hardcode a model, worktree or container path in a
+  script; an exported variable of the same name overrides the file.
 
 ## Measurements: no throwaway scripts
 

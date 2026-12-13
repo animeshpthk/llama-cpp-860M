@@ -8,27 +8,32 @@ Safety: the fit arm (--fit on, no -ot) can try to pull the 21.7 GB PLE table
 into RAM. A watchdog kills the server if MemAvailable drops below a floor or
 RSS exceeds a cap.
 """
+
 import argparse
+import contextlib
 import glob
 import json
 import os
 import re
-import signal
 import shutil
+import signal
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
-BIN = os.environ.get(
-    "LLAMA_SERVER_BIN",
-    "/home/linuxbrew/.linuxbrew/opt/llama.cpp/bin/llama-server",
+import benv
+
+STOCK = benv.get_path("BENCH_STOCK_BIN", "/home/linuxbrew/.linuxbrew/bin")
+BIN = os.environ.get("LLAMA_SERVER_BIN", str(STOCK.parent / "opt/llama.cpp/bin/llama-server"))
+MODEL = str(
+    benv.get_path(
+        "BENCH_MODEL", "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-IQ4_XS.gguf"
+    )
 )
-MODEL = "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-IQ4_XS.gguf"
-PLE = "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-engram-Q8_0.gguf"
-ROOT = Path("/var/home/fine/llama-swap/bench/direct")
+PLE = str(benv.get_path("BENCH_PLE", Path(MODEL).with_name("Qwen4-35B-A3B-engram-Q8_0.gguf")))
+ROOT = benv.get_path("BENCH_ROOT", "/var/home/fine/llama-swap/bench/direct")
 RESULTS = ROOT / "results"
 LOGS = RESULTS / "logs"
 for d in (RESULTS, LOGS):
@@ -64,10 +69,8 @@ def proc_io(pid):
     for line in read(f"/proc/{pid}/io", "").splitlines():
         if ":" in line:
             k, v = line.split(":", 1)
-            try:
+            with contextlib.suppress(ValueError):
                 out[k.strip()] = int(v)
-            except ValueError:
-                pass
     return out
 
 
@@ -99,13 +102,18 @@ def dram_gbs():
     # amdgpu_top streams frames forever; take the first line and kill it.
     proc = None
     try:
-        proc = subprocess.Popen([exe, "--json", "--single"],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                text=True)
+        proc = subprocess.Popen(
+            [exe, "--json", "--single"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
         line = proc.stdout.readline()
         d = json.loads(line)["devices"][0]["gpu_metrics"]
-        return (float(d.get("average_dram_reads") or 0.0),
-                float(d.get("average_dram_writes") or 0.0))
+        return (
+            float(d.get("average_dram_reads") or 0.0),
+            float(d.get("average_dram_writes") or 0.0),
+        )
     except Exception:
         return None, None
     finally:
@@ -148,9 +156,9 @@ def gpu_engine_ns(pid):
 def gpu_power_w():
     for h in glob.glob("/sys/class/hwmon/hwmon*"):
         try:
-            if open(f"{h}/name").read().strip() != "amdgpu":
+            if Path(h, "name").read_text().strip() != "amdgpu":
                 continue
-            return int(open(f"{h}/power1_average").read()) / 1e6
+            return int(Path(h, "power1_average").read_text()) / 1e6
         except OSError:
             continue
     return None
@@ -172,9 +180,7 @@ def proc_rss_mib(pid):
 
 
 def power_profile():
-    tuned = subprocess.run(
-        ["tuned-adm", "active"], capture_output=True, text=True
-    ).stdout.strip()
+    tuned = subprocess.run(["tuned-adm", "active"], capture_output=True, text=True).stdout.strip()
     return {
         "platform": read("/sys/firmware/acpi/platform_profile"),
         "tuned": tuned,
@@ -322,10 +328,8 @@ class Watchdog:
                 else:
                     self.hot = 0
                 if self.aborted:
-                    try:
+                    with contextlib.suppress(Exception):
                         self.proc.send_signal(signal.SIGKILL)
-                    except Exception:
-                        pass
                     return
             except Exception:
                 pass
@@ -336,25 +340,38 @@ class Watchdog:
             "peak_rss_mib": round(self.peak_rss, 1),
             "peak_gtt_gib": self.peak_gtt,
             "peak_vram_gib": self.peak_vram,
-            "min_mem_avail_mib": (
-                round(self.min_mem, 1) if self.min_mem < 10**9 else None
-            ),
+            "min_mem_avail_mib": (round(self.min_mem, 1) if self.min_mem < 10**9 else None),
             "peak_temp_c": self.peak_temp,
-            "dram_read_mbs": round(sum(r for r, _ in self.dram) / len(self.dram), 1) if self.dram else None,
-            "dram_write_mbs": round(sum(w for _, w in self.dram) / len(self.dram), 1) if self.dram else None,
+            "dram_read_mbs": round(sum(r for r, _ in self.dram) / len(self.dram), 1)
+            if self.dram
+            else None,
+            "dram_write_mbs": round(sum(w for _, w in self.dram) / len(self.dram), 1)
+            if self.dram
+            else None,
             "dram_read_peak_mbs": round(max(r for r, _ in self.dram), 1) if self.dram else None,
             "dram_write_peak_mbs": round(max(w for _, w in self.dram), 1) if self.dram else None,
             "bw_peak_gbs": 128.0,
             "gpu_compute_ms": (
                 round((self.eng_last[1] - self.eng0[1]) / 1e6, 1)
-                if self.eng0 and self.eng_last else None),
+                if self.eng0 and self.eng_last
+                else None
+            ),
             "gpu_gfx_ms": (
                 round((self.eng_last[0] - self.eng0[0]) / 1e6, 1)
-                if self.eng0 and self.eng_last else None),
+                if self.eng0 and self.eng_last
+                else None
+            ),
             "gpu_duty_pct": (
-                round(100.0 * (self.eng_last[1] - self.eng0[1]) / 1e9
-                      / max(1e-9, time.time() - self.t0), 1)
-                if self.eng0 and self.eng_last else None),
+                round(
+                    100.0
+                    * (self.eng_last[1] - self.eng0[1])
+                    / 1e9
+                    / max(1e-9, time.time() - self.t0),
+                    1,
+                )
+                if self.eng0 and self.eng_last
+                else None
+            ),
             "energy_j": round(self.energy_j, 1),
             "watchdog_abort": self.aborted,
         }
@@ -368,30 +385,48 @@ class Watchdog:
 def build_args(opts, ckpt):
     args = [
         BIN,
-        "-m", MODEL,
-        "--ple", PLE,
-        "-lzm", opts.lazy,
-        "-fa", "on",
-        "-ctk", opts.ctk,
-        "-ctv", opts.ctv,
-        "-b", str(opts.batch),
-        "-ub", str(opts.ubatch),
-        "-np", "1",
-        "-t", "7",
-        "-tb", "7",
-        "--ctx-checkpoints", str(ckpt),
-        "--cache-ram", str(opts.cache_ram),
+        "-m",
+        MODEL,
+        "--ple",
+        PLE,
+        "-lzm",
+        opts.lazy,
+        "-fa",
+        "on",
+        "-ctk",
+        opts.ctk,
+        "-ctv",
+        opts.ctv,
+        "-b",
+        str(opts.batch),
+        "-ub",
+        str(opts.ubatch),
+        "-np",
+        "1",
+        "-t",
+        "7",
+        "-tb",
+        "7",
+        "--ctx-checkpoints",
+        str(ckpt),
+        "--cache-ram",
+        str(opts.cache_ram),
         "--jinja",
-        "--host", "127.0.0.1",
-        "--port", str(PORT),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(PORT),
     ]
     if opts.fit_auto:
         # Let fit choose n_ctx, n_gpu_layers and tensor overrides. Any explicit
         # -c/-ngl/-ot makes common_fit_params abort.
         args += [
-            "--fit", "on",
-            "--fit-target", str(opts.fit_target),
-            "--fit-ctx", str(opts.fit_ctx),
+            "--fit",
+            "on",
+            "--fit-target",
+            str(opts.fit_target),
+            "--fit-ctx",
+            str(opts.fit_ctx),
         ]
     else:
         args += ["-ngl", "999", "-c", str(opts.ctx)]
@@ -401,9 +436,12 @@ def build_args(opts, ckpt):
             args += ["-ot", "per_layer_token_embd=CPU"]
         if opts.fit:
             args += [
-                "--fit", "on",
-                "--fit-target", str(opts.fit_target),
-                "--fit-ctx", str(opts.fit_ctx),
+                "--fit",
+                "on",
+                "--fit-target",
+                str(opts.fit_target),
+                "--fit-ctx",
+                str(opts.fit_ctx),
             ]
         else:
             args += ["--fit", "off"]
@@ -433,7 +471,7 @@ def start_server(opts, ckpt, env_extra):
     env.update(env_extra)
     args = build_args(opts, ckpt)
     log = LOGS / f"server-{opts.label}-{int(time.time())}.log"
-    logf = open(log, "wb")
+    logf = Path(log).open("wb")  # noqa: SIM115 - handed to Popen, closed by the caller
     proc = subprocess.Popen(
         args, env=env, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True
     )
@@ -443,10 +481,8 @@ def start_server(opts, ckpt, env_extra):
     if not ok:
         wd.finish()
         tail = read(log) or ""
-        try:
+        with contextlib.suppress(Exception):
             proc.kill()
-        except Exception:
-            pass
         logf.close()
         raise SystemExit(
             f"server failed to become healthy; rc={proc.poll()} log={log}\n"
@@ -461,14 +497,10 @@ def stop_server(proc, logf, wd):
         proc.terminate()
         proc.wait(timeout=120)
     except Exception:
-        try:
+        with contextlib.suppress(Exception):
             proc.kill()
-        except Exception:
-            pass
-    try:
+    with contextlib.suppress(Exception):
         logf.close()
-    except Exception:
-        pass
     return stats
 
 
@@ -511,12 +543,8 @@ def timed_complete(pid, prompt, cache):
     io1 = proc_io(pid)
     d1 = disk_read_bytes()
     io_stats = {
-        "io_read_mib": round(
-            (io1.get("read_bytes", 0) - io0.get("read_bytes", 0)) / 2**20, 1
-        ),
-        "io_rchar_mib": round(
-            (io1.get("rchar", 0) - io0.get("rchar", 0)) / 2**20, 1
-        ),
+        "io_read_mib": round((io1.get("read_bytes", 0) - io0.get("read_bytes", 0)) / 2**20, 1),
+        "io_rchar_mib": round((io1.get("rchar", 0) - io0.get("rchar", 0)) / 2**20, 1),
         "io_syscr": io1.get("syscr", 0) - io0.get("syscr", 0),
         "disk_read_mib": round((d1 - d0) / 2**20, 1),
     }
@@ -592,10 +620,7 @@ def preflight(opts):
 
 def run_arm(opts):
     preflight(opts)
-    print(
-        f"profile={power_profile()} fit={opts.fit} fit_auto={opts.fit_auto} "
-        f"no_ot={opts.no_ot}"
-    )
+    print(f"profile={power_profile()} fit={opts.fit} fit_auto={opts.fit_auto} no_ot={opts.no_ot}")
 
     if opts.probe_only:
         proc, logf, log, wd = start_server(opts, opts.ckpt, opts.env)
@@ -641,9 +666,7 @@ def run_arm(opts):
                     print(f"[{opts.label}] fit n_ctx unknown; using {opts.ctx}")
                     opts.ctx_effective = opts.ctx
             eff_ctx = getattr(opts, "ctx_effective", opts.ctx)
-            cal_chars = opts.cal_chars or min(
-                100_000, max(4096, int(eff_ctx * 0.40 * CPT))
-            )
+            cal_chars = opts.cal_chars or min(100_000, max(4096, int(eff_ctx * 0.40 * CPT)))
             cpt, n = calibrate(cal_chars)
             print(
                 f"calibrated cpt={cpt:.4f} on {n} tokens ({cal_chars} chars); "
@@ -652,9 +675,7 @@ def run_arm(opts):
             if depth > 0:
                 complete(text_tokens(depth), True)  # prefix, not measured
             for i in range(reps):
-                t, io_stats = timed_complete(
-                    proc.pid, text_tokens(depth + 2048 * (i + 1)), True
-                )
+                t, io_stats = timed_complete(proc.pid, text_tokens(depth + 2048 * (i + 1)), True)
                 record(
                     opts.label,
                     depth,

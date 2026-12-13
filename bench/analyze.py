@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Summarize runs.jsonl / probes.jsonl from prefill_ab.py."""
+
 import argparse
 import collections
 import json
 import statistics
 from pathlib import Path
 
-RESULTS = Path("/var/home/fine/llama-swap/bench/direct/results")
+import benv
+
+RESULTS = Path(benv.get_path("BENCH_ROOT", "/var/home/fine/llama-swap/bench/direct")) / "results"
 
 
 def load(path):
@@ -65,8 +68,17 @@ def main():
     fmt = "{:<16} {:<12} {:>8} {:>8} {:>4} {:>10} {:>10} {:>10} {:>7} {:>7} {:>7}"
     print(
         fmt.format(
-            "label", "kind", "depth", "srv_ctx", "n", "pp_med", "pp_min",
-            "pp_max", "temp", "gtt", "rss"
+            "label",
+            "kind",
+            "depth",
+            "srv_ctx",
+            "n",
+            "pp_med",
+            "pp_min",
+            "pp_max",
+            "temp",
+            "gtt",
+            "rss",
         )
     )
     for key in sorted(groups):
@@ -78,7 +90,11 @@ def main():
         ctx = next((r.get("server_ctx") or r.get("ctx") for r in rs), None)
         print(
             fmt.format(
-                label, kind, depth, ctx or "?", len(pp),
+                label,
+                kind,
+                depth,
+                ctx or "?",
+                len(pp),
                 f"{statistics.median(pp):.1f}",
                 f"{min(pp):.1f}",
                 f"{max(pp):.1f}",
@@ -99,9 +115,7 @@ def main():
         if r["label"] != args.base and r.get("pp"):
             b = base.get((r["kind"], r["depth"]))
             if b:
-                ratios[(r["label"], r["kind"], r["depth"])].append(
-                    r["pp"] / statistics.median(b)
-                )
+                ratios[(r["label"], r["kind"], r["depth"])].append(r["pp"] / statistics.median(b))
     for key in sorted(ratios):
         vals = ratios[key]
         print(

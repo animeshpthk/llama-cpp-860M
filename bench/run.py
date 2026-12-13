@@ -14,8 +14,12 @@
 
 Why Python and not shell: the two harness failures we had were shell argument
 bugs (a pkill that matched its own command line, a nested heredoc). Everything
-here composes argv lists; the only shell left is the short container-side glue
-that has to run where /opt/rocm lives.
+here composes argv lists; there is no shell string left, including the
+container-side part of `bundle`, which is `tools/rocm_closure.py`.
+
+Machine paths come from `.env` (gitignored) through `bench/benv.py`: BENCH_ROOT,
+BENCH_MODEL, BENCH_CORPUS, BENCH_CONTAINER. Stdlib only, on purpose: the entry
+point must run offline with no install step.
 
 Output: results/runs/<TAG>/ holds raw logs plus summary.tsv (date, tag, kind,
 shape, device, reps, value, sd, bin, sha, sclk, note). That file is the index to
@@ -25,55 +29,78 @@ binary's commit.
 One GPU owner: every command refuses to start while another llama-bench /
 llama-perplexity is running.
 """
+
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
-import shutil
 import statistics
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
-ROOT = os.environ.get("ROOT", "/var/home/fine/llama-swap/bench/direct")
-MODEL = os.environ.get(
-    "MODEL", "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf")
-CORPUS = os.environ.get("CORPUS", os.path.join(ROOT, "results/corpus-large.txt"))
+import benv
+
+ROOT = str(benv.get_path("BENCH_ROOT", "/var/home/fine/llama-swap/bench/direct"))
+MODEL = str(
+    benv.get_path(
+        "BENCH_MODEL",
+        "/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+    )
+)
+CORPUS = str(benv.get_path("BENCH_CORPUS", Path(ROOT, "results/corpus-large.txt")))
 RUNS = os.path.join(ROOT, "results/runs")
 
 PP, TG, REPS, DEV = 2048, 0, 3, "ROCm0"
 DEPTH_DEFAULT = 16384
-TRACE_MAX_DEPTH = 16384          # a 64K trace hard-crashed this host on 2026-12-12
-CONTAINER = "steambox"
+TRACE_MAX_DEPTH = 16384  # a 64K trace hard-crashed this host on 2026-12-12
+CONTAINER = benv.get("BENCH_CONTAINER", "steambox")
 ROCM_PATH = "/opt/rocm/bin:/usr/local/bin:/usr/bin:/bin"
-GUARD = ["systemd-run", "--user", "--scope", "-q",
-         "-p", "MemoryMax=27G", "-p", "MemorySwapMax=0", "--"]
+GUARD = [
+    "systemd-run",
+    "--user",
+    "--scope",
+    "-q",
+    "-p",
+    "MemoryMax=27G",
+    "-p",
+    "MemorySwapMax=0",
+    "--",
+]
 BASE_ENV = ["GGML_CUDA_ENABLE_UNIFIED_MEMORY=0"]
 SCLK_F = "/sys/class/drm/card0/device/pp_dpm_sclk"
 
 
 # ---------------------------------------------------------------- infrastructure
 
+
 def die(msg: str) -> None:
     print(f"error: {msg}", file=sys.stderr)
     sys.exit(2)
 
 
-def gpu_busy() -> bool:
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
+OWNERS = {"llama-bench", "llama-perplexity", "llama-server"}
+
+
+def gpu_busy() -> list[str]:
+    """PIDs whose *executable* is a llama tool. Matching the whole cmdline would
+    count any shell or editor that merely mentions the name in its arguments.
+    Stdlib on purpose: the entry point must run with no install step."""
+    busy = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
             continue
         try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                cmd = f.read().decode(errors="ignore")
+            argv = (entry / "cmdline").read_bytes().decode(errors="ignore").split("\0")
         except OSError:
             continue
-        if "llama-bench" in cmd or "llama-perplexity" in cmd:
-            if int(pid) != os.getpid():
-                return True
-    return False
+        if argv and os.path.basename(argv[0]) in OWNERS:
+            busy.append(f"{entry.name}:{' '.join(argv[:3])}")
+    return busy
 
 
 class ClockSampler(threading.Thread):
@@ -111,8 +138,12 @@ def bin_sha(binary: str) -> str:
     if not os.path.exists(os.path.join(d, ".git")):
         return "-"
     try:
-        return subprocess.run(["git", "-C", d, "rev-parse", "--short=12", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(
+            ["git", "-C", d, "rev-parse", "--short=12", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
     except subprocess.CalledProcessError:
         return "-"
 
@@ -127,8 +158,20 @@ def run_dir(tag: str) -> str:
 
 def append_summary(d: str, **kw) -> None:
     f = os.path.join(d, "summary.tsv")
-    cols = ["date", "tag", "kind", "shape", "device", "reps", "value", "sd",
-            "bin", "sha", "sclk", "note"]
+    cols = [
+        "date",
+        "tag",
+        "kind",
+        "shape",
+        "device",
+        "reps",
+        "value",
+        "sd",
+        "bin",
+        "sha",
+        "sclk",
+        "note",
+    ]
     if not os.path.exists(f):
         with open(f, "w") as fh:
             fh.write("\t".join("#" + c if c == "date" else c for c in cols) + "\n")
@@ -136,14 +179,55 @@ def append_summary(d: str, **kw) -> None:
         fh.write("\t".join(str(kw.get(c, "")) for c in cols) + "\n")
 
 
-def execute(log_path: str, argv: list[str], container: bool, extra_env: list[str]) -> int:
-    """Run argv under the memory guard, in or out of the container, logging output."""
-    if gpu_busy():
-        die("another benchmark is running (one GPU owner); wait for it to finish")
-    inner = GUARD + ["env"] + BASE_ENV + extra_env + argv
-    if container:
-        inner = ["distrobox", "enter", CONTAINER, "--", "env",
-                 "LD_LIBRARY_PATH=/opt/rocm/lib", f"PATH={ROCM_PATH}"] + inner
+RUNTIME_AUTO, RUNTIME_BUNDLE, RUNTIME_CONTAINER, RUNTIME_HOST = (
+    "auto",
+    "bundle",
+    "container",
+    "host",
+)
+
+
+def bundle_dir() -> Path:
+    return Path(benv.get("BENCH_ROCM_BUNDLE") or Path(ROOT, "dist/rocm"))
+
+
+def runtime_of(args) -> str:
+    """Where the ROCm user-mode runtime comes from for this run.
+
+    bundle: host process + LD_LIBRARY_PATH from `run.py bundle` (default once the
+    bundle exists; no container, no /opt/rocm). container: distrobox steambox with
+    /opt/rocm (fallback, and the only way to run rocprofv3). host: no ROCm at all
+    (the stock Vulkan/CPU build).
+    """
+    if getattr(args, "host", False):
+        return RUNTIME_HOST
+    if args.container:
+        return RUNTIME_CONTAINER
+    if args.bundle:
+        return RUNTIME_BUNDLE
+    return RUNTIME_BUNDLE if (bundle_dir() / "lib/libhipblas.so.3").exists() else RUNTIME_CONTAINER
+
+
+def execute(log_path: str, argv: list[str], runtime: str, extra_env: list[str]) -> int:
+    """Run argv under the memory guard, logging output. No shell anywhere."""
+    busy = gpu_busy()
+    if busy:
+        die("another benchmark is running (one GPU owner): " + "; ".join(busy))
+    env = list(BASE_ENV)
+    if runtime == RUNTIME_BUNDLE:
+        env.append(f"LD_LIBRARY_PATH={bundle_dir() / 'lib'}")
+    inner = [*GUARD, "env", *env, *extra_env, *argv]
+    if runtime == RUNTIME_CONTAINER:
+        inner = [
+            "distrobox",
+            "enter",
+            CONTAINER,
+            "--",
+            "env",
+            "LD_LIBRARY_PATH=/opt/rocm/lib",
+            f"PATH={ROCM_PATH}",
+            *inner,
+        ]
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w") as log:
         rc = subprocess.run(inner, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -155,14 +239,38 @@ def execute(log_path: str, argv: list[str], container: bool, extra_env: list[str
 
 
 def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int) -> list[str]:
-    return ["-p", str(pp), "-n", str(tg), "-d", str(depth), "-r", str(reps),
-            "-fa", "on", "-ngl", "999", "-t", "7", "-lm", "mmap", "-lzm", "on",
-            "-ot", "per_layer_token_embd=CPU", "-ctk", "q8_0", "-ctv", "q8_0",
-            "--device", dev]
+    return [
+        "-p",
+        str(pp),
+        "-n",
+        str(tg),
+        "-d",
+        str(depth),
+        "-r",
+        str(reps),
+        "-fa",
+        "on",
+        "-ngl",
+        "999",
+        "-t",
+        "7",
+        "-lm",
+        "mmap",
+        "-lzm",
+        "on",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "--device",
+        dev,
+    ]
 
 
 def parse_lb(log_path: str) -> tuple[float, float]:
-    txt = open(log_path).read()
+    txt = Path(log_path).read_text()
     m = re.search(r"(?:pp|tg)\d+(?: @ d\d+)?\s*\|\s*([0-9.]+)\s*±\s*([0-9.]+)", txt)
     if not m:
         die(f"could not parse a result row from {log_path}")
@@ -171,19 +279,23 @@ def parse_lb(log_path: str) -> tuple[float, float]:
 
 # ------------------------------------------------------------------- subcommands
 
+
 def cmd_bench(args) -> None:
     d = run_dir(args.tag)
     shape = f"pp{args.pp}" + (f"-tg{args.tg}" if args.tg else "") + f"@d{args.depth}"
     extra = list(args.env or [])
-    host = args.host
+    runtime = runtime_of(args)
 
     def one(binary: str, label: str, run: int) -> str:
         log = os.path.join(d, f"{label}-{shape}-{run}.log")
         sampler = ClockSampler()
         sampler.start()
-        rc = execute(log, [binary, "-m", MODEL] + lb_flags(args.depth, args.pp, args.tg,
-                                                           args.dev, args.reps),
-                     container=not host, extra_env=extra)
+        rc = execute(
+            log,
+            [binary, "-m", MODEL, *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps)],
+            runtime=runtime,
+            extra_env=extra,
+        )
         sampler.stop_flag.set()
         sampler.join(timeout=2)
         if rc != 0:
@@ -194,11 +306,21 @@ def cmd_bench(args) -> None:
         clk, log = one(args.bins[0], "abs", 1)
         v, sd = parse_lb(log)
         print(f"{args.tag} {shape} {args.dev} reps={args.reps} {clk} -> {v:.2f} ± {sd:.2f}")
-        append_summary(d, date=time.strftime("%Y-%m-%dT%H:%M:%S%z"), tag=args.tag,
-                       kind="abs", shape=shape, device=args.dev, reps=args.reps,
-                       value=f"{v:.2f}", sd=f"{sd:.2f}",
-                       bin=os.path.basename(args.bins[0]), sha=bin_sha(args.bins[0]),
-                       sclk=clk, note=args.note or "")
+        append_summary(
+            d,
+            date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            tag=args.tag,
+            kind="abs",
+            shape=shape,
+            device=args.dev,
+            reps=args.reps,
+            value=f"{v:.2f}",
+            sd=f"{sd:.2f}",
+            bin=os.path.basename(args.bins[0]),
+            sha=bin_sha(args.bins[0]),
+            sclk=clk,
+            note=args.note or "",
+        )
         return
 
     if len(args.bins) != 2:
@@ -211,19 +333,32 @@ def cmd_bench(args) -> None:
     b2 = parse_lb(runs[("B", 2)][1])[0]
     a2 = parse_lb(runs[("A", 2)][1])[0]
     d1, d2 = 100 * (b1 / a1 - 1), 100 * (b2 / a2 - 1)
-    print(f"{args.tag} {shape}: A {a1:.2f}/{a2:.2f}  B {b1:.2f}/{b2:.2f}  "
-          f"paired {d1:+.2f}% / {d2:+.2f}%  mean {(d1 + d2) / 2:+.2f}%")
-    append_summary(d, date=time.strftime("%Y-%m-%dT%H:%M:%S%z"), tag=args.tag,
-                   kind="pair", shape=shape, device=args.dev, reps=args.reps,
-                   value=f"A={a1:.2f},{a2:.2f}", sd=f"B={b1:.2f},{b2:.2f}",
-                   bin=f"{os.path.basename(args.bins[0])}/{os.path.basename(args.bins[1])}",
-                   sha=f"{bin_sha(args.bins[0])}/{bin_sha(args.bins[1])}",
-                   sclk=runs[("A", 1)][0], note=args.note or "")
+    print(
+        f"{args.tag} {shape}: A {a1:.2f}/{a2:.2f}  B {b1:.2f}/{b2:.2f}  "
+        f"paired {d1:+.2f}% / {d2:+.2f}%  mean {(d1 + d2) / 2:+.2f}%"
+    )
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="pair",
+        shape=shape,
+        device=args.dev,
+        reps=args.reps,
+        value=f"A={a1:.2f},{a2:.2f}",
+        sd=f"B={b1:.2f},{b2:.2f}",
+        bin=f"{os.path.basename(args.bins[0])}/{os.path.basename(args.bins[1])}",
+        sha=f"{bin_sha(args.bins[0])}/{bin_sha(args.bins[1])}",
+        sclk=runs[("A", 1)][0],
+        note=args.note or "",
+    )
 
 
 def cmd_profile(args) -> None:
     if args.depth > TRACE_MAX_DEPTH:
-        die(f"refusing a trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12")
+        die(
+            f"refusing a trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12"
+        )
     d = run_dir(args.tag)
     pref = os.path.join(d, f"trace-pp{args.pp}@d{args.depth}")
     for f in os.listdir(d):
@@ -232,30 +367,69 @@ def cmd_profile(args) -> None:
     log = pref + ".log"
     sampler = ClockSampler()
     sampler.start()
-    rc = execute(log, ["rocprofv3", "--kernel-trace", "-f", "csv", "-o", pref, "--",
-                       args.bin, "-m", MODEL] + lb_flags(args.depth, args.pp, 0, args.dev, 1),
-                 container=True, extra_env=[])
+    rc = execute(
+        log,
+        [
+            "rocprofv3",
+            "--kernel-trace",
+            "-f",
+            "csv",
+            "-o",
+            pref,
+            "--",
+            args.bin,
+            "-m",
+            MODEL,
+            *lb_flags(args.depth, args.pp, 0, args.dev, 1),
+        ],
+        runtime=RUNTIME_CONTAINER,
+        extra_env=[],
+    )
     sampler.stop_flag.set()
     sampler.join(timeout=2)
     if rc != 0:
         die(f"trace failed, see {log}")
-    csv = sorted(f for f in os.listdir(d) if f.startswith(os.path.basename(pref)) and f.endswith(".csv"))
+    csv = sorted(
+        f for f in os.listdir(d) if f.startswith(os.path.basename(pref)) and f.endswith(".csv")
+    )
     if not csv:
         die(f"no csv produced for {pref}")
     out = pref + ".txt"
     with open(out, "w") as fh:
-        fh.write(f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
-                 f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
-                 f"depth={args.depth} pp={args.pp} qsa={args.qsa}\n")
+        fh.write(
+            f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
+            f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
+            f"depth={args.depth} pp={args.pp} qsa={args.qsa}\n"
+        )
         fh.flush()
-        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "tools/trace_bins.py"),
-                        os.path.join(d, csv[0]), "--qsa", str(args.qsa),
-                        "--tokens", str(args.tokens)], stdout=fh)
-    print(open(out).read())
-    append_summary(d, date=time.strftime("%Y-%m-%dT%H:%M:%S%z"), tag=args.tag,
-                   kind="trace", shape=f"pp{args.pp}@d{args.depth}", device=args.dev,
-                   reps=1, value=csv[0], sd="", bin=os.path.basename(args.bin),
-                   sha=bin_sha(args.bin), sclk=sampler.result(), note="")
+        subprocess.run(
+            [
+                sys.executable,
+                os.path.join(os.path.dirname(__file__), "tools/trace_bins.py"),
+                os.path.join(d, csv[0]),
+                "--qsa",
+                str(args.qsa),
+                "--tokens",
+                str(args.tokens),
+            ],
+            stdout=fh,
+        )
+    print(Path(out).read_text())
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="trace",
+        shape=f"pp{args.pp}@d{args.depth}",
+        device=args.dev,
+        reps=1,
+        value=csv[0],
+        sd="",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk=sampler.result(),
+        note="",
+    )
 
 
 def cmd_op(args) -> None:
@@ -265,95 +439,175 @@ def cmd_op(args) -> None:
     argv = [args.bin, "perf", "-o", args.op, "-b", args.dev]
     if args.case:
         argv += ["-p", args.case]
-    rc = execute(log, argv, container=True, extra_env=list(args.env or []))
+    rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
     if rc != 0:
         die(f"op bench failed, see {log}")
-    line = next((ln.strip() for ln in open(log) if args.op + "(" in ln), "")
+    line = next(
+        (ln.strip() for ln in Path(log).read_text().splitlines() if args.op + "(" in ln), ""
+    )
     m = re.search(r"([0-9.]+) us/run", line)
     if not m:
         die(f"could not parse a us/run value from {log}")
     us = float(m.group(1))
     print(f"{args.tag} {tag} -> {us:.2f} us/run")
-    append_summary(d, date=time.strftime("%Y-%m-%dT%H:%M:%S%z"), tag=args.tag,
-                   kind="op", shape=f"{args.op}{':' + args.case if args.case else ''}",
-                   device=args.dev, reps=1, value=f"{us:.2f}", sd="us/run",
-                   bin=os.path.basename(args.bin), sha=bin_sha(args.bin),
-                   sclk="", note="")
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="op",
+        shape=f"{args.op}{':' + args.case if args.case else ''}",
+        device=args.dev,
+        reps=1,
+        value=f"{us:.2f}",
+        sd="us/run",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk="",
+        note="",
+    )
 
 
 def cmd_kld(args) -> None:
     """Perplexity + KLD against the same-binary control (the acceptance gate)."""
     d = run_dir(args.tag)
     base_kld = os.path.join(ROOT, "results", f"kld-base-{args.tag}.kld")
-    common = ["-m", MODEL, "-f", CORPUS, "-c", str(args.ctx), "--chunks", str(args.chunks),
-              "-fa", "on", "-ngl", "999", "-t", "7", "-lm", "mmap", "-lzm", "on",
-              "-ot", "per_layer_token_embd=CPU", "-ub", "512", "-ctk", "q8_0", "-ctv", "q8_0"]
+    common = [
+        "-m",
+        MODEL,
+        "-f",
+        CORPUS,
+        "-c",
+        str(args.ctx),
+        "--chunks",
+        str(args.chunks),
+        "-fa",
+        "on",
+        "-ngl",
+        "999",
+        "-t",
+        "7",
+        "-lm",
+        "mmap",
+        "-lzm",
+        "on",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "-ub",
+        "512",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+    ]
     log_base = os.path.join(d, "kld-base.log")
     if not os.path.exists(base_kld) or args.force:
-        rc = execute(log_base, [args.base] + common + ["--save-all-logits", base_kld],
-                     container=True, extra_env=list(args.env_base or []))
+        rc = execute(
+            log_base,
+            [args.base, *common, "--save-all-logits", base_kld],
+            runtime=runtime_of(args),
+            extra_env=list(args.env_base or []),
+        )
         if rc != 0:
             die(f"base logits failed, see {log_base}")
     log = os.path.join(d, "kld-test.log")
-    rc = execute(log, [args.test] + common + ["--kl-divergence", "--kl-divergence-base", base_kld],
-                 container=True, extra_env=list(args.env_test or []))
+    rc = execute(
+        log,
+        [args.test, *common, "--kl-divergence", "--kl-divergence-base", base_kld],
+        runtime=runtime_of(args),
+        extra_env=list(args.env_test or []),
+    )
     if rc != 0:
         die(f"KLD run failed, see {log}")
-    txt = open(log).read()
+    txt = Path(log).read_text()
     keys = ("Mean    KLD", "Median  KLD", "Maximum KLD", "99.9%   KLD", "Same top p", "Mean PPL")
     for ln in txt.splitlines():
         if any(ln.strip().startswith(k) for k in keys) or "Mean PPL(" in ln:
             print(ln.strip())
+
     def val(label: str) -> str:
         m = re.search(label + r"\s*:\s*([-0-9.]+)", txt)
         return m.group(1) if m else "-"
-    append_summary(d, date=time.strftime("%Y-%m-%dT%H:%M:%S%z"), tag=args.tag, kind="kld",
-                   shape=f"ctx{args.ctx}-chunks{args.chunks}", device="GPU", reps=args.chunks,
-                   value=val("Mean    KLD"), sd=val("Maximum KLD"),
-                   bin=f"{os.path.basename(args.base)}/{os.path.basename(args.test)}",
-                   sha=bin_sha(args.test), sclk="",
-                   note=f"base={','.join(args.env_base or ['none'])} test={','.join(args.env_test or ['none'])}")
+
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="kld",
+        shape=f"ctx{args.ctx}-chunks{args.chunks}",
+        device="GPU",
+        reps=args.chunks,
+        value=val("Mean    KLD"),
+        sd=val("Maximum KLD"),
+        bin=f"{os.path.basename(args.base)}/{os.path.basename(args.test)}",
+        sha=bin_sha(args.test),
+        sclk="",
+        note=f"base={','.join(args.env_base or ['none'])} test={','.join(args.env_test or ['none'])}",
+    )
 
 
 def cmd_bundle(args) -> None:
-    """Assemble a self-contained ROCm user-mode runtime (see checklist 0a)."""
+    """Assemble a self-contained ROCm user-mode runtime (checklist 0a).
+
+    The copy itself is `tools/rocm_closure.py`, executed with the container's
+    python because /opt/rocm only exists there; its docstring owns the closure
+    and denylist rules. This function orchestrates and then proves the result:
+    `llama-bench --list-devices` must print ROCm0 with *only* the bundle on
+    LD_LIBRARY_PATH.
+    """
     out, bins, arch = args.out, args.bins, args.arch
     if not os.path.exists(os.path.join(bins, "libggml-hip.so")):
         die(f"no libggml-hip.so in {bins}")
-    os.makedirs(os.path.join(out, "lib"), exist_ok=True)
-    # the container-side part must run where /opt/rocm lives; keep it short
-    glue = f"""
-set -e
-L=/opt/rocm/lib
-ldd '{os.path.abspath(bins)}/libggml-hip.so' | awk '/=> \\//{{print $3}}' | sort -u > /tmp/d1
-while read -r f; do ldd "$f" 2>/dev/null | awk '/=> \\//{{print $3}}'; done < /tmp/d1 | sort -u >> /tmp/d1
-sort -u /tmp/d1 | grep '^/opt/rocm/' > /tmp/d2 || true
-echo "closure: $(wc -l < /tmp/d2) files under /opt/rocm"
-while read -r f; do cp -L "$f" '{out}/lib/'$(basename "$f"); done < /tmp/d2
-mkdir -p '{out}/lib/rocblas/library'
-cp -L $L/rocblas/library/*{arch}* '{out}/lib/rocblas/library/' 2>/dev/null || true
-for f in $L/rocblas/library/*; do case "$(basename "$f")" in *gfx*) ;; *) cp -L "$f" '{out}/lib/rocblas/library/' 2>/dev/null || true;; esac; done
-"""
-    rc = subprocess.run(["distrobox", "enter", CONTAINER, "--", "bash", "-lc", glue]).returncode
-    if rc != 0:
-        die("closure copy failed (is the container up?)")
-    ver = subprocess.run(["distrobox", "enter", CONTAINER, "--", "bash", "-lc",
-                          "cat /opt/rocm/.info/version 2>/dev/null || echo unknown"],
-                         capture_output=True, text=True).stdout.strip()
-    nfiles = sum(len(f) for _, _, f in os.walk(os.path.join(out, "lib")))
-    size = subprocess.run(["du", "-sh", os.path.join(out, "lib")],
-                          capture_output=True, text=True).stdout.split()[0]
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "rocm_closure.py")
+    p = subprocess.run(
+        [
+            "distrobox",
+            "enter",
+            CONTAINER,
+            "--",
+            "python3",
+            helper,
+            "--bins",
+            os.path.abspath(bins),
+            "--out",
+            os.path.abspath(out),
+            "--arch",
+            arch,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        print(p.stdout + p.stderr, file=sys.stderr)
+        die("runtime closure failed (is the container up?)")
+    info = json.loads(p.stdout.strip().splitlines()[-1])
     with open(os.path.join(out, "info.txt"), "w") as fh:
-        fh.write(f"# generated {time.strftime('%Y-%m-%dT%H:%M:%S%z')} by bench/run.py bundle\n"
-                 f"rocm={ver} arch={arch} files={nfiles} size={size} bins={bins}\n")
-    print(open(os.path.join(out, "info.txt")).read().strip())
+        fh.write(
+            f"# generated {time.strftime('%Y-%m-%dT%H:%M:%S%z')} by bench/run.py bundle\n"
+            f"rocm={info['rocm']} arch={info['arch']} entries={info['entries']} "
+            f"copied={info['copied']} files={info['files']} "
+            f"size={info['bytes'] / 2**20:.0f}MiB bins={bins}\n"
+        )
+    print(Path(out, "info.txt").read_text().strip())
     print("--- validation: --list-devices under env -i (must show ROCm0)")
-    env = {"HOME": os.environ.get("HOME", "/root"), "PATH": "/usr/bin:/bin",
-           "LD_LIBRARY_PATH": os.path.join(out, "lib")}
-    subprocess.run([os.path.join(bins, "llama-bench"), "--list-devices"], env=env)
+    env = {
+        "HOME": os.environ.get("HOME", "/root"),
+        "PATH": "/usr/bin:/bin",
+        "LD_LIBRARY_PATH": os.path.join(out, "lib"),
+    }
+    p = subprocess.run(
+        [os.path.join(bins, "llama-bench"), "--list-devices"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    output = p.stdout + p.stderr
+    print(output.rstrip())
+    if p.returncode != 0 or "ROCm0" not in output:
+        die("bundle is not usable: llama-bench did not list ROCm0 (see message above)")
 
 
 # ----------------------------------------------------------------------- parsing
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="canonical benchmark runner")
@@ -365,14 +619,31 @@ def main() -> None:
             p.add_argument("bins", nargs=2)
         else:
             p.add_argument("bin")
-        p.add_argument("depth", type=int, nargs="?" if not pair else None,
-                       default=None if pair else DEPTH_DEFAULT)
+        p.add_argument(
+            "depth",
+            type=int,
+            nargs="?" if not pair else None,
+            default=None if pair else DEPTH_DEFAULT,
+        )
         p.add_argument("--pp", type=int, default=PP)
         p.add_argument("--tg", type=int, default=TG)
         p.add_argument("--dev", default=DEV)
         p.add_argument("--reps", type=int, default=REPS)
-        p.add_argument("--host", action="store_true",
-                       help="run directly, not through distrobox (host/stock build)")
+        p.add_argument(
+            "--host",
+            action="store_true",
+            help="no ROCm: run the binary directly (stock Vulkan/CPU build)",
+        )
+        p.add_argument(
+            "--container",
+            action="store_true",
+            help="force distrobox + /opt/rocm instead of the bundle",
+        )
+        p.add_argument(
+            "--bundle",
+            action="store_true",
+            help="force the self-contained bundle (default when present)",
+        )
         p.add_argument("--env", action="append", metavar="K=V")
         p.add_argument("--note", default="")
 
@@ -381,21 +652,35 @@ def main() -> None:
     common(b)
 
     p = sub.add_parser("p", help="rocprofv3 kernel trace + ubatch bins")
-    p.add_argument("tag"); p.add_argument("bin"); p.add_argument("depth", type=int)
-    p.add_argument("--pp", type=int, default=PP); p.add_argument("--dev", default=DEV)
-    p.add_argument("--qsa", type=int, default=11); p.add_argument("--tokens", type=int, default=512)
+    p.add_argument("tag")
+    p.add_argument("bin")
+    p.add_argument("depth", type=int)
+    p.add_argument("--pp", type=int, default=PP)
+    p.add_argument("--dev", default=DEV)
+    p.add_argument("--qsa", type=int, default=11)
+    p.add_argument("--tokens", type=int, default=512)
 
     o = sub.add_parser("op", help="test-backend-ops perf")
-    o.add_argument("tag"); o.add_argument("bin"); o.add_argument("op")
-    o.add_argument("--case", default=""); o.add_argument("--dev", default=DEV)
+    o.add_argument("tag")
+    o.add_argument("bin")
+    o.add_argument("op")
+    o.add_argument("--case", default="")
+    o.add_argument("--dev", default=DEV)
     o.add_argument("--env", action="append", metavar="K=V")
 
     k = sub.add_parser("k", help="perplexity + KLD vs the same-binary control")
-    k.add_argument("tag"); k.add_argument("base"); k.add_argument("test")
+    k.add_argument("tag")
+    k.add_argument("base")
+    k.add_argument("test")
     k.add_argument("--env-base", action="append", metavar="K=V")
     k.add_argument("--env-test", action="append", metavar="K=V")
-    k.add_argument("--ctx", type=int, default=512); k.add_argument("--chunks", type=int, default=4)
+    k.add_argument("--ctx", type=int, default=512)
+    k.add_argument("--chunks", type=int, default=4)
     k.add_argument("--force", action="store_true", help="regenerate the base logits")
+
+    for sub_p in (o, k):
+        sub_p.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
+        sub_p.add_argument("--bundle", action="store_true", help="force the bundle")
 
     bu = sub.add_parser("bundle", help="self-contained ROCm runtime next to a HIP build")
     bu.add_argument("out")
@@ -404,8 +689,10 @@ def main() -> None:
 
     a = ap.parse_args()
     if a.cmd == "b":
-        if a.mode == "abs" and a.depth is None:
-            a.depth = DEPTH_DEFAULT
+        if a.mode == "abs":
+            if a.depth is None:
+                a.depth = DEPTH_DEFAULT
+            a.bins = [a.bin]
         cmd_bench(a)
     elif a.cmd == "p":
         cmd_profile(a)

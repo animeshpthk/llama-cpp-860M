@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Parse the last GGML_VK_PERF_LOGGER block into results/vulkan-attribution.txt."""
+
 import argparse
 import re
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 RES = ROOT / "results"
 LOGS = RES / "logs"
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -43,11 +45,14 @@ def main():
     rows = {}
     for block in use:
         for line in block.splitlines():
-            m = re.match(r"^\s*(.+?):\s*(\d+)\s*x\s*([\d.]+)\s*us\s*=\s*([\d.]+)\s*us"
-                         r"(?:\s*\(([\d.eE+-]+)\s*GFLOPS/s\))?", line)
+            m = re.match(
+                r"^\s*(.+?):\s*(\d+)\s*x\s*([\d.]+)\s*us\s*=\s*([\d.]+)\s*us"
+                r"(?:\s*\(([\d.eE+-]+)\s*GFLOPS/s\))?",
+                line,
+            )
             if not m:
                 continue
-            op, n, avg, total, gflops = m.groups()
+            op, _n, _avg, total, gflops = m.groups()
             op = group(op)
             r = rows.setdefault(op, {"us": 0.0, "gf": []})
             r["us"] += float(total)
@@ -57,6 +62,7 @@ def main():
         print("no rows parsed")
         return 1
     import statistics as st
+
     grand = sum(r["us"] for r in rows.values())
     out = []
     for op, r in sorted(rows.items(), key=lambda kv: -kv[1]["us"]):
@@ -64,9 +70,10 @@ def main():
         gf = f"{st.median(r['gf']):.1f}" if r["gf"] else ""
         out.append(f"{op} {r['us']:.0f} {pct:.1f}% {gf}")
     (RES / a.out).write_text("\n".join(out) + "\n")
-    print(f"parsed {len(rows)} pipelines, {grand/1e6:.1f}s total")
+    print(f"parsed {len(rows)} pipelines, {grand / 1e6:.1f}s total")
     for line in out[:12]:
         print(" ", line)
+
 
 if __name__ == "__main__":
     sys.exit(main())

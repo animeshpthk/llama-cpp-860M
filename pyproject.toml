@@ -1,0 +1,15 @@
+# Tooling for the harness Python (bench/*.py, bench/tools/*.py).
+# The repo has no installable package; this file only configures static checks.
+#   uvx ruff check .        lint      (must pass)
+#   uvx ruff format .       format
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["build-igpu", "patches", "bench/results"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PIE", "RUF"]
+ignore = ["E501"]  # formatter owns line length
+
+[tool.ruff.format]
+quote-style = "double"
