@@ -200,20 +200,19 @@ HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
 
 ## Bench stack
 
-- Throughput: `llama-bench` pp512/tg128; `llama-server` is only a `/health`
-  startup smoke. KLD/PPL: `llama-perplexity` via `kld_upstream.sh`.
-- Every model load runs under `systemd-run --scope -p MemoryMax=26G
-  -p MemorySwapMax=0`, with `-lm mmap -lzm on -ot per_layer_token_embd=CPU`.
-- KLD cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32
-  bytes; on this 30 GiB host with the 19 GiB backbone the practical cap is ~4K
-  (512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB borderline, 16384 = 15.2 GiB
-  OOM). The sparse gate needs 12,306 KV at the default ratio, so 512/4K/8K do
-  not fire it. The 16K sparse path is covered by PPL equality + sparse FA
-  cases; a forced sparse KLD is `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096
-  --chunks 1` on both arms.
-- Models: split naming `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` +
-  `-00002-of-00002.gguf`; `--ple` is gone from `config.yaml`, `models.ini`,
-  `kld_upstream.sh`, and `prefill_ab.py`.
+- Everything goes through `bench/run.py` (see METHOD.md): `b abs`/`b pair` for
+  llama-bench (`pp2048` headline, `tg128` for decode), `p` for traces (<= 16K),
+  `op` for a single kernel, `k` for perplexity + KLD. No ad-hoc commands.
+- Every run: `systemd-run --scope -p MemoryMax=27G -p MemorySwapMax=0`,
+  `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`, `-fa on -lm mmap -lzm on
+  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`.
+- KLD cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32 bytes;
+  practical cap ~4K here (512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 borderline,
+  16384 OOM). The sparse gate needs ~12.3K KV, so 512/4K/8K do not fire it; a
+  forced sparse KLD is `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096 --chunks 1`
+  on both arms.
+- Models: split naming `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`; `--ple` is
+  gone from `kld_upstream.sh` and `prefill_ab.py`.
 
 ## Docs map
 
