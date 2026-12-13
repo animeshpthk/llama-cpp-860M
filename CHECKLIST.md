@@ -147,6 +147,15 @@ tuning stays in `main`/`igpu` as a patch.
       A/B). Removed 2026-12-13: `llama-p2test` (temporary replay test).
 - [ ] `results/logs/` is legacy: new runs go to `results/runs/<TAG>/` with
       `summary.tsv`. Rotate or compress the old logs rather than growing that dir.
+- [ ] **iter5.5 Vulkan SoA gather** (never started, still queued from HANDOFF):
+      the q8_0 row is 272 B (`f16 d[8]` + `int8 qs[256]`); the proposal is an SoA
+      row layout so `qs` is 16 B aligned and one 16 B load covers 16 elements,
+      attacking the *gather's instruction cost* - not bytes, which §4 already
+      ruled out. Gated behind its own E0 diagnostic: swap `dequantize4` for a
+      plain load and see whether FA drops to the f16 floor (~37.8 ms at 16K). If
+      it does not, the layout rewrite will not pay. E1 (SoA scratch) is
+      PR-shaped, E2 (global KV SoA) is fork-only. Only relevant if Vulkan sparse
+      prefill is tuned again; the host gate already shipped (+14.8 % at 64K).
 - [x] FA byte-side work (in-place dequant, SoA): **closed**, superseded by
       `FA-BACKEND-GAP-2026-12-12.md` §4, which ruled bytes out on *both* backends
       (Vulkan: doubling the row size costs 2.5 %; HIP: invariant to KV type
