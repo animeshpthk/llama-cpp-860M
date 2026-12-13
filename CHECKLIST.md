@@ -48,10 +48,19 @@ ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
 Vulkan 21.06 -> 19.55. Vulkan is 2.3x ahead at 64K, so HIP decode past the
 sparse threshold is now the top decode defect, ahead of the launch-count work.
 
-- [ ] 2a. HIP decode at depth: sparse tile FA is flat ~38-40 ms/call, which is
-      fine for prefill and expensive per token. Measure the decode path cost
-      (`flash_attn_tile` vs dense) at 16K/64K, then pick: gate sparse on
-      n_tokens > 1, a decode-shaped sparse kernel, or dense + gather.
+- [ ] 2a. HIP decode at depth: **profile first, fix second.** Two causes are
+      known and only one is the sparse patch, so "gate sparse on n_tokens > 1" is
+      a hypothesis, not the plan.
+      (i) HIP has always been competitive-or-better at pp and worse at tg than
+      Vulkan, independent of sparse; (ii) the sparse tile FA is flat
+      ~38-40 ms/call, fine for prefill and expensive per token.
+      Measure, in this order: `tg128` at 8K (below the sparse threshold, both
+      backends dense) to size the intrinsic gap; then 16K/64K to size the total;
+      then one 16K HIP trace (<= 16K limit) bucketed per kernel plus the Vulkan
+      perf logger at the same depth, to see which kernels own the per-token
+      time. Only then pick: gate sparse on `n_tokens > 1`, a decode-shaped sparse
+      kernel, dense + gather, or work the non-attention kernels if the gap is
+      already there at 8K.
 - [ ] 2b. `_fq` split: halve the type-8 matvec launches (28,420 -> 14,210).
 - [ ] 2c. Grouped single-column matvecs sharing one activation read.
 - [ ] 2d. Routed-expert fusion: gate+up+SiLU+reduce in one launch.
