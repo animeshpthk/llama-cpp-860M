@@ -133,3 +133,19 @@ instruction/occupancy/staging efficiency in HIP's MMA FA kernel.
    rule it out.
 
 Raw logs: `results/logs/hipvk-*`, `results/logs/hipkv-*`, `results/logs/vkkv-*`.
+
+## Status (2026-12-13)
+
+- **§5.3 byte-side work: CLOSED, superseded by §4.** The byte hypothesis was
+  tested on both backends and ruled out (Vulkan: doubling the row size costs
+  2.5 %, 4.73 -> 4.61 TF; HIP: invariant to KV type through the f16 scratch).
+  The "open, pending §4" wording above predates that test. Do not reopen it
+  without a new measurement that contradicts §4.
+- **§5.1 HIP FA long-KV efficiency: addressed by iter9**, which is PR #32741's
+  sparse tile kernel (+50.7 % at 64K). The 3.1 TF vs 4.73 TF comparison above is
+  the *dense* HIP kernel; it is not the current kernel at 64K.
+- **§5.2 RDNA sparse gate: shipped** (same patch).
+- What is genuinely still open from this document: a per-call HIP-vs-Vulkan FA
+  comparison on the *sparse* kernels at 16K and 64K. The e2e numbers moved in
+  HIP's favour after the GDN port (HIP 250.8 vs Vulkan 241.8 at 64K), but FA
+  itself has not been re-measured since #32741 landed.

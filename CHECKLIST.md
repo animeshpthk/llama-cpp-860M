@@ -147,10 +147,12 @@ tuning stays in `main`/`igpu` as a patch.
       A/B). Removed 2026-12-13: `llama-p2test` (temporary replay test).
 - [ ] `results/logs/` is legacy: new runs go to `results/runs/<TAG>/` with
       `summary.tsv`. Rotate or compress the old logs rather than growing that dir.
-- [ ] FA byte-side work (in-place dequant, SoA) from
-      `bench/results/FA-BACKEND-GAP-2026-12-12.md` §3 is still **open** ("§2 does
-      not rule it out"). Revisit only if FA is the target again (fusion 1a-1e
-      comes first).
+- [x] FA byte-side work (in-place dequant, SoA): **closed**, superseded by
+      `FA-BACKEND-GAP-2026-12-12.md` §4, which ruled bytes out on *both* backends
+      (Vulkan: doubling the row size costs 2.5 %; HIP: invariant to KV type
+      through the f16 scratch). What is still unmeasured there is a per-call
+      HIP-vs-Vulkan comparison on the *sparse* FA kernels at 16K/64K - the doc's
+      3.1 vs 4.73 TF numbers are the pre-#32741 dense kernel.
 - [ ] After the next tag: re-baseline `BENCHMARKS.md`. HIP moves (+4.8 % at 16K,
       +4.0 % at 64K from the GDN port), Vulkan does not, so the HIP-vs-Vulkan
       table and the README headline both change. Also decide whether Vulkan stays
