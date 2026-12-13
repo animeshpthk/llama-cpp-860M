@@ -21,10 +21,17 @@ power the GPU could use.
 
 ### Install (root)
 
+Custom profiles live in `/etc/tuned/profiles/<name>/` (TuneD's `consts.py`; a
+copy into `/etc/tuned/` is not scanned and `tuned-adm profile` says "doesn't
+exist").
+
 ```bash
-run0 cp -r /var/home/fine/gitclones/llama-cpp-860M/bench/host/gpu-first /etc/tuned/
+run0 mkdir -p /etc/tuned/profiles
+run0 cp -r /var/home/fine/gitclones/llama-cpp-860M/bench/host/gpu-first /etc/tuned/profiles/
+run0 chmod -R a+rX /etc/tuned/profiles/gpu-first
 run0 sed -i 's/^balanced=balanced$/balanced=gpu-first/' /etc/tuned/ppd.conf
-run0 tuned-adm profile gpu-first    # or switch PPD to balanced and back
+run0 tuned-adm profile gpu-first    # direct; then reload the daemon for PPD
+run0 systemctl restart tuned-ppd
 ```
 
 `/etc/tuned/ppd.conf` maps the three PPD profiles onto TuneD profiles; replacing
