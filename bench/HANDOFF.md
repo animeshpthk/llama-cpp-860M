@@ -31,10 +31,14 @@ ships in the next tag. GDN chunked prefill: op 3925 -> 1176 us (3.3x), pp2048
 16K 267.9 -> 280.8 (+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor
 (mean -9e-6, max 1e-6, top-p 100 %). Env `GGML_GDN_CHUNK=0`.
 
-*Settled, do not re-run*: `GDNC_SCAN_WAVES` - 16 interleaved 16K runs put waves
-1/4/6/8 within 1.5 %; ship 4 (op-level 1.4x, no spills at 4/6/8). The "W=4 does
-not ramp the clock" hypothesis is dead: all values have identical occupancy
-(34 KiB LDS = 1 block/CU). The depth loss is 8-9 %, not 12 %, and saturates by
+*Settled, do not re-run*: `GDNC_SCAN_WAVES`. 8 interleaved 16K runs (2 per
+value, same binary per build): W=1 272.4 (267.7-277.1), W=4 278.2 (278.1-278.2),
+W=6 272.5 (269.2-275.7), W=8 273.9 (267.1-280.6). The within-value spread is up
+to 5 %, so **no wave effect is resolvable at the model level** - do not read the
+means as a ranking. Ship 4 on the op-level evidence (3925 -> 1176 us at the op,
+1.4x over 6, no spills at 4/6/8, power-of-two budget). The "W=4 does not ramp
+the clock" hypothesis is dead: all values have identical occupancy (34 KiB LDS =
+1 block/CU), so the governor has nothing to differentiate. The depth loss is 8-9 %, not 12 %, and saturates by
 48K; against stock Vulkan (which loses 34.9 %) we are 64 % faster at 64K.
 
 *Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and

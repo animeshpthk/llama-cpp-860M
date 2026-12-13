@@ -15,8 +15,9 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
 
 ## Read first
 
-`HANDOFF.md` (current state + compaction block), `CHECKLIST.md` (next work, in
-priority order, including the patch upstreamability triage), `BENCHMARKS.md`
+`HANDOFF.md` (current state + compaction block), `CHECKLIST.md` (**scratchpad**
+of open work only - delete an item when it is done; durable facts belong in
+HISTORY/HANDOFF/BENCHMARKS/AGENTS), `BENCHMARKS.md`
 (numbers), `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract).
 

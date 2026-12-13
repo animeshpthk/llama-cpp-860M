@@ -178,3 +178,19 @@ ad-hoc logs and should not grow.
 Trace analysis is `bench/tools/trace_bins.py`: it cuts bins at the QSA indexer
 calls, so one trace yields one row per ubatch (= per depth). Do not window a
 trace by time; per-call times from a single window drift ~1.8x between runs.
+
+## Known measurement traps
+
+- Per-call times from a single trace drift ~1.8x between trace runs. Do not
+  window a trace by time; bucket it by ubatch (`tools/trace_bins.py`), which
+  yields one row per depth inside one run.
+- The box throttles after long sessions (2.6-2.7 GHz fresh, 2.3-1.9 GHz hot),
+  which is a ~5 % absolute shift. Every runner records the in-run mean clock;
+  quote it with any absolute number, and prefer paired deltas.
+- `pp2048` is the headline shape; `pp512` over-reports the amortized rate.
+- Sparse attention only pays above ~9.5K KV; below that the dense path is faster.
+- Stock upstream loses ~35 % from 16K to 64K, we lose ~10 %
+  (`results/DEPTH-VS-STOCK-2026-12-13.md`): the flat curve is the sparse
+  patches, not tuning.
+- A benchmark harness must be idle apart from sysfs polling during a run; parsing
+  a large trace concurrently steals cores from the measured window.
