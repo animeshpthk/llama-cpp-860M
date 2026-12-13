@@ -4,54 +4,38 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-13)
+## Compaction state (2026-12-13, evening)
 
-**Start here.** iter9 is closed and shipped. The indexer prefill experiment is
-closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
+**Start here. `CHECKLIST.md` is the single forward-looking list** - section 0 is
+the current priority (stable benchmark setup), then fusion, then decode, then
+one `pr/<name>` branch per upstreamable patch. Do not keep a second copy of the
+plan here.
 
-*Next work order (user decision 2026-12-13)*: **`CHECKLIST.md` is the single
-forward-looking list** - fusion everywhere (prefill + decode, KLD-gated), then
-decode tuning, then one `pr/<name>` branch per upstreamable patch. Do not keep a
-second copy here.
+*Harness (ACTIVE, checklist 0a-0d)*: `bench/benchlib.sh` + `b.sh` (llama-bench,
+`abs`/`pair`, `--host` for host binaries) + `p.sh` (trace, refuses > 16384) +
+`op.sh` (test-backend-ops perf) + `k.sh` (KLD vs same-binary control). All write
+`results/runs/<TAG>/summary.tsv` with clock, binary sha and note. `b.sh` and
+`benchlib.sh` are **fixed and tested** (no FAIL rows, in-run sclk sampling, EXIT
+trap for the sampler). `bundle_rocm.sh` is a **draft, not yet validated** - it
+must print ROCm0 under `env -i` before anyone trusts it. 0b is the planned
+single-file Python driver (PEP 723 + `uv run`), for correctness not speed.
 
-*Prefill (CLOSED 2026-12-13)* — evidence
-`bench/results/PREFILL-INDEXER-ROOF-2026-12-13.md`.
-- Roof: hparams are head_count 4, key_length 128, top_k 2048, kpool 4 on 11 of
-  41 layers. One call = 512 x n_pool x 4 x 128 x 2; at 16K that is 2.15 GFLOP in
-  2.16 ms = 994 GF/s = **40-46 % of the measured 2.45 TF f32 peak**, ~2/3 of its
-  own instruction-mix ceiling (61.5 %). Near the roof.
-- Step 2 was still built and measured: 32-token tile + `half2` queries +
-  `__builtin_amdgcn_fdot2` (`v_dual_dot2acc_f32_f16` on gfx11) = 1.66 ms vs the
-  replica's 3.18 (53 % of peak), 1.3x against the real kernel. e2e at 16K: no
-  resolvable change (264.8 / 251.0 vs 266.6 / 266.6). Source reverted; harness
-  kept in `bench/tools/ixbench`.
-- Why: the indexer is 1.1 % of the 16K prompt and **4.4 % of 64K**; even an
-  infinitely fast kernel is worth 4.4 % there. Selection total (indexer + top-k)
-  is 8 % of 64K and ~51 % of the 12 % depth loss.
-- **Depth loss re-measured 2026-12-13**: it is ~8-9 %, not 12 % (16K 269.3 ->
-  64K 243.1 t/s, saturating by 48K; a warm 16K repeat is 1.9 % slower than a cold
-  one, so the box drifts). Selection is 63 % of it, ~3 pp unexplained. Against
-  stock upstream the curve is the whole story: stock Vulkan loses 34.9 %
-  (234.9 -> 153.0) where we lose 10 % - evidence
-  `bench/results/DEPTH-VS-STOCK-2026-12-13.md`.
-- **GDN chunked prefill is IN SERIES 2026-12-13** as `hip-gdn-chunk-rdna35.patch`
-  (6th patch): op 3925 -> 1176 us (3.3x), pp2048 16K 267.9 -> 280.8 (+4.8 %),
-  64K 241.2 -> 250.8 (+4.0 %), KLD at floor (mean -9e-6, top-p 100 %). Env
-  `GGML_GDN_CHUNK=0`. Evidence `bench/results/GDN-CHUNK-PORT-2026-12-13.md`.
-  Its e2e is a level shift, not a curve fix (GDN share falls 11.0 -> 9.0 % with
-  depth).
+*Stock reference (0d)*: upstream `llama.cpp 1.1.1` (build 12977, 1579b0254,
+Vulkan0 + CPU + BLAS, no HIP) is what headline numbers compare against, and it
+is the **first run on the repaired harness**. Old `HEAD-65c9b15` stock numbers
+(234.9 / 153.0) are superseded.
 
-*Prefill, open lever: GDN (2026-12-13)* — strix's gated-delta-net prefill is
-**2.3x faster at our shape** (op level, `test-backend-ops perf -o
-GATED_DELTA_NET -p "head_count=32,head_size=128"`: 512 tokens 3.92 ms vs 1.71,
-1024 tokens 9.74 vs 3.35). GDN is 8.2 % of our prefill and depth-flat, so that is
-~4.6 pp of prefill at 16K **and** 64K. It is their own chunked prep+scan (CL=32,
-WMMA fp16, DPP warp reduce, conv folded in, gated RDNA3_5 / S_v 128 / non-KDA /
->= 256 tokens), not upstream: upstream's chunked MMA kernel is in our tree and
-engages at n_tokens >= 2048, but measures 4.07 ms per 512 tokens vs 3.81 for our
-recurrent kernel, and -ub 2048 costs 15 % e2e on its own. Detail in
-`bench/results/GDN-GAP-2026-12-13.md`. Cheapest first probe: the DPP warp reduce
-(~15 lines, bit-identical), then the chunk port under the KLD gate.
+*Shipped*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches + CI)
+and the series is now **6 patches** with `hip-gdn-chunk-rdna35.patch`, which
+ships in the next tag. GDN chunked prefill: op 3925 -> 1176 us (3.3x), pp2048
+16K 267.9 -> 280.8 (+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor
+(mean -9e-6, max 1e-6, top-p 100 %). Env `GGML_GDN_CHUNK=0`.
+
+*Settled, do not re-run*: `GDNC_SCAN_WAVES` - 16 interleaved 16K runs put waves
+1/4/6/8 within 1.5 %; ship 4 (op-level 1.4x, no spills at 4/6/8). The "W=4 does
+not ramp the clock" hypothesis is dead: all values have identical occupancy
+(34 KiB LDS = 1 block/CU). The depth loss is 8-9 %, not 12 %, and saturates by
+48K; against stock Vulkan (which loses 34.9 %) we are 64 % faster at 64K.
 
 *Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and
 launch-count reduction, not a faster kernel
