@@ -67,6 +67,26 @@ static peak.
 - RADV/ACO scheduling is opaque; `RADV_DEBUG=info/spirv` and
   `VK_KHR_pipeline_executable_properties` are the static visibility we have.
 
+## Power, clocks and the shared budget (measured 2026-12-13)
+
+- sclk has three levels: 600 / 866 / 3000 MHz. Idle is 866 MHz at 9 W.
+- The package is capped at **~30 W**: `power1_average` never exceeds 30.5 W under
+  any load, and `temp1_input` is 66 C at the cap, so this is a power policy, not
+  thermal throttling. `platform_profile=balanced`,
+  `power_dpm_force_performance_level=auto`, CPU EPP `balance_performance`.
+- GPU-only burn: 2.6-2.83 GHz at 29-30 W.
+- CPU-only (8 spinners): 30 W, and the **GPU is pinned to 600 MHz** for the whole
+  run. The budget is shared; there is no per-device preference knob, the SMU
+  splits one package budget.
+- Prefill `pp16384` (HIP): 29.4 W mean, sclk mean 2.43 GHz, max 2.67 GHz. A mixed
+  compute+DRAM load reaches a lower clock than a pure burn at the same power,
+  which is expected: DRAM traffic also costs package power.
+- `-t 1..7` changes nothing (330.0 / 328.1 / 328.6 / 330.2 t/s at `pp4096`), so
+  the CPU-side `per_layer_token_embd=CPU` work does not limit prefill.
+- Consequence for the harness: `sclk` sampled over a whole run understates the
+  clock in the measured window, because 40-60 s of model load at low clocks come
+  first. Compare `sclk max` across sessions, not the mean.
+
 ## Provenance and open questions
 
 - Official: ROCm GPU specifications table (Ryzen AI 7 350 / Radeon 860M,

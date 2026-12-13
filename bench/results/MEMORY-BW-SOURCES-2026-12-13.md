@@ -44,6 +44,22 @@ array, 768 MB of traffic per rep), 3 warmups + 10 reps, median.
 `amdgpu_top`. The op is a 2-read + 1-write mix, so it measures mixed traffic, not
 the per-direction peak.
 
+## Real shape: 16K prefill is not bandwidth-bound (2026-12-13)
+
+`llama-bench -p 16384 -n 0 -d 0 -r 3` on `igpu-20261213` HIP, inside
+`dram_counters.py`:
+
+| group | bytes | GB/s over 245 s | share of the 89 GB/s ceiling |
+|---|---:|---:|---:|
+| read | 6.99 TB | 28.49 | |
+| write | 2.45 TB | 9.93 | |
+| total | 9.44 TB | **38.4** | **43 %** |
+
+Prefill at 292.8 t/s uses less than half of the achievable DRAM bandwidth, so
+the 8-CU/instruction budget is the limiter, not memory. This settles the
+roofline argument for the fusion work: cutting instructions and launches is the
+right lever; there is no bandwidth wall to hit first.
+
 ## Event encodings (Zen 5 tables, kernel source)
 
 Named events are not exported, but the kernel's perf JSON has the codes:
