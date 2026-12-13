@@ -45,12 +45,16 @@ Source worktrees live in `src/` and are separate from `main`.
 
 `patches/series` (applied in order by `bench/igpu_update.sh`):
 
-1. `vulkan-fa-kv-dequant-transpose-1.patch` — PR #34371, fast path
-2. `vulkan-fa-kv-dequant-transpose-2.patch` — PR #34371, single shader + clamp
-3. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout
-4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
-6. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
+1. `vulkan-fa-kv-dequant-transpose.patch` — PR #34371, dequant+transpose fast
+   path for Q5_1/Q5_0/Q4_1/IQ4_NL KV (one shared shader, f16 clamp)
+2. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout (host gate,
+   issue #33836)
+3. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+4. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+   non-replay HIP launches
+5. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
+6. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+   +4.8 % at 16K, +4.0 % at 64K)
 
 ## Build
 

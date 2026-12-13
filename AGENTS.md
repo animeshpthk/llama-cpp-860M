@@ -76,8 +76,8 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 
 1. **Quality gate first — use the upstream tool.** Any patch that changes
    numerics is measured with **`llama-perplexity --kl-divergence`**
-   (`tools/perplexity/README.md`). Save the reference logits once per base build,
-   then compare any build against them:
+   (`bench/kld_upstream.sh`, or `bench/run.py k`). Save the reference logits
+   once per base build, then compare any build against them:
 
    ```bash
    llama-perplexity -m base.gguf -f corpus.txt -c 512 --chunks 4 \
@@ -133,8 +133,9 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    over-reports the amortized rate; do not publish it as the headline.
 4. **Same-batch comparisons only.** Thermal drift is ±2–3%; A/Bs must be
    interleaved or run back-to-back, and include a same-binary control arm.
-5. **Every patch needs a manifest entry** in `patches/manifest.tsv` and an
-   upstream PR/issue, or a written justification in `docs/FINDINGS.md`.
+5. **Every patch needs a manifest entry** in `patches/manifest.tsv` with an
+   upstream PR/issue ref or `no-pr` plus a one-line justification in the note
+   column; the full story goes to `bench/docs/HISTORY.md`.
 6. **Do not commit model files, GGUF, or binaries.**
 7. **Do not commit PR or issue drafts.** Keep them in the working
    directory, not in the repo's `docs/`.
@@ -157,10 +158,13 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 ## Layout
 
 ```
-bench/            harness: prefill_ab.py decode_bench.py kld_upstream.sh
-bench/results/    raw *.jsonl + summaries (source of truth for every table)
-patches/          format-patch series + manifest.tsv (tiers: core/neutral/quality/hip)
-docs/             HANDOVER.md now; FINDINGS/METHOD/DEVICES/CONTRIBUTING at first release
+bench/run.py      THE measurement entry point (b/p/op/k/bundle)
+bench/tools/      trace_bins.py and other analysis
+bench/docs/       METHOD, TUNING-ROLES, RELEASE-igpu, HISTORY, device references
+bench/results/    one markdown file per question (evidence + verdict)
+bench/archive/    retired drivers and superseded docs (not maintained)
+patches/          format-patch series + manifest.tsv
+build-igpu/       gitignored build output of bench/build_igpu.sh (live)
 ```
 
 ## Build

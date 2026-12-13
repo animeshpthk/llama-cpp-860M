@@ -938,3 +938,88 @@ E1 on a PR-shaped branch; keep E2 off upstream branches and only merge it into
 `igpu` with a manifest entry and task tag after evidence. iter4 stays archived and
 untouched.
 
+
+## 2026-12-13: HANDOFF 'Current state' snapshot (superseded, kept as record)
+
+The block below is what HANDOFF said before it was trimmed to live state on
+2026-12-13. It references files that no longer exist (iter6/iter7 verdicts,
+ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
+
+## Current state
+
+- **Open PR #34371**: https://github.com/ggml-org/llama.cpp/pull/34371
+  `vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`.
+  Open, MERGEABLE, `BLOCKED` (REVIEW_REQUIRED), 2 commits, 2 comments, no
+  reviews. **Rebased onto upstream `a48159cd9` and updated on 2026-12-12**:
+  head `animeshpthk:kv/fastpath` `401b7c766` = local `kv/fastpath` (uncommitted
+  work none); commit 1 is the original fast path, commit 2 folds the six
+  transpose paths into `dequant_transpose.comp`, reuses the
+  `dequantize4()/get_dm()` callbacks and clamps f16 stores to ±65504 (the
+  reviewer's two requests). Reply posted with the six-type 64K table against
+  upstream and 8K PPL: q8_0/q4_0 unchanged (174.2-174.6); q5_1 104.0→172.4,
+  q5_0 102.0→175.8, q4_1 107.3→175.9, iq4_nl 103.2→175.5; refactor within 0.8%;
+  PPL identical head-vs-refactor, upstream identical for q8_0/q4_0 and
+  −0.21%/+0.05% for q5_0/iq4_nl. `FLASH_ATTN_EXT` 6155/6155. **CI still has
+  not run** (first-time contributor gate, `action_required`), so a maintainer
+  must approve workflows. Pending reviewer `ggerganov`; no competing PR on
+  these shaders.
+- **rocBLAS/hipBLASLt gfx1152 f32 GEMM issue filed**:
+  https://github.com/ROCm/rocm-libraries/issues/17726. Both ROCm libraries
+  select tiny Tensile tiles: rocBLAS `MT32x32x8` at 0.563 TF, hipBLASLt
+  `MT8x8`/`MT16x16` best 0.322 TF at 4096³, while RADV f32 does 3.377 TF and
+  ROCm f16 5.0 TF. Upstream `therock-10.2` SGEMM logic has one solution and
+  `develop` is byte-identical; verified not an Arch packaging issue. Evidence:
+  `results/ROCBLAS-CEILINGS-2026-12-12.md`, `results/ROCM-ISSUE-DRAFT.md`,
+  `results/hipblaslt_f32.cpp`, environment gist linked in the issue.
+- **iter7 (HIP `GATED_DELTA_NET`) accepted and landed locally** on `hip/iter7`
+  (`47800484c`, on top of `c17dc2e32` which is iter6). It declines the fused GDN
+  prologue for multi-token non-replay launches on HIP, so q/k RMS-norm+scale,
+  the gate softplus and the beta sigmoid run once per element instead of being
+  recomputed 32x per (head, token). Prefill **+2.13% @16K / +1.72% @8K**
+  (bracket +1.50..+2.13 / +1.21..+1.72), decode +0.24%, KLD byte-identical to
+  the control, 8K PPL 1.8425 both, tests 10/11/94/8. Group **1.29x**
+  (5.07 -> 3.94 ms/call): removing 60% of the instructions bought only 26% of
+  the time, so the scan is **latency-bound, not issue-bound**. The plan's
+  1.5x op gate was therefore missed while every e2e gate passed; the reviewer
+  accepted on the e2e + bit-exact evidence. Verdict
+  `results/TUNING-VERDICT-iter7.md`; patch `results/iter7-gdn-unfuse.patch`.
+  **Long context** (`results/LONGCTX-iter7.md`): +0.80% @64K, 128K inside the
+  single-pass spread; iter6 is +0.84% ±0.70 at 64K (all pairings positive, sub-1%).
+  Master 64K profile: FA 35.3%, MMQ 32.4%, GDN 6.54%, dsv4 post 3.26%, concat 1.80%,
+  dsv4 pre 1.58%. No PR. **Trace rule: never rocprofv3 above 16K — a 64K trace
+  hard-crashed the host on 2026-12-12 08:32; the runbook now refuses >16384.**
+- **iter6 (HIP `DSV4_HC_POST`) closed, kept local.** Verdict
+  `results/TUNING-VERDICT-iter6.md`; patch export
+  `results/iter6-dsv4-hc-post.patch`. Op 1.84x/2.37x, prefill +0.82%/+1.23%,
+  decode parity, KLD identical, 33/33. Runtime is `UM=0` (see HIP note).
+- **Iteration 4 (FA sparse direct gather): closed and archived; instruction-bound.**
+  Numerics are clean (16K PPL identical 1.3573, ctx-512 KLD bit-identical, mean
+  0, max 4.6e-5, top-p 100%, FLASH_ATTN_EXT 6159/6159). The patch removes the
+  f16 scratch and halves logical gather I/O (2.15 -> 1.14 GB/layer-call, 1.9x),
+  but FA is 36.7-37.2 -> 40.8-41.1 ms (+10-12%) at 16K and pp512 is -2%. The
+  16K diagnostic shows why: q4_0 (47% fewer bytes) is 39.1 ms, f16 (88% more
+  bytes) is 37.8 ms, so bytes are not the lever; the q8_0 path pays two 16-bit
+  `qs` loads + a scale per 4 elements against one 8-byte f16 load. The whole-row
+  `SHMEM_STAGING` probe collapsed occupancy (~58.5 KB LDS): 74.4 ms, pp 225.6.
+  Archived, not deleted: `archive/iter4-direct-gather` `fda2f760a` plus
+  `iter4-direct-gather.patch`; it becomes a strong candidate again if the
+  dequant instruction bottleneck is fixed. Root cause:
+  `bench/results/archive/iter4/ROOT-CAUSE.md`.
+- **Vulkan is frozen for now.** iter5 (dense int8 A-prefetch) is planned but
+  mid-confidence, ~1.1-2.8% e2e; iter5.5 SoA gather is not started. There is no
+  pending large Vulkan win: iter4 failed, and the MMQ change is small.
+- **HIP is the chosen track (iter6 and iter7 landed).** On gfx1152, HIP's
+  q5_K/q6_K/q8 MMQ is competitive or better; Qwen4 is +10% pp at 8K, parity at
+  16K, -7% tg at 16K; Gemma4 is a Vulkan win. Per-op 16K baseline: HIP GDN 20
+  vs 12 s, dsv4 15 vs 8 s, concat 5.4 vs 3.2 s. iter6 fixed dsv4 post, iter7 cut
+  the GDN group 1.29x; `concat_non_cont` is the largest remaining per-op gap.
+  q4_0 toy is **higher** on HIP (FFN 6.10 vs 5.30), so Gemma's q4_0 loss is the
+  MoE/`MUL_MAT_ID` dispatch. These are concrete, upstreamable HIP fixes; see
+  `results/logs/hip-perop/`.
+- **HRX is not usable for this target.** The current HRX/AMD branch builds and
+  runs TinyStories; `--list-devices` exposes HRX0 GPU only (no NPU); Gemma4
+  pp128 41 vs ~300; Qwen4 IQ4_XS fails to load. Research note only.
+- **Iter5 dense-int8 plan is ready** (`results/TUNING-PLAN-iter5.md`): A
+  prefetch load-only, bit-exact, expected +1.1-2.8% e2e. It is a small win, not
+  a reason to delay ROCm.
+

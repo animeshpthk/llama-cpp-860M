@@ -16,8 +16,9 @@ upstream/master
 
 The patch series (`patches/series`):
 
-1. `vulkan-fa-kv-dequant-transpose-1.patch` — PR #34371, fast path
-2. `vulkan-fa-kv-dequant-transpose-2.patch` — PR #34371, single shader + clamp
+1. `vulkan-fa-kv-dequant-transpose.patch` — PR #34371, dequant+transpose fast
+   path (one shared shader + f16 clamp; the first commit's per-type shader edits
+   were superseded by the review refactor, so the patch is squashed)
 3. `sparse-prefill.patch` — Vulkan sparse prefill, issue #33836
 4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
 5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
