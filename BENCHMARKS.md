@@ -87,3 +87,7 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
   2*n_kv_max)` (about 4-7K here). Below that the dense kernel runs unchanged.
 - Method: `bench/results/TUNING-VERDICT-iter9.md` for how these were measured and what
   was rejected (our own MMA sparse path: +52 % but decode halved to 7.4 t/s).
+- Prefill depth: the 12 % 16K->64K loss is ~51 % selection (indexer 4.4 % of the
+  64K prompt, top-k 3.6 %) and ~6 % still unexplained. The indexer kernel is near
+  its roof (40-46 % of the 2.45 TF f32 peak), so a 1.3x kernel is worth ~1 % e2e
+  and was not shipped: `bench/results/PREFILL-INDEXER-ROOF-2026-12-13.md`.
