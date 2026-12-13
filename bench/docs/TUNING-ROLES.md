@@ -185,7 +185,8 @@ variant the provider offers (`#low` on the current provider); the prompt must
 also forbid analysis, because a low variant can still reason. Run exactly:
 
 ```bash
-# src/llama-igpu is checked out at tag igpu-20261212 (dual Vulkan+HIP build).
+# src/llama-igpu is checked out at the release tag pinned in HANDOFF.md.
+# Run measurement through bench/run.py (see METHOD.md), not ad-hoc commands.
 BASE_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-igpu/build/bin/llama-server \
 TEST_BIN=/var/home/fine/llama-swap/bench/direct/src/llama-tune4/build/bin/llama-server \
 TAG=<iter> [DEEP=1] [OP=FLASH_ATTN_EXT] \
