@@ -13,6 +13,13 @@ an AMD Radeon 860M (gfx1152, Krackan Point):
 
 It is not a distribution. It is a patch staging ground + a reproducible harness.
 
+## Read first
+
+`HANDOFF.md` (current state + compaction block), `CHECKLIST.md` (next work, in
+priority order, including the patch upstreamability triage), `BENCHMARKS.md`
+(numbers), `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
+(loop contract).
+
 ## Non-negotiable rules
 
 1. **Quality gate first — use the upstream tool.** Any patch that changes

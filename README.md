@@ -8,7 +8,8 @@ This is not a distribution. It is a patch staging ground plus a reproducible
 measurement harness. `main` holds the harness, the docs and the patch series;
 the llama.cpp source lives in worktrees, and the release is the `igpu` branch
 built from upstream master plus `patches/series`. Current state: `HANDOFF.md`.
-Method: `bench/docs/METHOD.md`. History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
+Next work and priorities: `CHECKLIST.md`. Method: `bench/docs/METHOD.md`.
+History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
 ## Headline numbers
 

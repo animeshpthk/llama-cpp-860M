@@ -9,13 +9,10 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 **Start here.** iter9 is closed and shipped. The indexer prefill experiment is
 closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
 
-*Next work order (user decision 2026-12-13)*:
-1. fusion as a technique everywhere (prefill + decode, every opportunity),
-   KLD-gated; map in `bench/results/FUSION-INVENTORY-2026-12-13.md`
-   (23 % of prefill is non-matmul small kernels; ranked rules 1-5);
-2. then decode tuning (strix +17 %, fusion/launch map in `STRIX-OPS`);
-3. then extract the upstreamable pieces as one branch per change
-   (`pr/<name>`, evidence in the commit) so a PR is a rebase + one test run.
+*Next work order (user decision 2026-12-13)*: **`CHECKLIST.md` is the single
+forward-looking list** - fusion everywhere (prefill + decode, KLD-gated), then
+decode tuning, then one `pr/<name>` branch per upstreamable patch. Do not keep a
+second copy here.
 
 *Prefill (CLOSED 2026-12-13)* — evidence
 `bench/results/PREFILL-INDEXER-ROOF-2026-12-13.md`.

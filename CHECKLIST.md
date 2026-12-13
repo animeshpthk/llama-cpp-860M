@@ -1,0 +1,102 @@
+# CHECKLIST — open work, in priority order
+
+Forward-looking list. The per-release gate stays in
+`bench/docs/RELEASE-igpu.md` + `bench/results/igpu-CHECKLIST-<date>.md`; this file
+is what we do *next*, so it does not drift. Updated 2026-12-13.
+
+## Constraints that apply to every item
+
+From `AGENTS.md`: no model / layer / expert hardcoding; quality gate is
+`llama-perplexity --kl-divergence` against the same-binary control (accept at the
+re-batching floor); one GPU owner; `rocprofv3` trace only at <= 16K; no 16K PPL
+(OOM); `pp2048` is the headline shape; dual-vs-single resolves to ~3 %, use
+order-reversed pairs; `BENCHMARKS.md` + README updated whenever work finishes;
+previous art checked before implementing (upstream PRs + `halo-box/strix-llama.cpp`).
+
+## 1. Fusion as a technique, everywhere (prefill + decode) — ACTIVE
+
+Map and ranked candidates: `bench/results/FUSION-INVENTORY-2026-12-13.md`.
+23 % of prefill is non-matmul small kernels with 34-330 launches per ubatch, so
+this is the largest remaining general lever, and most rules help decode too.
+Each rule: one patch, env-gated `GGML_CUDA_FUSE_<name>=0/1`, same-binary A/B at
+16K + 64K + decode, KLD at `-c 512` against the rule-off arm.
+Accept: >= 2 % e2e, or a decode win with no prefill loss, and KLD at floor.
+
+- [ ] 1a. GDN prefill chain: conv-state concat + conv + SiLU + q/k norm + gate
+      softplus + beta -> chunk prep. ~3-4 %. Reference: strix `prep2`/`scan2`
+      input side. Has to gate on chunk eligibility (their code aborts otherwise).
+- [ ] 1b. Norm + scalar folding: `rms_norm_f32` (1.5 s) + `k_bin_bcast`
+      mul/add (1.0 s) into consumers. ~2 %.
+- [ ] 1c. Producer-side quantization: `quantize_mmq_q8_1` (2.0 s, 329
+      launches/ubatch) folded into the op that writes the activation. ~2-3 %,
+      and it is the same win in decode.
+- [ ] 1d. f16->f32 conversion pairs (`convert_unary_cont_vec4`, 88
+      launches/ubatch). ~1.2 %. This is the dtype artefact, not a missing
+      hardware format (int8 dp4a, f16/bf16 dot2 and WMMA are all in use).
+- [ ] 1e. `cpy_scalar` / `mm_ids_helper<8>` bookkeeping. ~0.8 %, low priority.
+- [ ] Question worth answering while in here: `fusion.cu` is CUDA/HIP only. Does
+      Vulkan need any of these rules, or does its own graph code already do them?
+
+## 2. Decode tuning — after fusion
+
+Baseline 15.95 t/s at 16K. strix is 18.70 (+17 %) by fusion and launch-count
+reduction, not by a faster kernel (`bench/results/STRIX-OPS-2026-12-13.md`):
+
+- [ ] 2a. `_fq` style split: halve the type-8 matvec launch count (28,420 ->
+      14,210).
+- [ ] 2b. Grouped single-column matvecs sharing one activation read
+      (`mmvq_kq_group_wide`, `mul_mat_vec_fq_group`).
+- [ ] 2c. Routed-expert fusion: gate+up+SiLU+expert reduce in one launch
+      (`mmb_routed_glu` + `mmb_routed`).
+- [ ] 2d. Confirm what we already have: #33868 (conv-state + prologue fusion) and
+      the GDN cache fusion are in-tree; measure them at decode before adding.
+
+## 3. Upstreamable pieces -> one branch each — after decode
+
+Pattern already proven with `#34371`: one `pr/<name>` branch holding only that
+change, numbers + KLD in the commit message, so opening a PR is a rebase plus one
+test run in the release checklist. **Not everything needs a PR** — device-specific
+tuning stays in `main`/`igpu` as a patch.
+
+| patch | class | action |
+|---|---|---|
+| `vulkan-fa-kv-dequant-transpose` | Vulkan-generic | **PR #34371 open.** Blocked on 2 maintainer approvals (ruleset: `approvals=2`) + a maintainer approving the 10 gated workflows. jeffbolznv is `CONTRIBUTOR`, so his APPROVED review does not count. Do not push/comment unless asked. |
+| `sparse-prefill` | Vulkan-generic host gate | PR-able as a small gate for an existing kernel path (issue #33836). Needs a stock+gate A/B to state the gain cleanly. |
+| `hip-sparse-tile-rdna` | RDNA2/3/4 generic | tracked upstream PR #32741; keep following, do not duplicate. |
+| `hip-gdn-chunk-rdna35` | RDNA3.5 generic | PR-able: upstream has a chunked GDN MMA path but gates it at `n_tokens >= 2048` and it does not cover `n_head == 4`. KLD + numbers ready. |
+| `hip-iter7-gdn-nofuse` | HIP device/regression | looks like a real regression ("no prologue fusion for multi-token non-replay launches"); test on another AMD part, then PR. |
+| `hip-iter6-dsv4-hc-post` | model-family specific | keep local unless the pattern generalizes. |
+| future fusion rules | depends | PR per rule only if model-agnostic. |
+
+## 4. Parked / lower priority
+
+- [ ] Residual ~3 pp of the depth loss (selection + FA row-gather locality
+      suspect). Needs an untraced probe at d = 16/32/48/64K or a 64K-capable
+      instrument; we already know the curve saturates by 48K.
+- [ ] `top_k` radix family (~2.8 pp of the depth loss, ~1.8 % of 64K). Worth
+      pairing with 1c since both are activation-traffic kernels.
+- [x] Indexer kernel: closed, near roof (40-46 % of the 2.45 TF f32 peak);
+      harness kept in `bench/tools/ixbench`.
+- [x] Strix tree transfer: closed, do not adopt (slower prefill at every depth).
+
+## 5. Release duties
+
+- `igpu` is a rolling autobuild: upstream/master + `patches/series` (now **6**
+  patches), tagged. Docs pin tags, not the branch.
+- [ ] Next tag on the next upstream move:
+      `bench/check_igpu_release.sh` -> `bench/igpu_update.sh --push`, then update
+      `BENCHMARKS.md` + README headline. The GDN port ships in that tag.
+- [ ] Weekly: rebase check (CI workflow) + `patches/series` replays on current
+      upstream/master with `git am --3way`.
+
+## 6. Measurement traps (do not re-derive)
+
+- Per-call times from a single trace drift ~1.8x between runs; bucket by ubatch
+  instead (36 depths, no cross-run drift).
+- The box throttles to ~2.36 GHz after long sessions (~5 % absolute, `sclk`
+  2.6-2.7 GHz fresh). Log the clock with every run and prefer paired deltas.
+- `pp2048` is the headline; `pp512` over-reports the amortized rate.
+- Sparse attention engages above ~9.5K KV; below that the dense path is cheaper.
+- Stock upstream loses 34.9 % from 16K to 64K; we lose ~10 %
+  (`bench/results/DEPTH-VS-STOCK-2026-12-13.md`). The flat curve is the sparse
+  patches, not tuning.
