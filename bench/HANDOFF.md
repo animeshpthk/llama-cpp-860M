@@ -151,7 +151,11 @@ Facts that are easy to re-derive wrongly:
 - Worktrees kept: `src/llama-kvfast` (PR, `kv/fastpath` `401b7c766`),
   `src/llama-latest` (stock upstream `a48159cd9`, for A/B), `src/llama-hip`
   (base), `src/llama-hip-iter7`, `src/llama-hip-tune` (iter6), `src/llama-igpu`
-  (release), `src/llama-sparse`, `src/llama-tune4`, `src/llama-pr-base`.
+  (release), `src/llama-sparse`, `src/llama-tune4`, `src/llama-pr-base`,
+  `src/llama-fork-dual` + `src/llama-upstream-dual` (suite arms, same base),
+  `src/llama-strix` (halo-box/strix-llama.cpp branch `gfx1152-retune`, `02958fb`:
+  their tree with the gfx1152 guards and 512/nthreads LDS; kept as prior art for
+  decode, not a suite arm).
   Removed the temporary arms (`llama-pr-latest`, `llama-pr34371-base`,
   `llama-hip-iter7only`).
 

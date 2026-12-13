@@ -38,3 +38,21 @@ gfx1152 has 1024, i.e. 4 waves, so it becomes `512/nthreads` (LDS per block
   commits touching `mmvq.cu`, `mmid.cu`, `gated-delta-net*` and the Qwen4 decode
   graph, and apply them one area at a time on our base. Expect the MoE/matvec
   ones to matter most: MoE is ~50 % of what is left at 64K.
+
+## Kept for mining (2026-12-13, later)
+
+The retuned tree is preserved instead of thrown away, because its decode work is
+still the best prior art we have even though the whole-tree prefill is behind:
+
+- branch `gfx1152-retune` (`02958fb`) in the strix clone
+  (`/var/home/fine/gitclones/strix`), worktree `src/llama-strix`
+- the commit is exactly the retune above (guards + `512/nthreads`), on their
+  `87a536b`; the clone's own `master` is left pristine
+- the clone has `commit.gpgsign` configured without an available key, so commits
+  there need `git -c commit.gpgsign=false commit`
+- it needs its own HIP build (`GGML_HIP=ON -DAMDGPU_TARGETS=gfx1152`) before it
+  can be benched, and it is **not** part of `bench/suite.json`
+
+Mining target, per the reading above: their MoE decode fusion, grouped
+single-column matvecs, fused GDN decode chain and the Qwen4 fixed-grid short-row
+matvec. Bisect by area on our base rather than adopting the tree.
