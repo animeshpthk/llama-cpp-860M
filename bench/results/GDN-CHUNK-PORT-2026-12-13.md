@@ -67,5 +67,9 @@ Two traps found while porting:
   spill ops. `GDNC_SCAN_WAVES=2` compiles with 0 scratch at ~240 VGPR. LDS is
   31,104 B (prep) / 34,176 B (scan), both under 64 KiB.
 - conv fusion (see above, ~1.5 pp).
-- KLD gate vs dense at the same KV: **pending**, required before this becomes
-  `core` in the series.
+- KLD gate vs the same binary with the chunked path off: **PASS**, at the noise
+  floor. `llama-perplexity -c 512 --chunks 4`, q8_0 KV, corpus-large, base =
+  `GGML_GDN_CHUNK=0 --save-all-logits`, test = `GGML_GDN_CHUNK=1
+  --kl-divergence`: mean KLD -0.000009 +- 0.000000, max 0.000001, 99.9 % 0.000000,
+  same top-p 100.000 %, PPL 5.950622 vs 5.950698. Compare the accepted sparse-FA
+  gate at mean -4e-6 / max 4e-6 / top-p 100 %.
