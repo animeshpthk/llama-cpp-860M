@@ -53,6 +53,14 @@ still the best prior art we have even though the whole-tree prefill is behind:
 - it needs its own HIP build (`GGML_HIP=ON -DAMDGPU_TARGETS=gfx1152`) before it
   can be benched, and it is **not** part of `bench/suite.json`
 
+Bench it once built (HIP only, so `--host` is not used; the bundle runtime works):
+
+```bash
+bench/run.py b abs strix-16k src/llama-strix/build/bin/llama-bench 16384
+bench/run.py b abs strix-64k src/llama-strix/build/bin/llama-bench 65536
+bench/run.py b abs strix-tg  src/llama-strix/build/bin/llama-bench 16384 --pp 0 --tg 128
+```
+
 Mining target, per the reading above: their MoE decode fusion, grouped
 single-column matvecs, fused GDN decode chain and the Qwen4 fixed-grid short-row
 matvec. Bisect by area on our base rather than adopting the tree.
