@@ -1,0 +1,318 @@
+From 6dad7a73da53fcda8a905b3dde0b74a9f57924af Mon Sep 17 00:00:00 2001
+From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 11:36:47 +0530
+Subject: [PATCH] vulkan: add dequant+transpose fast path for
+ Q5_1/Q5_0/Q4_1/IQ4_NL KV cache
+
+The transpose path is one `dequant_transpose.comp` emitted per type (q8_0,
+q4_0, q5_1, q5_0, q4_1, iq4_nl), driven by the existing `dequantize4()` /
+`get_dm()` callbacks in `dequant_funcs.glsl`, so the per-type dequant shaders
+keep their non-transpose sources and their pipelines are unchanged. Values are
+clamped to +/-65504 before the f16 store, zero-fill included.
+
+64K pp512, q5_1 103.96 -> 172.37, q5_0 102.03 -> 175.81, q4_1 107.28 -> 175.94,
+iq4_nl 103.17 -> 175.53 t/s; q8_0/q4_0 unchanged. 8K PPL identical within
+0.21 %, KLD means at the re-batching floor. test-backend-ops FLASH_ATTN_EXT
+6155/6155.
+
+PR #34371, squashed: the first commit's per-type shader edits were superseded by
+the shared shader in the review refactor, so the intermediate state is dropped.
+---
+ ggml/src/ggml-vulkan/ggml-vulkan.cpp          |  4 +
+ .../vulkan-shaders/dequant_q4_0.comp          | 40 +-------
+ .../vulkan-shaders/dequant_q8_0.comp          | 33 +------
+ .../vulkan-shaders/dequant_transpose.comp     | 98 +++++++++++++++++++
+ .../vulkan-shaders/vulkan-shaders-gen.cpp     |  7 +-
+ tests/test-backend-ops.cpp                    | 15 +++
+ 6 files changed, 129 insertions(+), 68 deletions(-)
+ create mode 100644 ggml/src/ggml-vulkan/vulkan-shaders/dequant_transpose.comp
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 17d3bd544..54474af02 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -3849,6 +3849,10 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q8_0], "dequant_q8_0", dequant_q8_0_len, dequant_q8_0_data, "main", 2, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q8_0], "dequant_q8_0_transpose", dequant_q8_0_transpose_len, dequant_q8_0_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q4_0], "dequant_q4_0_transpose", dequant_q4_0_transpose_len, dequant_q4_0_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q5_1], "dequant_q5_1_transpose", dequant_q5_1_transpose_len, dequant_q5_1_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q5_0], "dequant_q5_0_transpose", dequant_q5_0_transpose_len, dequant_q5_0_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_Q4_1], "dequant_q4_1_transpose", dequant_q4_1_transpose_len, dequant_q4_1_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_dequant_transpose[GGML_TYPE_IQ4_NL], "dequant_iq4_nl_transpose", dequant_iq4_nl_transpose_len, dequant_iq4_nl_transpose_data, "main", 3, 5 * sizeof(uint32_t), {256 * 16, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q2_K], "dequant_q2_k", dequant_q2_k_len, dequant_q2_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 64, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q3_K], "dequant_q3_k", dequant_q3_k_len, dequant_q3_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 64, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_dequant[GGML_TYPE_Q4_K], "dequant_q4_k", dequant_q4_k_len, dequant_q4_k_data, "main", 2, 5 * sizeof(uint32_t), {256 * 32, 1, 1}, {}, 1);
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q4_0.comp b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q4_0.comp
+index a3cf9e656..b92b29213 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q4_0.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q4_0.comp
+@@ -6,9 +6,6 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+ 
+ layout (binding = 0) readonly buffer A {block_q4_0 data_a[];};
+ layout (binding = 1) writeonly buffer D {D_TYPE data_b[];};
+-#ifdef DEQUANT_TRANSPOSE
+-layout (binding = 2) readonly buffer R {int data_rows[];};
+-#endif
+ 
+ void main() {
+     const uint i = gl_WorkGroupID.x * 4 + gl_LocalInvocationID.x / 64;
+@@ -22,41 +19,12 @@ void main() {
+     }
+ 
+     const uint q_idx = 8*il;
++    const uint b_idx = 1024*i + 32*ir + q_idx;
+ 
+-    uint a_idx = ib;
+-#ifdef DEQUANT_TRANSPOSE
+-    // read [HS, NH, KV, NS], write [HS, KV, NH, NS]
+-    const uint HS = p.M, NH = p.K, KVn = p.stride_a;
+-    const uint e0 = ib * 32;
+-    const uint blk_base = (e0 % HS)
+-                        + ((e0 / (HS * NH)) % KVn) * HS
+-                        + ((e0 / HS) % NH) * (HS * KVn)
+-                        + (e0 / (HS * NH * KVn)) * (HS * KVn * NH);
+-#else
+-    const uint blk_base = 1024*i + 32*ir;
+-#endif
+-    const uint b_idx = blk_base + q_idx;
+-
+-#ifdef DEQUANT_TRANSPOSE
+-    // A nonzero stride_b is the size of the shared cache for row-list gathers.
+-    if (p.stride_b != 0) {
+-        const uint blocks_per_row = HS * NH / 32;
+-        const uint row = uint(data_rows[ib / blocks_per_row]);
+-        if (row >= p.stride_b) {
+-            [[unroll]] for (uint l = 0; l < 8; ++l) {
+-                data_b[b_idx + l +  0] = D_TYPE(0.0);
+-                data_b[b_idx + l + 16] = D_TYPE(0.0);
+-            }
+-            return;
+-        }
+-        a_idx = row * blocks_per_row + ib % blocks_per_row;
+-    }
+-#endif
+-
+-    const float d = float(data_a[a_idx].d);
++    const float d = float(data_a[ib].d);
+ 
+     [[unroll]] for (uint l = 0; l < 8; ++l) {
+-        data_b[b_idx + l +  0] = D_TYPE(d * ((data_a[a_idx].qs[q_idx + l] & 0xF) - 8.0f));
+-        data_b[b_idx + l + 16] = D_TYPE(d * ((data_a[a_idx].qs[q_idx + l] >>  4) - 8.0f));
++        data_b[b_idx + l +  0] = D_TYPE(d * ((data_a[ib].qs[q_idx + l] & 0xF) - 8.0f));
++        data_b[b_idx + l + 16] = D_TYPE(d * ((data_a[ib].qs[q_idx + l] >>  4) - 8.0f));
+     }
+ }
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q8_0.comp b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q8_0.comp
+index 200a94bba..10844ddf7 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q8_0.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_q8_0.comp
+@@ -6,9 +6,6 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+ 
+ layout (binding = 0) readonly buffer A {block_q8_0 data_a[];};
+ layout (binding = 1) writeonly buffer D {D_TYPE data_b[];};
+-#ifdef DEQUANT_TRANSPOSE
+-layout (binding = 2) readonly buffer R {int data_rows[];};
+-#endif
+ 
+ void main() {
+     const uint i = gl_WorkGroupID.x * 4 + gl_LocalInvocationID.x / 64;
+@@ -21,38 +18,14 @@ void main() {
+         return;
+     }
+ 
+-    uint a_idx = ib;
+-#ifdef DEQUANT_TRANSPOSE
+-    // read [HS, NH, KV, NS], write [HS, KV, NH, NS]
+-    const uint HS = p.M, NH = p.K, KVn = p.stride_a;
+-    const uint e0 = ib * 32;
+-    const uint b_idx = (e0 % HS)
+-                     + ((e0 / (HS * NH)) % KVn) * HS
+-                     + ((e0 / HS) % NH) * (HS * KVn)
+-                     + (e0 / (HS * NH * KVn)) * (HS * KVn * NH)
+-                     + 16 * il;
+-    // A nonzero stride_b is the size of the shared cache for row-list gathers.
+-    if (p.stride_b != 0) {
+-        const uint blocks_per_row = HS * NH / 32;
+-        const uint row = uint(data_rows[ib / blocks_per_row]);
+-        if (row >= p.stride_b) {
+-            [[unroll]] for (uint l = 0; l < 16; ++l) {
+-                data_b[b_idx + l] = D_TYPE(0.0);
+-            }
+-            return;
+-        }
+-        a_idx = row * blocks_per_row + ib % blocks_per_row;
+-    }
+-#else
+     const uint b_idx = 1024*i + 32*ir + 16*il;
+-#endif
+ 
+-    const float d = float(data_a[a_idx].d);
++    const float d = float(data_a[ib].d);
+ 
+     const uint q_idx = 16*il;
+ 
+     [[unroll]] for (uint l = 0; l < 16; l += 2) {
+-        data_b[b_idx + l    ] = D_TYPE(d * data_a[a_idx].qs[q_idx + l    ]);
+-        data_b[b_idx + l + 1] = D_TYPE(d * data_a[a_idx].qs[q_idx + l + 1]);
++        data_b[b_idx + l    ] = D_TYPE(d * data_a[ib].qs[q_idx + l    ]);
++        data_b[b_idx + l + 1] = D_TYPE(d * data_a[ib].qs[q_idx + l + 1]);
+     }
+ }
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/dequant_transpose.comp b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_transpose.comp
+new file mode 100644
+index 000000000..bcaf4e717
+--- /dev/null
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/dequant_transpose.comp
+@@ -0,0 +1,98 @@
++#version 450
++
++#include "dequant_head.glsl"
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
++#if defined(A_TYPE_PACKED16)
++layout (binding = 0) readonly buffer A_PACKED16 {A_TYPE_PACKED16 data_a_packed16[];};
++#endif
++#if defined(A_TYPE_PACKED32)
++layout (binding = 0) readonly buffer A_PACKED32 {A_TYPE_PACKED32 data_a_packed32[];};
++#endif
++layout (binding = 1) writeonly buffer D {D_TYPE data_b[];};
++layout (binding = 2) readonly buffer R {int data_rows[];};
++
++// dequantize4()/get_dm() are the shared per-type callbacks. Include after the
++// SSBO declarations so they can see data_a/data_a_packed16/data_a_packed32.
++#include "dequant_funcs.glsl"
++
++// The f16 scratch cannot represent values outside +/-65504. Clamp first so an
++// out-of-range dequantized value saturates instead of becoming +/-Inf.
++vec4 clamp_f16(vec4 v) {
++    return min(max(v, vec4(-65504.0)), vec4(65504.0));
++}
++
++// For QUANT_R == 2 a dequantize4() window covers two packed bytes, so its
++// values land at {iqs, iqs + 16, iqs + 1, iqs + 17}; for QUANT_R == 1 they are
++// four consecutive elements. The element index is also its offset from blk_base.
++void store4(uint blk_base, uint iqs, vec4 v) {
++    v = clamp_f16(v);
++#if QUANT_R == 2
++    data_b[blk_base + iqs     ] = D_TYPE(v.x);
++    data_b[blk_base + iqs + 16] = D_TYPE(v.y);
++    data_b[blk_base + iqs +  1] = D_TYPE(v.z);
++    data_b[blk_base + iqs + 17] = D_TYPE(v.w);
++#else
++    data_b[blk_base + iqs + 0] = D_TYPE(v.x);
++    data_b[blk_base + iqs + 1] = D_TYPE(v.y);
++    data_b[blk_base + iqs + 2] = D_TYPE(v.z);
++    data_b[blk_base + iqs + 3] = D_TYPE(v.w);
++#endif
++}
++
++void main() {
++#ifdef NEEDS_INIT_IQ_SHMEM
++    init_iq_shmem(gl_WorkGroupSize);
++#endif
++
++    const uint i = gl_WorkGroupID.x * 4 + gl_LocalInvocationID.x / 64;
++
++    const uint tid = gl_LocalInvocationID.x % 64;
++    const uint il  = tid/32;
++    const uint ir  = tid%32;
++    const uint ib = 32*i + ir;
++    if (ib >= p.nel / 32) {
++        return;
++    }
++
++    // read [HS, NH, KV, NS], write [HS, KV, NH, NS]
++    const uint HS = p.M, NH = p.K, KVn = p.stride_a;
++    const uint e0 = ib * 32;
++    const uint blk_base = (e0 % HS)
++                        + ((e0 / (HS * NH)) % KVn) * HS
++                        + ((e0 / HS) % NH) * (HS * KVn)
++                        + (e0 / (HS * NH * KVn)) * (HS * KVn * NH);
++
++    // Two threads per block, 16 elements each: 8 packed bytes for QUANT_R == 2,
++    // 16 consecutive elements for QUANT_R == 1.
++#if QUANT_R == 2
++    const uint iqs_base = 8*il;
++    const uint iqs_step = 2;
++#else
++    const uint iqs_base = 16*il;
++    const uint iqs_step = 4;
++#endif
++
++    uint a_idx = ib;
++    // A nonzero stride_b is the size of the shared cache for row-list gathers.
++    if (p.stride_b != 0) {
++        const uint blocks_per_row = HS * NH / 32;
++        const uint row = uint(data_rows[ib / blocks_per_row]);
++        if (row >= p.stride_b) {
++            [[unroll]] for (uint k = 0; k < 4; ++k) {
++                store4(blk_base, iqs_base + k*iqs_step, vec4(0.0));
++            }
++            return;
++        }
++        a_idx = row * blocks_per_row + ib % blocks_per_row;
++    }
++
++    const vec2 dm = get_dm(a_idx, 0);
++
++    [[unroll]] for (uint k = 0; k < 4; ++k) {
++        const uint iqs = iqs_base + k*iqs_step;
++        store4(blk_base, iqs, dequantize4(a_idx, iqs, 0) * dm.x + dm.y);
++    }
++}
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index 991974174..1cc960ead 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -861,8 +861,11 @@ void process_shaders() {
+             string_to_spv("dequant_" + tname, "dequant_" + tname + ".comp", merge_maps(base_dict, {{data_a_key, "1"}, {"D_TYPE", "float16_t"}}));
+         }
+         // Fused dequant+transpose variant for FA quant-KV (per-head-contiguous f16 scratch).
+-        if (tname == "q8_0" || tname == "q4_0") {
+-            string_to_spv("dequant_" + tname + "_transpose", "dequant_" + tname + ".comp", merge_maps(base_dict, {{data_a_key, "1"}, {"D_TYPE", "float16_t"}, {"DEQUANT_TRANSPOSE", "1"}}));
++        // A single shader reuses the dequantize4()/get_dm() callbacks from
++        // dequant_funcs.glsl; the transpose indexing lives only there.
++        if (tname == "q8_0" || tname == "q4_0" || tname == "q5_1" || tname == "q5_0" ||
++            tname == "q4_1" || tname == "iq4_nl") {
++            string_to_spv("dequant_" + tname + "_transpose", "dequant_transpose.comp", merge_maps(base_dict, {{data_a_key, "1"}, {"D_TYPE", "float16_t"}}));
+         }
+ 
+         shader = (tname == "f32" || tname == "f16" || tname == "bf16" || tname == "f8_e4m3") ? "get_rows.comp" : "get_rows_quant.comp";
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index dff523fc3..0ea0488d8 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -16239,6 +16239,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows(128, 4, 1, 1000, 256,  nb, n_slices));
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_Q8_0));
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_Q4_0));
++            test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_Q5_1));
++            test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_Q5_0));
++            test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_Q4_1));
++            test_cases.emplace_back(new test_flash_attn_ext_kv_rows( 64, 4, 2, 3000, 768,  nb, n_slices, GGML_TYPE_IQ4_NL));
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows(512, 2, 8, 4096, 1024, nb, n_slices));
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows(256, 8, 2, 4096, 1280, nb, n_slices));
+             test_cases.emplace_back(new test_flash_attn_ext_kv_rows(512, 2, 8, 4096, 1024, nb, n_slices, GGML_TYPE_Q8_0));
+@@ -16448,6 +16452,17 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 75, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0, {0, 2, 1, 3}, false));
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 75, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
+ 
++    // dense quant K/V at batch >= 64 for the remaining dequant+transpose types: prefill, the model-shaped 256/256 shape, and mixed pairs with different block layouts
++    for (ggml_type type_KV : {GGML_TYPE_Q5_1, GGML_TYPE_Q5_0, GGML_TYPE_Q4_1, GGML_TYPE_IQ4_NL}) {
++        test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 512, true, false, 0, 0, GGML_PREC_F32, type_KV, type_KV, {0, 2, 1, 3}, false));
++        test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 1024, 512, true, false, 0, 0, GGML_PREC_F32, type_KV, type_KV, {0, 2, 1, 3}, false));
++        test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {16, 1}, 1024, 512, true, false, 0, 0, GGML_PREC_F32, type_KV, type_KV, {0, 2, 1, 3}, false));
++    }
++    test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q5_1, {0, 2, 1, 3}, false));
++    test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q5_1, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
++    test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_1, {0, 2, 1, 3}, false));
++    test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 512, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_1, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
++
+     test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {8, 1}, 1024, 320, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}, false));
+     test_cases.emplace_back(new test_flash_attn_ext(96, 96, 8, {4, 1}, 512, 256, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}, false));
+     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {8, 1}, 512, 259, true, false, 8.0f, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}, false));
+-- 
+2.56.1
+

@@ -25,7 +25,7 @@ stock power profile. Thermal drift on this box is ±2-3 %.
 
 ## Current release
 
-`igpu-20261213` (base `5b65817405`, 6 patches). Build: `bench/build_igpu.sh`
+`igpu-20261213` (base `5fc99e8f5`, 5 patches). Build: `bench/build_igpu.sh`
 (one binary, Vulkan + HIP).
 
 ### Prefill, `pp2048` (t/s)
@@ -72,7 +72,7 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 | date | tag | base | shape | HIP 64K | Vulkan 64K | change |
 |---|---|---|---|---:|---:|---|
 | 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
-| 2026-12-13 | `igpu-20261213` | `5b65817405` | pp2048 | 221.5 | 241.8 | + PR #32741 sparse tile FA on RDNA (+50.7 % HIP) |
+| 2026-12-13 | `igpu-20261213` | `5fc99e8f5` | pp2048 | 221.5 | 241.8 | + PR #32741 sparse tile FA on RDNA (+50.7 % HIP) |
 
 ## Notes
 

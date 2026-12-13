@@ -46,7 +46,7 @@ launch-count reduction, not a faster kernel
 one activation read, gate+up+SiLU+expert reduction in one launch, `_fq` halving
 the type-8 launch count (14,210 vs our 28,420).
 
-*Release*: `igpu-20261213` (`dc63455b8` = upstream `5b65817405` + 6 patches) is
+*Release*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches) is
 tagged, CI green, `src/llama-igpu` built at it. Numbers in `BENCHMARKS.md`.
 Re-run `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the
 next upstream move.
@@ -111,7 +111,7 @@ Facts that are easy to re-derive wrongly:
   3.33 TF), and the sparse tile body is `#ifndef GCN → NO_DEVICE_CODE`, so
   sparse on RDNA is a port, not a gate. Evidence:
   `results/TUNING-EVIDENCE-iter8.md`.
-- **igpu release: `igpu-20261213`** (`dc63455b8` = upstream `5b65817405` + 6
+- **igpu release: `igpu-20261213`** (`dc63455b8` = upstream `5fc99e8f5` + 5
   patches + the CI commit), dual Vulkan+HIP, checklist PASS at the new default
   shape **pp2048**: 16K HIP 274.2 / Vulkan 272.0; 64K HIP 221.5 / Vulkan 241.8
   (dense same tree 147.0 / 173.0, so sparse gives HIP +50.7 %). 8K PPL identical
