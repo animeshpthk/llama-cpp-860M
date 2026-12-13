@@ -226,11 +226,6 @@ number is meaningless.
   KV (2×8K, 1×32K, 1×64K) ≈ **9–10 min per KV** including load; q8+q4 ≈ 20 min.
   `--scale full` adds positions and a 128K probe: ≈ 23 min per KV without 128K,
   ≈ 35 min with it.
-- **Agentic suite** (`run_agentic.sh`): six short tasks under 8K context —
-  create+verify, two-file cat, state/append, read-back, special characters,
-  tool choice. ~2–4 min per KV. Catches a total break of tool calling or chat
-  templating; it is a smoke test, never a quality gate.
-
 ## Adding a patch
 
 1. Add the diff to `patches/` and a line to `patches/manifest.tsv` with its PR.

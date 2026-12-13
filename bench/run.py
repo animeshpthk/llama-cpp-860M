@@ -442,15 +442,20 @@ def cmd_suite(args) -> None:
         tg_depths = plan.get("tg_depths", [])
         quality = plan.get("quality")
 
-    for b in builds if "prefill" in only else []:
-        for depth in depths:
+    def arm_order(i: int) -> list[dict]:
+        """Reverse the arm order on alternate depth blocks so a monotonic thermal
+        drift cancels instead of loading onto one build."""
+        return builds if i % 2 == 0 else list(reversed(builds))
+
+    for i, depth in enumerate(depths if "prefill" in only else []):
+        for b in arm_order(i):
             ns = argparse.Namespace(
                 tag=args.tag,
                 bins=[b["bin"]],
                 mode="abs",
                 depth=int(depth),
                 pp=args.pp,
-                tg=args.tg,
+                tg=0,
                 dev=b.get("dev", args.dev),
                 reps=args.reps,
                 kv=kv,
@@ -463,8 +468,8 @@ def cmd_suite(args) -> None:
             cmd_bench(ns)
 
     if "tg" in only:
-        for b in builds:
-            for depth in tg_depths:
+        for i, depth in enumerate(tg_depths):
+            for b in arm_order(i):
                 ns = argparse.Namespace(
                     tag=args.tag,
                     bins=[b["bin"]],

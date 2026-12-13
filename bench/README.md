@@ -122,10 +122,10 @@ a row. `results/logs/` is legacy and should not grow.
 | `kld_upstream.sh` | the release KLD gate (bash gate, being ported to `run.py k`) |
 | `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |
 | `igpu_update.sh`, `check_igpu_release.sh` | rebuild the `igpu` branch / release checklist |
-| `sync_upstream.sh`, `fork_setup.sh` | patch-manifest check / private-mirror setup |
+| `sync_upstream.sh` | patch-manifest check against upstream |
 | `prefill_ab.py`, `decode_bench.py`, `kv_kld.py` | legacy server-driven arms (prefill append, decode, KV-type KL) |
 | `ppl_multi.py`, `ppl_pairs.py`, `analyze.py` | paired PPL over short runs, KV PPL table, run summaries |
-| `quality_tasks.py`, `agentic_toy.py`, `run_agentic.sh` | task-level quality probes, not gates |
+| `quality_tasks.py` | task-level quality probes (NIAH), not gates |
 | `run_tuning_evidence.sh`, `run_ws_sweep*.sh` | old tester/workingset drivers, kept for their recorded protocol |
 | `host/` | TuneD profile and the exact power/CPU state the numbers assume |
 | `docs/`, `results/` | method + references, one-file-per-question evidence |
