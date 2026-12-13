@@ -373,7 +373,7 @@ def save_logits(args, builds: list[dict], spec: dict) -> dict[tuple[str, str], s
             out = os.path.join(ROOT, "results", f"logits-{args.tag}-{b['label']}-{kv}.bin")
             ns = argparse.Namespace(
                 tag=f"{args.tag}-logits-{b['label']}",
-                bin=b["bin"],
+                bin=perplexity_of(b["bin"]),
                 dev=b.get("dev", args.dev),
                 kv=kv,
                 ctx=spec.get("ctx", 512),
@@ -398,8 +398,8 @@ def run_pairs(args, builds: list[dict], spec: dict, files: dict[tuple[str, str],
         entry = by_label[tl]
         ns = argparse.Namespace(
             tag=f"{args.tag}-kld-{tl}-{tk}-vs-{bl}-{bk}",
-            base=by_label[bl]["bin"],
-            test=entry["bin"],
+            base=perplexity_of(by_label[bl]["bin"]),
+            test=perplexity_of(entry["bin"]),
             env_base=None,
             env_test=pair.get("env"),
             ctx=spec.get("ctx", 512),
@@ -670,6 +670,11 @@ def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None) -> list[st
     if dev:
         flags.extend(["--device", dev])
     return flags
+
+
+def perplexity_of(bench_bin: str) -> str:
+    """The KLD/logits tool lives next to llama-bench in the same build tree."""
+    return os.path.join(os.path.dirname(bench_bin), "llama-perplexity")
 
 
 def cmd_logits(args) -> None:
