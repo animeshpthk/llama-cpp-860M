@@ -61,6 +61,30 @@ count, which is the byte count directly.
 
 Reader: `bench/tools/dram_counters.py --probe`, `--group read|write -- <cmd>`.
 
+## Calibration: counters vs the op proxy (2026-12-13)
+
+`PEAK_CASE=dram_add peak_ops_hip 2000 1` (256 MiB arrays, 768 MB traffic/rep,
+2000 reps) with `dram_counters.py` around it. Four channels summed, 64 B/beat,
+idle background 3.3 GB/s subtracted by comparing against the expected traffic:
+
+| group | beats (4 ch) | bytes | GB/s over 19.5 s | expected bytes |
+|---|---:|---:|---:|---:|
+| read | 1.81e10 | 1.1598 TB | 59.5 | 1.0737 TB + 0.064 TB background |
+| write | 8.95e9 | 0.5729 TB | 29.3 | 0.5369 TB + background |
+
+Total **88.8 GB/s** against the proxy's **89.6 GB/s** (0.9 % apart), and the byte
+counts land within 2-7 % of the known traffic. Conclusions:
+
+- the encodings and the 64 B/beat conversion are correct on this part;
+- `dram_add`'s 84-94 GB/s (clock-dependent) is a real mixed-stream number, not
+  an artifact of the add kernel;
+- the proxy is now calibrated, so the cheap `peak_ops` number can be trusted
+  when the counters are unavailable.
+
+Method notes: a short run cannot be used (idle background is ~3.3 GB/s, so a
+1 GiB copy is mostly background); run >= 1 TB of traffic. `peak_ops` without
+`PEAK_CASE` runs every case and takes ~85 s, which also swamps the measurement.
+
 ## To unblock (one root action, then no root)
 
 This box has `run0` instead of `sudo` and a **read-only `/usr`** (immutable OS),
