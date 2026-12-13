@@ -51,3 +51,27 @@ Iterate on the selection cost, not on their MoE tiles:
    and check the KLD gate, since a narrower budget changes numerics;
 3. only then consider porting their QSA kernels.
 Decode stays parked as agreed.
+
+## Follow-up: the strix port does not apply (scoped 2026-12-13)
+
+Our tree already has the compact selection: `build_qsa_sel` uses
+`ggml_lightning_indexer` -> `qsa_top_k_rows` -> a row list feeding
+`FLASH_ATTN_KV_ROWS`; the full mask is only the fallback.
+
+Windowed 16K prefill, selection kernels only:
+
+| | ours | strix |
+|---|---:|---:|
+| indexer | 243.5 ms | - |
+| top-k radix family | 104 ms | 28 ms |
+| qsa_decode_partial | - | 5053 ms |
+| total | ~0.35 s | ~5.1 s |
+
+Their flat depth curve is bought with a 5 s constant in `qsa_decode_partial`
+(attention over the selected set), not a cheaper selector. We are faster at 16K
+by 18 % and still faster at 64K (235.7 vs 216.8); porting it would trade 16K
+speed for a curve that never overtakes. The port is exact, not an approximation,
+so the quality concern does not apply - it is simply the wrong trade.
+
+Remaining exact lever: the indexer kernel itself (`lightning_indexer_kernel_tile`,
+243 ms at 16K, scales with n_kv) and the model's `indexer_kpool` pooling.
