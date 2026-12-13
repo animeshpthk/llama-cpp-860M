@@ -222,7 +222,7 @@ HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
   forced sparse KLD is `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096 --chunks 1`
   on both arms.
 - Models: split naming `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`; `--ple` is
-  gone from `kld_gate.py` and `prefill_ab.py`.
+  gone from `tools/kld_gate.py` and `prefill_ab.py`.
 
 ## Docs map
 
