@@ -20,8 +20,9 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
       KLD pair matrix from saved logits.
 - [x] Published: `BENCHMARKS.md` rebuilt from `cfg1214r5` (28 rows, `-r 5`,
       `gpu-first`), README headline and HANDOFF updated.
-- [ ] 0c. Port `kld_upstream.sh` / `check_igpu_release.sh` to Python when next
-      touched (release gates, not before).
+- [x] 0c. Ported: `bench/tools/kld_gate.py` (base logits + `--floor`) and
+      `bench/tools/igpu_release.py` (interleaved dual-vs-single, ops, PPL,
+      verdict). Both tested; the shell originals are deleted.
 
 ## 1. Decode profiling — ACTIVE (decides what §2 and §3 do)
 
@@ -106,7 +107,7 @@ Only generic changes get a branch; device-specific tuning stays in the series.
 
 ## 6. Release duties
 
-- [ ] Next tag on the next upstream move: `check_igpu_release.sh` ->
+- [ ] Next tag on the next upstream move: `tools/igpu_release.py` ->
       `igpu_update.sh --push`, then update `BENCHMARKS.md` + README headline.
       The GDN port ships in that tag. Do not rebuild `igpu-20261213` (it predates
       the 6-patch series).

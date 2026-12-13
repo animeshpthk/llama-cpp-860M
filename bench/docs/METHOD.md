@@ -101,7 +101,7 @@ systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
   -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0
 ```
 
-Quality: `kld_upstream.sh --base <base>/llama-perplexity --test
+Quality: `bench/tools/kld_gate.py --base <base>/llama-perplexity --test
 <test>/llama-perplexity --tag <tag> --ctx 512 --chunks 4`. Same-binary control:
 same command with `--test <base>/llama-perplexity --force`.
 

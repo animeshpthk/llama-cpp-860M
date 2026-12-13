@@ -80,7 +80,7 @@ the container. `TAG_NOTE` is appended to the tag message — use it for the 64K
 `pp2048` numbers the checklist requires in the tag.
 
 Run the per-device checks before `--push`; the script builds but cannot benchmark.
-The checks are scripted: `bench/check_igpu_release.sh` (dual binary + the two
+The checks are scripted: `bench/tools/igpu_release.py` (dual binary + the two
 single-backend baselines from the same tree, 16K/64K `pp2048`,
 `test-backend-ops -o FLASH_ATTN_EXT`, 8K PPL) and writes `summary.txt` +
 `verdict.txt`.

@@ -18,7 +18,7 @@ are in `BENCHMARKS.md` with their commands. Three bugs it found and fixed: the
 bundle was copying `libggml-hip.so` and shadowing the freshly built backend
 (env gates looked inert), `op` parsed the first case row instead of the
 `--case` match, and `b abs` lost its `bin` argument. Remaining: 0c (port
-`kld_upstream.sh` / `check_igpu_release.sh` when next touched).
+`igpu_update.sh` / `sync_upstream.sh` when next touched).
 
 Binaries: release `src/llama-igpu/build/bin` (HIP+Vulkan, at `igpu-20261213`),
 GDN worktree `src/llama-gdn/build/bin` (HIP only), stock
@@ -55,7 +55,7 @@ the type-8 launch count (14,210 vs our 28,420).
 *Release*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches; the
 series is now 6 with `hip-gdn-chunk-rdna35`, which ships in the next tag) is
 tagged, CI green, `src/llama-igpu` built at it. Numbers in `BENCHMARKS.md`.
-Re-run `bench/check_igpu_release.sh` + `bench/igpu_update.sh --push` only on the
+Re-run `bench/tools/igpu_release.py` + `bench/igpu_update.sh --push` only on the
 next upstream move.
 
 Facts that are easy to re-derive wrongly:
@@ -222,7 +222,7 @@ HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
   forced sparse KLD is `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096 --chunks 1`
   on both arms.
 - Models: split naming `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`; `--ple` is
-  gone from `kld_upstream.sh` and `prefill_ab.py`.
+  gone from `kld_gate.py` and `prefill_ab.py`.
 
 ## Docs map
 

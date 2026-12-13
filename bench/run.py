@@ -209,7 +209,9 @@ def runtime_of(args) -> str:
     return RUNTIME_BUNDLE if (bundle_dir() / "lib/libhipblas.so.3").exists() else RUNTIME_CONTAINER
 
 
-def execute(log_path: str, argv: list[str], runtime: str, extra_env: list[str]) -> int:
+def execute(
+    log_path: str, argv: list[str], runtime: str, extra_env: list[str], timeout: int | None = None
+) -> int:
     """Run argv under the memory guard, logging output. No shell anywhere."""
     busy = gpu_busy()
     if busy:
@@ -231,7 +233,10 @@ def execute(log_path: str, argv: list[str], runtime: str, extra_env: list[str]) 
         ]
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w") as log:
-        rc = subprocess.run(inner, stdout=log, stderr=subprocess.STDOUT).returncode
+        try:
+            rc = subprocess.run(inner, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            rc = 124
     if rc != 0:
         print(f"--- run failed rc={rc}; tail of {log_path}:", file=sys.stderr)
         with open(log_path) as fh:

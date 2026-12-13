@@ -75,7 +75,7 @@ cmake -S <worktree> -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 ```
 
 HIP needs the `steambox` distrobox (ROCm 10.2). Release: `bench/igpu_update.sh
---push`. Checklist: `bench/check_igpu_release.sh`.
+--push`. Checklist: `bench/tools/igpu_release.py`.
 
 Run every model load under
 `systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0` and pass

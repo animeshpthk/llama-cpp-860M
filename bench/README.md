@@ -119,9 +119,10 @@ a row. `results/logs/` is legacy and should not grow.
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
 | `tools/trace_bins.py` | bins a trace by ubatch (`run.py p` calls it) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
-| `kld_upstream.sh` | the release KLD gate (bash gate, being ported to `run.py k`) |
+| `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |
 | `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |
-| `igpu_update.sh`, `check_igpu_release.sh` | rebuild the `igpu` branch / release checklist |
+| `igpu_update.sh` | rebuild the `igpu` branch (thin gate) |
+| `tools/igpu_release.py` | release checklist: dual vs single, ops, PPL, verdict |
 | `sync_upstream.sh` | patch-manifest check against upstream |
 | `prefill_ab.py`, `decode_bench.py`, `kv_kld.py` | legacy server-driven arms (prefill append, decode, KV-type KL) |
 | `ppl_multi.py`, `ppl_pairs.py`, `analyze.py` | paired PPL over short runs, KV PPL table, run summaries |

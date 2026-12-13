@@ -49,7 +49,7 @@ must never be parked "somewhere so we do not lose it".
 (`bench/run.py` for measurement, `bench/tools/*.py` for analysis), runnable with
 `uv run` and, when it grows dependencies, a PEP 723 inline block at the top. Bash
 survives only for (a) thin release gates that already work
-(`kld_upstream.sh`, `check_igpu_release.sh`, `igpu_update.sh`) and (b)
+(`igpu_update.sh`, `build_igpu.sh`) and (b)
 container-side glue that must run where `/opt/rocm` lives. Convert a shell
 script when you next touch it rather than rewriting it for its own sake. Two harness bugs came from shell argument
 handling (a `pkill` matching its own command line, a nested heredoc); that is the
@@ -84,7 +84,7 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 
 1. **Quality gate first — use the upstream tool.** Any patch that changes
    numerics is measured with **`llama-perplexity --kl-divergence`**
-   (`bench/kld_upstream.sh`, or `bench/run.py k`). Save the reference logits
+   (`bench/tools/kld_gate.py`, or `bench/run.py k`). Save the reference logits
    once per base build, then compare any build against them:
 
    ```bash
@@ -113,7 +113,7 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      `KV >= max(4096, ratio*n_kv_max)`. With Qwen4 (`n_kv_max ~ 2051`, default
      ratio 6) that is 12,306, so 512/4K/8K never fire it. For a full-vocab KLD
      on the sparse path, force the gate at 4K on both arms:
-     `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 kld_upstream.sh ... --ctx 4096 --chunks 1`.
+     `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 bench/tools/kld_gate.py ... --ctx 4096 --chunks 1`.
      This is a forced numerics gate, not the production 16K shape; the
      production 16K sparse path is covered by 16K PPL equality plus the sparse
      `FLASH_ATTN_EXT` cases. q8_0 is expected bit-identical at control level
@@ -124,8 +124,8 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      `kld_recompute.py`, `kld_corpus.py`, `quality_gate.py`, `noise_floor.py`,
      `run_kld_*`; recover from git history if ever needed). Do not use it as a
      gate. The old top-k path charged ~20.7 nats per top-20 boundary
-     swap; `0.669762` was one token at p=0.038. `kld_upstream.sh` is the only
-     KLD runner.
+     swap; `0.669762` was one token at p=0.038. `bench/tools/kld_gate.py` (or
+     `run.py k`) is the only KLD runner.
    - A PR claiming a quality *improvement* still goes to a scheduled deep-test
      session; the routine gate only establishes non-regression.
    - Corpus: `bench/results/corpus-large.txt` (never trained on); use a recorded
@@ -213,7 +213,7 @@ llama-perplexity -m models/test.gguf -f bench/results/ppl-sample.txt \
   -c 512 --chunks 4 --kl-divergence --kl-divergence-base results/base.kld
 
 # wrapper: same command, plus a ub floor if asked
-bash bench/kld_upstream.sh --base build-vk/bin/llama-perplexity \
+bench/tools/kld_gate.py --base build-vk/bin/llama-perplexity \
   --test build-vk/bin/llama-perplexity --tag my-arm --floor
 
 Check `prompt_n` on every arm: it must be ~2052 for an append arm with
