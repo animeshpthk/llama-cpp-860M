@@ -191,6 +191,8 @@ bench/docs/       METHOD, TUNING-ROLES, RELEASE-igpu, HISTORY, device references
 bench/results/    one markdown file per question (evidence + verdict)
 patches/          format-patch series + manifest.tsv
 build-igpu/       gitignored build output of bench/build_igpu.sh (live)
+.opencode/        project-local agent setup: skills (llama-bench-workflow, vk-*)
+                  and the loop agents planner / implementer / reviewer / tester
 ```
 
 ## Build

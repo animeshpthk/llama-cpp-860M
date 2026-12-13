@@ -1,0 +1,87 @@
+---
+name: llama-bench workflow
+description: Use for any change, measurement, release, or tuning iteration in the RDNA3.5 llama.cpp bench repo. Enforces prior-art-first, the four-role loop, the run.py-only measurement standard, the host memory caps, and the KLD shape that actually exercises the changed path.
+---
+
+# llama-bench workflow
+
+This repo is a benchmark-first fork. The rules live in `AGENTS.md`; the loop
+contract in `bench/docs/TUNING-ROLES.md`; the measurement protocol in
+`bench/docs/METHOD.md`; the live state in `bench/HANDOFF.md`. This skill is the
+checklist that keeps an agent from improvising around them.
+
+## 1. Read first (in this order)
+
+`AGENTS.md`, `bench/HANDOFF.md`, `CHECKLIST.md`, `BENCHMARKS.md`,
+`bench/docs/METHOD.md`, `bench/docs/TUNING-ROLES.md`. Machine paths come from
+`.env` via `bench/benv.py` (`BENCH_ROOT`, `BENCH_SRC`, `BENCH_MODEL`); never
+hardcode them.
+
+## 2. Prior art before any design
+
+Do this *before* writing code, not after:
+
+```sh
+gh pr list --repo ggml-org/llama.cpp --state open --search "<keyword>"
+gh search issues --repo ggml-org/llama.cpp "<keyword>"
+git -C src/llama-fork-dual log upstream/master --oneline --grep="<keyword>"
+```
+
+Then `halo-box/strix-llama.cpp` (gfx1151, same ISA family) and its PRs. Read the
+diff, not the title. If a better implementation exists, port or test it as an
+arm; a homegrown version must beat it by a measured margin. Put the links and a
+measured comparison in the plan. (iter9 lost two days to skipping this.)
+
+## 3. The loop (do not skip a state)
+
+1. **Plan**: write `bench/results/TUNING-PLAN-<iter>.md` with target, change,
+   mechanism, expected gain, matrix, accept criteria, risks, next-if-fail, and
+   what would prove the plan wrong. Use the `planner` subagent(s).
+2. **Implement**: one `implementer` subagent per disjoint file set; env-gated
+   (`GGML_CUDA_FUSE_<name>` / `GGML_GDN_CHUNK` style), lint, build, correctness
+   only. No benchmarks, no KLD.
+3. **Review**: a fresh-context `reviewer` (read-only). Accept / revise / reject.
+   Only an accepted diff goes to the GPU.
+4. **Test**: the `tester` is the **only GPU owner**, run alone. It runs the
+   approved matrix through `bench/run.py` and returns raw evidence; it does not
+   interpret. The planner re-plans from the evidence.
+
+If the measurement contradicts the hypothesis, go **implement -> plan**: stop,
+report the snag, do not improvise a new direction.
+
+## 4. Measurement standard
+
+- `bench/run.py` is the only entry point (`b abs|pair`, `suite`, `p`, `op`, `k`,
+  `ppl`, `logits`, `bundle`). No ad-hoc benchmark commands as evidence.
+- `-r 5`, `gpu-first` host profile, `pp2048` headline, `tg128` decode,
+  interleaved/reversed pairs for A/B.
+- One GPU owner; bounded runs; background anything over a few minutes and
+  checkpoint the result (this session lost runs to restarts).
+- Keep perplexity at **`-ub 512`**. The 20.7 GiB `per_layer_token_embd` is
+  anonymous CPU memory; `-ub 2048` with the packed 4-sequence batch caused a
+  **global OOM** (sway was the OOM victim; the amdgpu errors were consequences).
+- The guard is `systemd-run -p MemoryMax=27G -p MemorySwapMax=0`.
+
+## 5. Pick the KLD shape that exercises the change
+
+| change is in | shape | reference |
+|---|---|---|
+| prefill / general kernel | `-c 512 --chunks 4` (standard) | same-binary control (~1e-6) |
+| chunked GDN prefill (`n_tokens >= 256`) | `--chunks 1 --ub 512` | chunk-vs-sequential ~0.012 mean KLD |
+| decode-only (`n_tokens == 1`) | `run.py ppl --ub 1 --ctx 12288` | control PPL |
+| Vulkan sparse prefill | force the ratio at 4K on both arms | control |
+
+`-c 512 --chunks 4` packs 4 sequences of 128 tokens; it never exercises a path
+gated on 256 tokens. Measure the reference path's own delta before judging.
+
+## 6. Accept / reject
+
+Accept a prefill change at **>= 2 % e2e** (or a decode win with no prefill
+loss) with KLD no worse than the path's control. Otherwise reject, delete the
+experiment, and record the numbers, the prior art, and the cause in
+`bench/results/<QUESTION>-<date>.md` + `bench/docs/HISTORY.md`. Update
+`BENCHMARKS.md` and the README headline in the same session for anything that
+ships.
+
+Never: push or comment upstream without explicit approval; put numbers in
+`CHECKLIST.md`; keep a rejected experiment "just in case".
