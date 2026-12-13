@@ -66,16 +66,21 @@ Two traps found while porting:
 - `GDNC_SCAN_WAVES` (minBlocksPerMultiprocessor of the scan kernel): the
   reference's 6 is wrong for this shape and it is worth 1.4x. The scan's 34,176 B
   of LDS admit exactly one block per CU, so the value cannot set occupancy - it
-  only caps VGPRs, and a tight cap spills (the reference at 6: 296 B scratch,
-  205 spill ops). Measured on the op, head_count 32 / head_size 128 / 512 tokens:
+  only constrains register allocation. Measured on the op, head_count 32 /
+  head_size 128 / 512 tokens:
 
   | waves | 1 | 2 | 3 | 4 | 5 | 6 | 8 |
   |---|---:|---:|---:|---:|---:|---:|---:|
   | us/run | 1228 | 1266 | 1192 | 1206 | 1523 | 1642-1693 | 1241 |
 
-  Shipped value: **4** (power-of-two register budget; 3 and 4 are equal within
-  the ~8 % run-to-run spread, 5-6 are the spill cliff). Op: 3925 -> ~1200 us,
-  i.e. 3.3x against the recurrent kernel and 1.4x over the reference's 6.
+  Shipped value: **4** (power-of-two register budget, in the fast cluster).
+  Caveat on the mechanism: the curve is **not** monotone and it is **not**
+  spilling. An ISA dump of the ported kernel at 4, 6 and 8 gives
+  `private_segment_fixed_size = 0` in all three, so 5-6 are slow because of
+  register-pressure codegen (shorter live ranges / re-materialisation), not
+  scratch traffic. The reference's reported 296 B scratch at 6 does not
+  reproduce on our file. Op: 3925 -> ~1200 us, i.e. 3.3x against the recurrent
+  kernel and 1.4x over the reference's 6.
 - conv fusion (see above, ~1.5 pp).
 - KLD gate vs the same binary with the chunked path off: **PASS**, at the noise
   floor. `llama-perplexity -c 512 --chunks 4`, q8_0 KV, corpus-large, base =
