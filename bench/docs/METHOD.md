@@ -150,3 +150,31 @@ load; without `-lzm on` the PLE loads resident and OOMs the session.
 - Commit PR/issue drafts.
 - Run a build while a benchmark arm is running.
 - Start from the rejected `#33412` codegen branch.
+
+## Canonical runners (2026-12-13)
+
+Four entry points, one shared library. Use these instead of composing a new
+command line: flag drift and lost metadata are what broke comparability before
+(a run without its `sclk` and binary sha cannot be compared to anything).
+
+| script | what | when |
+|---|---|---|
+| `bench/b.sh abs TAG BIN DEPTH` | unprofiled llama-bench, absolute number | the number that goes in BENCHMARKS.md; always record sclk |
+| `bench/b.sh pair TAG BIN_A BIN_B DEPTH` | A B B A order-reversed pair | the only shape that resolves a small delta (~3 % floor) |
+| `bench/p.sh TAG BIN DEPTH` | rocprofv3 kernel trace + ubatch binning | attribution; refuses depth > 16384 |
+| `bench/op.sh TAG BIN OP --case ...` | `test-backend-ops perf` for one op | before any e2e run; resolves 5-10 % effects e2e cannot see |
+| `bench/k.sh TAG BASE TEST --env-base K=V --env-test K=V` | perplexity + KLD vs same-binary control | the quality gate |
+
+Fixed across all of them: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7
+-lm mmap -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`,
+`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`, `systemd-run MemoryMax=27G`, and a refusal
+to start while another benchmark is running (one GPU owner).
+
+Outputs: `results/runs/<TAG>/` holds the raw logs plus one `summary.tsv` row per
+run (`date tag kind shape device reps value sd bin sha sclk note`). That file is
+the index to compare against months later; `results/logs/` keeps the legacy
+ad-hoc logs and should not grow.
+
+Trace analysis is `bench/tools/trace_bins.py`: it cuts bins at the QSA indexer
+calls, so one trace yields one row per ubatch (= per depth). Do not window a
+trace by time; per-call times from a single window drift ~1.8x between runs.

@@ -24,9 +24,11 @@
 #   results/kld-<tag>-summary.txt     key lines only
 set -u
 ROOT=/var/home/fine/llama-swap/bench/direct
-MODEL_DEFAULT=/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-IQ4_XS.gguf
-PLE_DEFAULT=/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-engram-Q8_0.gguf
-CORPUS_DEFAULT=$ROOT/results/ppl-sample.txt
+# defaults point at what this host actually has (the old single-file model and
+# the engram sidecar are gone); k.sh passes them explicitly as well
+MODEL_DEFAULT=/var/home/fine/gitclones/llama.cpp/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+PLE_DEFAULT=""
+CORPUS_DEFAULT=$ROOT/results/corpus-large.txt
 CORPUS=$CORPUS_DEFAULT
 CTX=512
 CHUNKS=4
@@ -87,8 +89,9 @@ envarray() {  # "K=V;K2=V2" -> bash array
   echo "$s" | tr ';' '\n'
 }
 
-COMMON=(-m "$MODEL" --ple "$PLE" -f "$CORPUS" -c "$CTX" --chunks "$CHUNKS" \
+COMMON=(-m "$MODEL" -f "$CORPUS" -c "$CTX" --chunks "$CHUNKS" \
         -fa on -ngl 999 -t 7 -lm mmap -lzm on -ot per_layer_token_embd=CPU)
+[ -n "$PLE" ] && COMMON+=(--ple "$PLE")
 C_BASE=("${COMMON[@]}")
 [ -n "$CTK_BASE" ] && C_BASE+=(-ctk "$CTK_BASE" -ctv "$CTV_BASE")
 C_TEST=("${COMMON[@]}")

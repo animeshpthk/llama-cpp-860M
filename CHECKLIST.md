@@ -4,6 +4,15 @@ Forward-looking list. The per-release gate stays in
 `bench/docs/RELEASE-igpu.md` + `bench/results/igpu-CHECKLIST-<date>.md`; this file
 is what we do *next*, so it does not drift. Updated 2026-12-13.
 
+## Measurement discipline
+
+Use the canonical runners, never a hand-written command line
+(`bench/docs/METHOD.md` §Canonical runners): `b.sh abs` for an absolute number,
+`b.sh pair` for a delta, `p.sh` for attribution, `op.sh` for a single kernel,
+`k.sh` for the quality gate. They fix the flags, refuse to start while another
+benchmark runs, and write `results/runs/<TAG>/summary.tsv` with the clock, binary
+sha and model so runs stay comparable later.
+
 ## Constraints that apply to every item
 
 From `AGENTS.md`: no model / layer / expert hardcoding; quality gate is
