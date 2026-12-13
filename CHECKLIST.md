@@ -10,16 +10,16 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 
 ## 0. Stable benchmark setup — ACTIVE (everything else waits on this)
 
-- [ ] 0a. **Validate `run.py bundle`** so HIP binaries run without the container
-      (host has no `/opt/rocm`). Must print `ROCm0` under `env -i`, trim
-      `rocblas/library` to gfx1152 (19 MB of 878 MB), record the ROCm version.
-      Container stays for builds and `rocprofv3`.
-- [ ] 0b. First real runs on `bench/run.py`: stock reference `llama.cpp 1.1.1`
-      (build 12977, 1579b0254; Vulkan0 + CPU, no HIP) at 16K and 64K `pp2048`
-      with `--host`, then the `igpu` ROCm0/Vulkan0 numbers beside it. Keep the
-      stock row in `BENCHMARKS.md` current as a standing duty.
+- [ ] 0a. Validate `run.py bundle`: `bench/run.py bundle
+      /var/home/fine/llama-swap/bench/direct/dist/rocm` must print `ROCm0` under
+      `env -i` (that is the whole check). Container stays for builds +
+      `rocprofv3`.
+- [ ] 0b. Smoke `run.py b/op/k` on `src/llama-gdn/build/bin` (op ~1200 us with
+      `GGML_GDN_CHUNK=1` vs ~3900 off; KLD mean ~-9e-6), then the stock
+      `1.1.1` rows (`--host --dev Vulkan0`) and the igpu ROCm0/Vulkan0 rows, and
+      put each in `BENCHMARKS.md` naming its command.
 - [ ] 0c. Port `kld_upstream.sh` and `check_igpu_release.sh` to Python when next
-      touched (language policy in AGENTS.md). Not before: they are release gates.
+      touched. Not before: they are release gates.
 
 ## 1. Fusion as a technique, everywhere (prefill + decode)
 

@@ -10,22 +10,29 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 done; durable facts live here, in HISTORY, BENCHMARKS or AGENTS). Section 0 is
 the current priority: finish the stable benchmark setup before anything else.
 
-*Harness (checklist 0a-0c)*: **one entry point**, `bench/run.py` (PEP 723 +
-`uv run`, stdlib only). Subcommands `b abs` / `b pair` (A B B A) / `p` (trace,
-refuses > 16384) / `op` (test-backend-ops perf) / `k` (KLD vs same-binary
-control) / `bundle` (self-contained ROCm runtime). Fixed flags, in-run clock
-sampling, one `summary.tsv` row per run in `results/runs/<TAG>/`, and a refusal
-to start while another benchmark runs. `--host` runs a host build (stock
-reference) without the container. The five bash runners it replaced are gone;
-`run.py bundle` is **written but not validated** (must print `ROCm0` under
-`env -i`). One-off drivers were deleted (git history keeps them); only 10 `.sh`
-remain in `bench/` (build, gates, quality/evidence drivers).
+*Harness (checklist 0a-0c) - START HERE AFTER COMPACTION*: one entry point,
+`bench/run.py` (PEP 723 + `uv run`; `uv` is on PATH). It is written and
+arg-parses, but **only the failure paths are tested** - it has never run a real
+benchmark. Do, in order:
 
-*Policy (AGENTS.md)*: Python over bash; **no throwaway bench scripts** - a new
-measurement becomes a `run.py` subcommand or a named script with a header
-docstring (what/when/why + usage), and every published number names the script
-and args that produced it. `BENCHMARKS.md` has a "How these were measured"
-section for this.
+1. `bench/run.py bundle /var/home/fine/llama-swap/bench/direct/dist/rocm`
+   Must end by printing `ROCm0` from `llama-bench --list-devices` under `env -i`.
+   If a `.so` is missing the loader names it; widen the closure in the glue and
+   rerun. This is the whole of 0a: after it, a HIP build runs without the
+   container (builds and `rocprofv3` still need it).
+2. Smoke the other three subcommands on the GDN worktree binary
+   (`src/llama-gdn/build/bin`, HIP-only): `run.py b abs smoke ... 16384 --reps 1`,
+   `run.py op smoke ... GATED_DELTA_NET --case "head_count=32,head_size=128,n_seq_tokens=512"`,
+   `run.py k smoke ... --env-base GGML_GDN_CHUNK=0 --env-test GGML_GDN_CHUNK=1`
+   (KLD ~2 min). Expected: op ~1200 us chunk on / ~3900 off, KLD mean ~-9e-6.
+3. Only then 0b (stock + igpu rows) and BENCHMARKS rows naming their command.
+
+Binaries: release `src/llama-igpu/build/bin` (HIP+Vulkan, at `igpu-20261213`),
+GDN worktree `src/llama-gdn/build/bin` (HIP only), stock
+`/home/linuxbrew/.linuxbrew/bin/llama-bench` (1.1.1, Vulkan) with `--host`.
+Gotchas: `run.py` refuses to start while another bench runs (one GPU owner);
+traces refuse depth > 16384; a run's clock is sampled in-run (post-run sampling
+reads the idle clock); `results/runs/<TAG>/summary.tsv` is the index.
 
 *Stock reference (0b)*: upstream `llama.cpp 1.1.1` (build 12977, 1579b0254;
 Vulkan0 + CPU, no HIP) measured with `run.py b abs --host`. This is the first run
