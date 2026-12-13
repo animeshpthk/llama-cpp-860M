@@ -110,6 +110,9 @@ a row. `results/logs/` is legacy and should not grow.
 - No `rocprofv3` trace above **16384** depth: a 64K trace hard-crashed this host.
 - Full-vocab KLD is capped at ~4K context (`n_ctx * n_vocab * 4` f32 logits);
   16K PPL is OOM. See `docs/METHOD.md`.
+- Perplexity stays at `-ub 512`: the 20.7 GiB per-layer embedding is an anonymous
+  CPU buffer, so the host has ~9 GiB of headroom. `-ub 2048` with the packed
+  4-sequence batch caused a global OOM on 2026-12-14 (sway was the victim).
 - One GPU owner: no build and no second benchmark while an arm runs.
 
 ## Other files

@@ -18,8 +18,6 @@ Why this is the right lever: 16K prefill moves 38 GB/s of the 89 GB/s DRAM
 ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
 (`results/MEMORY-BW-SOURCES-2026-12-13.md`).
 
-- [ ] 2a. GDN prefill chain: conv-state concat + conv + SiLU + q/k norm +
-      gate/beta -> chunk prep. ~3-4 %. Must gate on chunk eligibility.
 - [ ] 2b. Norm + scalar folding: `rms_norm_f32` + `k_bin_bcast` into consumers.
 - [ ] 2c. Producer-side quantization: `quantize_mmq_q8_1` (329 launches/ubatch)
       folded into the op that writes the activation. ~2-3 %, also helps decode.

@@ -55,7 +55,10 @@ CI) predates the GDN and decode-tile patches; the series is 7 and ships in the
 next tag. Its rows
 were measured under `balanced` with `-r 3` and are history only.
 
-*Gotchas*: `run0` cannot exec a script under `/var/home` (rc=203) - use an
+*Gotchas*: perplexity stays at `-ub 512` - the 20.7 GiB per-layer embedding is an
+anonymous CPU buffer and `-ub 2048` with the packed 4-sequence batch caused a
+global OOM on 2026-12-14 (sway killed; the amdgpu errors were consequences). `run0`
+cannot exec a script under `/var/home` (rc=203) - use an
 absolute path with `sh -c` for inline writes, or install the TuneD profile in
 `/etc/tuned/profiles/`; tuned-ppd caches `ppd.conf` at start, restart it after an
 edit. `run.py` refuses to start while another bench runs. Traces are capped at

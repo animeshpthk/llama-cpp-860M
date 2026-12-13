@@ -120,6 +120,19 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
      full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
      use a top-k approximation.
+   - **Ubatch cap on perplexity.** The 20.7 GiB `per_layer_token_embd` is an
+     anonymous CPU buffer (`-ot`), leaving ~9 GiB of headroom on this 30 GiB host.
+     Keep perplexity at `-ub 512`: `-ub 2048` with the packed 4-sequence batch
+     (the default `-b 2048` over `-c 512`) raised the working set enough to trip a
+     **global OOM** on 2026-12-14 (the OOM killer took sway, waybar, tuned; the
+     `amdgpu_vm_validate` errors in the log are consequences, not a GPU hang).
+   - **Chunk-path numeric check.** A change inside the chunked GDN prefill is
+     gated on `n_tokens >= 256`, but the standard `-c 512 --chunks 4` KLD shape
+     packs 4 sequences of 128 tokens (`n_seq = -b/-c`), so it never exercises the
+     path and the gate reads the floor for both arms. Use `--chunks 1 --ub 512`
+     (one sequence, 512 tokens) for anything inside the chunk path; the chunk
+     path's own delta vs the sequential kernel is ~0.012 mean KLD, so compare
+     against that, not against a zero self-control.
    - **Decode-path numeric check.** The KLD gate batches 512 tokens, so a change
      that only selects a different kernel when `n_tokens == 1` is invisible to it.
      Gate those with `bench/run.py ppl --ub 1` at a depth where the path is

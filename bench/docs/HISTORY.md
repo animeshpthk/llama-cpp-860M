@@ -1084,3 +1084,27 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
   `run.py ppl` runs perplexity with an explicit ubatch for decode-path checks.
   `run.py p` now picks `*_kernel_trace.csv` (rocprofv3 also emits agent info).
   Evidence: `results/DECODE-FA-GATE-2026-12-13.md`.
+
+## 2026-12-14: GDN chunk-prefill fusion attempted and rejected on performance
+
+- Folded the GDN conv + SiLU + q/k L2 norm + gate/beta into
+  `gdn_chunk_prep_kernel` (graph gather + skip, raw `x`/state/taps passed in,
+  gate `GGML_CUDA_FUSE_GDN_CHUNK`). Same-binary A/B, `-r 5`: **16K -1.6 %**
+  (two orders: -2.44 / -0.72), **64K +0.6 %**. Below the >=2 % rule -> reverted.
+- Numerics were not the problem: chunk-vs-sequential 0.0119 mean KLD, fused-vs-
+  chunk 0.0117, fused-vs-sequential 0.0086 (ctx 512, chunks 1, ub 512). The
+  fusion adds no drift beyond the chunk path it accelerates.
+- Cause of the slowdown: the fused conv has no LDS staging, so `x` is read from
+  global once per tap (4x the bytes) and the conv+norm work sits on the prep
+  kernel's critical path. The launches saved ~0.5 % of kernel time; the reads
+  cost more.
+- Prior art (checked after implementing, which was the process failure): upstream
+  #33868 already fuses the prologue into the sequential kernel, excludes the
+  chunk path, and matches `rms_norm_f32`'s sum order exactly; strix already has
+  the chunk-path version via an override map plus the output norm. A future
+  attempt starts from those, with LDS-staged `x` or only norm/gate fused.
+- Methodology: the standard `-c 512 --chunks 4` KLD packs 4x128 tokens and never
+  exercises the chunk path; chunk-path changes need `--chunks 1 --ub 512`.
+- Also found: `-ub 2048` with the 4-sequence batch caused a global OOM (sway was
+  an OOM victim, not a GPU hang). Perplexity stays at `-ub 512`.
+- Evidence: `results/GDN-CHUNK-FUSION-2026-12-14.md`.
