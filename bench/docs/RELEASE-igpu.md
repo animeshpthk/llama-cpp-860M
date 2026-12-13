@@ -14,17 +14,19 @@ upstream/master
    -> CI builds the same thing and attaches an artifact
 ```
 
-The patch series (`patches/series`):
+The patch series (`patches/series`), applied in order:
 
 1. `vulkan-fa-kv-dequant-transpose.patch` — PR #34371, dequant+transpose fast
-   path (one shared shader + f16 clamp; the first commit's per-type shader edits
-   were superseded by the review refactor, so the patch is squashed)
-3. `sparse-prefill.patch` — Vulkan sparse prefill, issue #33836
-4. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-5. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token HIP
-6. `hip-sparse-tile-rdna.patch` — PR #32741: sparse tile FA on RDNA2/3/4 plus
-   the masking-kernel rewrite. 64K prefill 152 -> 245 t/s (+61 %, pp512 base), numerically
-   exact (4K KLD max 4e-6, 8K PPL identical to dense)
+   path for Q5_1/Q5_0/Q4_1/IQ4_NL KV (one shared shader + f16 clamp; squashed,
+   the first commit's per-type shader edits were superseded by the refactor)
+2. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout, issue #33836
+3. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+4. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+   non-replay HIP launches
+5. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
+   masking-kernel rewrite (exact: 4K KLD max 4e-6, 8K PPL identical to dense)
+6. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+   pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
