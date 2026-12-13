@@ -365,6 +365,57 @@ def load_plan(path: str) -> dict:
         return json.load(f)
 
 
+def save_logits(args, builds: list[dict], spec: dict) -> dict[tuple[str, str], str]:
+    """One logits file per (build, kv): the expensive part, done once each."""
+    files: dict[tuple[str, str], str] = {}
+    for b in builds:
+        for kv in spec["kv"]:
+            out = os.path.join(ROOT, "results", f"logits-{args.tag}-{b['label']}-{kv}.bin")
+            ns = argparse.Namespace(
+                tag=f"{args.tag}-logits-{b['label']}",
+                bin=b["bin"],
+                dev=b.get("dev", args.dev),
+                kv=kv,
+                ctx=spec.get("ctx", 512),
+                chunks=spec.get("chunks", 4),
+                out=out,
+                host=b.get("host", False),
+                container=b.get("container", False),
+                bundle=b.get("bundle", False),
+                env=b.get("env"),
+            )
+            cmd_logits(ns)
+            files[(b["label"], kv)] = out
+    return files
+
+
+def run_pairs(args, builds: list[dict], spec: dict, files: dict[tuple[str, str], str]) -> None:
+    """KLD between saved logits: only the test side runs, the base file is reused."""
+    by_label = {b["label"]: b for b in builds}
+    for pair in spec.get("pairs", []):
+        bl, bk = pair["base"], pair["base_kv"]
+        tl, tk = pair["test"], pair["test_kv"]
+        entry = by_label[tl]
+        ns = argparse.Namespace(
+            tag=f"{args.tag}-kld-{tl}-{tk}-vs-{bl}-{bk}",
+            base=by_label[bl]["bin"],
+            test=entry["bin"],
+            env_base=None,
+            env_test=pair.get("env"),
+            ctx=spec.get("ctx", 512),
+            chunks=spec.get("chunks", 4),
+            force=False,
+            base_kld=files[(bl, bk)],
+            kv=tk,
+            dev=entry.get("dev", args.dev),
+            host=entry.get("host", False),
+            container=entry.get("container", False),
+            bundle=entry.get("bundle", False),
+        )
+        print(f"--- KLD {tl}/{tk} vs {bl}/{bk}")
+        cmd_kld(ns)
+
+
 def cmd_suite(args) -> None:
     """Full bench: every (build, depth) row, then the KLD deviation check.
 
@@ -408,6 +459,10 @@ def cmd_suite(args) -> None:
             )
             cmd_bench(ns)
 
+    logits = plan.get("logits") if plan else None
+    if logits:
+        files = save_logits(args, builds, logits)
+        run_pairs(args, builds, logits, files)
     if not quality:
         return
     by_label = {b["label"]: b for b in builds}
@@ -559,21 +614,16 @@ def cmd_op(args) -> None:
     )
 
 
-def cmd_kld(args) -> None:
-    """Perplexity + KLD against the same-binary control (the acceptance gate)."""
-    d = run_dir(args.tag)
-    base_kld = getattr(args, "base_kld", None) or os.path.join(
-        ROOT, "results", f"kld-base-{args.tag}.kld"
-    )
-    common = [
+def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None) -> list[str]:
+    flags = [
         "-m",
         MODEL,
         "-f",
         CORPUS,
         "-c",
-        str(args.ctx),
+        str(ctx),
         "--chunks",
-        str(args.chunks),
+        str(chunks),
         "-fa",
         "on",
         "-ngl",
@@ -589,10 +639,56 @@ def cmd_kld(args) -> None:
         "-ub",
         "512",
         "-ctk",
-        "q8_0",
+        kv,
         "-ctv",
-        "q8_0",
+        kv,
     ]
+    if dev:
+        flags.extend(["--device", dev])
+    return flags
+
+
+def cmd_logits(args) -> None:
+    """Save the full-vocab log-probabilities of one build for offline KLD pairs."""
+    d = run_dir(args.tag)
+    out = args.out or os.path.join(ROOT, "results", f"logits-{args.tag}.bin")
+    log = os.path.join(d, f"logits-{os.path.basename(args.bin)}-{args.kv}.log")
+    rc = execute(
+        log,
+        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev), "--save-all-logits", out],
+        runtime=runtime_of(args),
+        extra_env=list(args.env or []),
+    )
+    if rc != 0:
+        die(f"logits run failed, see {log}")
+    mb = os.path.getsize(out) / 2**20
+    print(f"{args.tag} logits {args.kv} {mb:.0f} MiB -> {out}")
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="logits",
+        shape=f"ctx{args.ctx}-chunks{args.chunks}-{args.kv}",
+        device=args.dev,
+        reps=args.chunks,
+        value=out,
+        sd="",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk="",
+        note=f"kv={args.kv}",
+    )
+
+
+def cmd_kld(args) -> None:
+    """Perplexity + KLD against the same-binary control (the acceptance gate)."""
+    d = run_dir(args.tag)
+    base_kld = getattr(args, "base_kld", None) or os.path.join(
+        ROOT, "results", f"kld-base-{args.tag}.kld"
+    )
+    common = ppl_flags(
+        args.ctx, args.chunks, getattr(args, "kv", "q8_0"), getattr(args, "dev", None)
+    )
     log_base = os.path.join(d, "kld-base.log")
     if not os.path.exists(base_kld) or args.force:
         rc = execute(
@@ -779,12 +875,28 @@ def main() -> None:
     o.add_argument("--dev", default=DEV)
     o.add_argument("--env", action="append", metavar="K=V")
 
+    lg = sub.add_parser("logits", help="save full-vocab logits for offline KLD pairs")
+    lg.add_argument("tag")
+    lg.add_argument("bin")
+    lg.add_argument("--kv", default="q8_0")
+    lg.add_argument("--ctx", type=int, default=512)
+    lg.add_argument("--chunks", type=int, default=4)
+    lg.add_argument("--dev", default=DEV)
+    lg.add_argument("--out")
+    lg.add_argument("--host", action="store_true")
+    lg.add_argument("--container", action="store_true")
+    lg.add_argument("--bundle", action="store_true")
+    lg.add_argument("--env", action="append", metavar="K=V")
+
     k = sub.add_parser("k", help="perplexity + KLD vs the same-binary control")
     k.add_argument("tag")
     k.add_argument("base")
     k.add_argument("test")
     k.add_argument("--env-base", action="append", metavar="K=V")
     k.add_argument("--env-test", action="append", metavar="K=V")
+    k.add_argument("--kv", default="q8_0", help="KV cache type for the test arm")
+    k.add_argument("--dev", help="backend device (needed on a dual-backend binary)")
+    k.add_argument("--base-kld", help="reuse this base logits file")
     k.add_argument("--ctx", type=int, default=512)
     k.add_argument("--chunks", type=int, default=4)
     k.add_argument("--force", action="store_true", help="regenerate the base logits")
@@ -807,6 +919,8 @@ def main() -> None:
         cmd_bench(a)
     elif a.cmd == "suite":
         cmd_suite(a)
+    elif a.cmd == "logits":
+        cmd_logits(a)
     elif a.cmd == "p":
         cmd_profile(a)
     elif a.cmd == "op":

@@ -1,6 +1,11 @@
 {
   "kv": "q8_0",
-  "depths": [0, 16384, 65536, 131072],
+  "depths": [
+    0,
+    16384,
+    65536,
+    131072
+  ],
   "builds": [
     {
       "label": "ours-hip",
@@ -23,14 +28,62 @@
       "dev": "Vulkan0"
     }
   ],
-  "quality": {
+  "logits": {
     "ctx": 512,
     "chunks": 4,
+    "kv": [
+      "q8_0",
+      "q4_0"
+    ],
     "pairs": [
-      { "base": "upstream-hip", "test": "ours-hip" },
-      { "base": "upstream-vk", "test": "ours-vk" },
-      { "base": "ours-hip", "test": "ours-hip" },
-      { "base": "ours-vk", "test": "ours-vk" }
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-hip",
+        "base_kv": "q8_0",
+        "test": "upstream-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q4_0"
+      },
+      {
+        "base": "ours-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q4_0"
+      },
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "ours-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      }
     ]
   }
 }
