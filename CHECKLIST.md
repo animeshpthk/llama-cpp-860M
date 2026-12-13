@@ -18,8 +18,8 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 - [x] `suite --plan bench/suite.json` is the full bench: upstream master vs ours,
       both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 16K/64K, and the
       KLD pair matrix from saved logits.
-- [ ] Publish `cfg1214` into `BENCHMARKS.md` + README headline once the CI
-      repeats finish (the 3 rows with sd > 1 %).
+- [x] Published: `BENCHMARKS.md` rebuilt from `cfg1214r5` (28 rows, `-r 5`,
+      `gpu-first`), README headline and HANDOFF updated.
 - [ ] 0c. Port `kld_upstream.sh` / `check_igpu_release.sh` to Python when next
       touched (release gates, not before).
 

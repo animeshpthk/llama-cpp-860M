@@ -13,18 +13,20 @@ History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
 ## Headline numbers
 
-Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one binary per backend, same host.
-Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
+Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one dual-backend binary per build,
+same host, same day. Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 
-| 64K prefill `pp2048` | t/s | dense, same tree |
-|---|---:|---:|
-| HIP (`igpu-20261213`) | **221.5** | 147.0 (+51 %) |
-| Vulkan (`igpu-20261213`) | **241.8** | 173.0 (+40 %) |
+| `pp2048` | ours | upstream master | delta |
+|---|---:|---:|---:|
+| 16K HIP | **295.7** | 271.9 | +8.8 % |
+| 64K HIP | **265.7** | 154.9 | **+71.5 %** |
+| 128K HIP | **234.3** | 98.8 | **+137.1 %** |
+| 64K Vulkan | **248.8** | 187.6 | +32.6 % |
 
 | other | value |
 |---|---:|
-| 16K decode `tg128`, HIP | 15.95 t/s |
-| 8K PPL, HIP / Vulkan | 1.8425 / 1.8378 |
+| decode `tg128` 16K, Vulkan / HIP | 20.92 / 15.36 t/s |
+| KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
 | `FLASH_ATTN_EXT` ops, HIP | 4532/4532 |
 
 ## Branch model

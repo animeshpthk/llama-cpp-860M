@@ -178,9 +178,14 @@ ruleset wants 2 approvals from write-access maintainers, so it is still
 `action_required` (first-time-contributor gate) until a maintainer approves the
 run. Do not push or comment unless asked.
 
-**Numbers to trust**: depth loss 8-9 % (16K 269.3 -> 64K 243.1 t/s, saturating by
-48K); stock upstream 1.1.1 loses 34.9 % on the same sweep, so we are 64 % ahead at
-64K. `pp2048` is the headline shape.
+**Numbers to trust** (`BENCHMARKS.md`, suite `cfg1214r5`, `-r 5`, `gpu-first`
+profile, base `d6affb538`): ours vs upstream master at `pp2048` is +12.6 % / +8.8
+% / +71.5 % / +137 % on HIP at 0/16K/64K/128K, and +1.0 / +1.9 / +32.6 / +46.9 %
+on Vulkan; depth loss 16K->64K is 10.1 % (HIP) and 11.5 % (Vulkan) against
+upstream's 43 % / 44 %. KLD vs upstream is at the control floor on both backends
+(HIP -9e-6 max 1e-6, Vulkan -0 max 5.5e-5, top-p 100 %). Decode: ours == upstream
+(HIP 15.4 -> 8.6 t/s from 16K to 64K, Vulkan 20.9 -> 19.2), so the HIP decode
+deficit is a backend defect, not a patch (checklist section 1).
 
 ## Branch model
 
