@@ -146,7 +146,10 @@ load; without `-lzm on` the PLE loads resident and OOMs the session.
 
 - Hardcode this model's shapes or expert counts.
 - Trade quality for speed; the KLD gate is the gate.
-- Touch the power profile (`balanced`, `dpm=auto` only).
+- Change the host power/CPU configuration mid-campaign. The benchmark standard is
+  the `gpu-first` TuneD profile (`bench/host/`): 65 W package ceiling, CPU boost
+  capped at 3.5 GHz. Rows measured under a different profile are not comparable;
+  state the profile with any absolute number.
 - Commit PR/issue drafts.
 - Run a build while a benchmark arm is running.
 - Start from the rejected `#33412` codegen branch.

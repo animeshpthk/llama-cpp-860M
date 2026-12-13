@@ -7,7 +7,7 @@ sanity bound; measured numbers are the denominator.
 ## Protocol
 
 1. Same binary, driver, Mesa/LLVM, kernel and stock config
-   (`platform_profile=balanced`, `dpm=auto`) as the tuning loop.
+   (the `gpu-first` profile in `bench/host/`: 65 W ceiling, CPU capped at 3.5 GHz).
 2. Large shapes that saturate: f32/f16 4096^3; q8_0/q5_K/q6_K at 4096^3 and at
    the hot model shapes; DRAM copy/add of 1–4 GiB; FA at 8K dense and 16K sparse.
 3. Allocate once; 3 warmups; 10 timed reps; synchronize per rep; report median,
@@ -45,7 +45,9 @@ The f32→f16→q8_0 ratios are 1.3–1.7x, not 2x, because all three kernels si
 35–59% of the vendor peak. Use the measured toy values as the practical
 roofline, and the vendor values as the upper bound.
 
-Balanced vs performance was within 2%; keep stock `balanced`/`auto` for all
+Balanced vs performance was NOT within 2% once the CPU was pinned: the 30 W
+`balanced` budget capped prefill 8-10 % below the 65 W `performance` budget
+(measured 2026-12-13, `bench/host/README.md`). Keep the `gpu-first` profile for all
 evidence. q5_K FFN throttles inside the case (1.79 GHz), so record per-case
 clocks and do not compare its 3.67 TF to a 2.8 GHz case.
 
