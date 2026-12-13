@@ -28,6 +28,18 @@ closed: near-roof and worth ~1 % e2e -> prefill stops here, decode is next.
   the only other depth-touching path. Probe if prefill is resumed: untraced
   pp2048 at d = 16K / 32K / 48K / 64K, looking for linear-in-depth vs a knee.
 
+*Prefill, open lever: GDN (2026-12-13)* — strix's gated-delta-net prefill is
+**2.3x faster at our shape** (op level, `test-backend-ops perf -o
+GATED_DELTA_NET -p "head_count=32,head_size=128"`: 512 tokens 3.92 ms vs 1.71,
+1024 tokens 9.74 vs 3.35). GDN is 8.2 % of our prefill and depth-flat, so that is
+~4.6 pp of prefill at 16K **and** 64K. It is their own chunked prep+scan (CL=32,
+WMMA fp16, DPP warp reduce, conv folded in, gated RDNA3_5 / S_v 128 / non-KDA /
+>= 256 tokens), not upstream: upstream's chunked MMA kernel is in our tree and
+engages at n_tokens >= 2048, but measures 4.07 ms per 512 tokens vs 3.81 for our
+recurrent kernel, and -ub 2048 costs 15 % e2e on its own. Detail in
+`bench/results/GDN-GAP-2026-12-13.md`. Cheapest first probe: the DPP warp reduce
+(~15 lines, bit-identical), then the chunk port under the KLD gate.
+
 *Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and
 launch-count reduction, not a faster kernel
 (`bench/results/STRIX-OPS-2026-12-13.md`): grouped single-column matvecs sharing
