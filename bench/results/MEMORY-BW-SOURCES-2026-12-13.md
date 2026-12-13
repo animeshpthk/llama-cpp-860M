@@ -63,17 +63,23 @@ Reader: `bench/tools/dram_counters.py --probe`, `--group read|write -- <cmd>`.
 
 ## To unblock (one root action, then no root)
 
-Either grant the capability to the interpreter that runs the harness (this box
-has `run0`, not `sudo`, and the interpreter is `/usr/bin/python3.15`):
+This box has `run0` instead of `sudo` and a **read-only `/usr`** (immutable OS),
+so `setcap` on `/usr/bin/python3.15` fails with EROFS. Two routes that work:
 
 ```
-run0 setcap cap_perfmon+ep /usr/bin/python3.15
-./bench/tools/dram_counters.py --probe     # must print "ok" and a count
+# a) relax the sysctl for this session (does not survive reboot)
+run0 sysctl -w kernel.perf_event_paranoid=-1
+
+# b) capability on a copy of the interpreter (survives reboot, /usr untouched)
+cp /usr/bin/python3.15 ~/bin/python3.15-perf
+run0 setcap cap_perfmon+ep /home/fine/bin/python3.15-perf
+~/bin/python3.15-perf bench/tools/dram_counters.py --probe
 ```
 
-or run the counter script once under root (`run0 ./bench/tools/dram_counters.py
---probe`), which is fine for calibration but not for model runs (the memory
-guard uses `systemd-run --user`). Then a raw-syscall reader can collect
+Check with `--probe` either way: it must print `ok` and a count, not
+`Permission denied`. Running the whole script under `run0` also works for
+calibration, but not for model runs (the memory guard uses `systemd-run --user`,
+which needs the user session). Then a raw-syscall reader can collect
 `amd_umc_*` command counts around a workload with no `perf` binary. Validate it
 by reproducing the 102.3 GB/s proxy on the same `dram_add` kernel before trusting
 it on a model run.

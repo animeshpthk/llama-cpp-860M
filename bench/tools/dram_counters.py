@@ -129,9 +129,13 @@ def probe() -> int:
     if fd is None:
         print(f"open read channel 0: {err}")
         print(
-            "hint: uncore PMUs need CAP_PERFMON; grant it once with\n"
-            "  sudo setcap cap_perfmon+ep $(readlink -f $(command -v python3))\n"
-            "or relax kernel.perf_event_paranoid to -1 (see the perf docs)."
+            "hint: uncore PMUs need CAP_PERFMON. This box has run0 and a\n"
+            "read-only /usr, so either relax the sysctl for the session:\n"
+            "  run0 sysctl -w kernel.perf_event_paranoid=-1\n"
+            "or give a copy of the interpreter the capability:\n"
+            "  cp /usr/bin/python3.15 ~/bin/python3.15-perf\n"
+            "  run0 setcap cap_perfmon+ep ~/bin/python3.15-perf\n"
+            "  ~/bin/python3.15-perf bench/tools/dram_counters.py --probe"
         )
         return 1
     ioctl(fd, IOC_ENABLE)
