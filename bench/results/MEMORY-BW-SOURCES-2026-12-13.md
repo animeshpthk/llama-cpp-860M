@@ -44,15 +44,36 @@ array, 768 MB of traffic per rep), 3 warmups + 10 reps, median.
 `amdgpu_top`. The op is a 2-read + 1-write mix, so it measures mixed traffic, not
 the per-direction peak.
 
+## Event encodings (Zen 5 tables, kernel source)
+
+Named events are not exported, but the kernel's perf JSON has the codes:
+
+| counter | encoding | meaning |
+|---|---|---|
+| DF DRAM read channel N | `EventCode 0x1f + 0x40*N`, `UMask 0xffe` | read data beats, 64 B each |
+| DF DRAM write channel N | `EventCode 0x1f + 0x40*N`, `UMask 0xfff` | write data beats, 64 B each |
+| UMC CAS commands | `EventCode 0x0a`, `rdwrmask 0x1` (rd) / `0x2` (wr) | 32 B per CAS on DDR5 |
+
+`amd_df` format: event bits 0-7 and 32-37, umask bits 8-15 and 24-27, which is
+why channel 4+ needs the upper event bits. Four channels here, so the four read
+events fit one pass and the four write events need a second; both are 64 B per
+count, which is the byte count directly.
+
+Reader: `bench/tools/dram_counters.py --probe`, `--group read|write -- <cmd>`.
+
 ## To unblock (one root action, then no root)
 
-Either grant the capability to the interpreter that runs the harness:
+Either grant the capability to the interpreter that runs the harness (this box
+has `run0`, not `sudo`, and the interpreter is `/usr/bin/python3.15`):
 
 ```
-sudo setcap cap_perfmon+ep /usr/bin/python3
+run0 setcap cap_perfmon+ep /usr/bin/python3.15
+./bench/tools/dram_counters.py --probe     # must print "ok" and a count
 ```
 
-or run the counter script once under root. Then a raw-syscall reader can collect
+or run the counter script once under root (`run0 ./bench/tools/dram_counters.py
+--probe`), which is fine for calibration but not for model runs (the memory
+guard uses `systemd-run --user`). Then a raw-syscall reader can collect
 `amd_umc_*` command counts around a workload with no `perf` binary. Validate it
 by reproducing the 102.3 GB/s proxy on the same `dram_add` kernel before trusting
 it on a model run.
