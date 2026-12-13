@@ -1027,3 +1027,39 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
   prefetch load-only, bit-exact, expected +1.1-2.8% e2e. It is a small win, not
   a reason to delay ROCm.
 
+
+## 2026-12-13: harness finished, power profile found, first master-vs-master matrix
+
+- **Harness**: `bench/run.py` became the only measurement entry point
+  (`b abs|pair`, `suite --plan`, `p`, `op`, `k`, `logits`, `bundle`); the five
+  bash runners were deleted. Three real bugs surfaced while validating it: the
+  bundle copied `libggml-hip.so` and shadowed the freshly built backend (env
+  gates looked inert), `op` parsed the first case row instead of the `--case`
+  match, and `b abs` lost its `bin` argument. `bundle` now prints ROCm0 under
+  `env -i` and HIP runs need no container (bundle == container to 0.4 %).
+- **Host power**: the APU shares one package budget. `balanced` caps it at ~30 W
+  and 8 CPU spinners pin the GPU to 600 MHz; `platform_profile=performance`
+  lifts it to ~65 W. The `gpu-first` TuneD profile (performance + CPU boost
+  capped at 3.5 GHz + `balance_power`) keeps the GPU at 2.71 GHz under full CPU
+  load at 50 W, and is mapped onto PPD `balanced`. Prefill +9-15 % over
+  `balanced`; decode -1.6 %, inside noise. `bench/host/` has the profile.
+- **Suite**: `bench/suite.json` defines the full bench - upstream master vs ours,
+  both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 8K/16K/64K, KLD
+  pairs from saved logits. Homebrew 1.1.1 retired as a reference; master is the
+  only one. Suite runs `-r 5` because the median of 3 lands in the clock ramp
+  (same row: 283.7 +/-19.0 at r3, 298.7 +/-0.7 at r5).
+- **First matrix** (`cfg1214r5`, base `d6affb538`): +12.6 / +8.8 / +71.5 / +137 %
+  HIP at 0/16K/64K/128K over upstream; KLD at the control floor on both backends
+  (-9e-6 HIP, -0 Vulkan, top-p 100 %). Published in `BENCHMARKS.md`.
+- **Memory bandwidth**: the `amd_df`/`amd_umc` PMUs are present but need
+  CAP_PERFMON (EACCES unprivileged; `/usr` is read-only so setcap needs a copied
+  interpreter). Reader `bench/tools/dram_counters.py`; calibrated against the
+  `dram_add` proxy (88.8 vs 89.6 GB/s). 16K prefill moves 38 of ~89 GB/s, so it
+  is instruction-bound, not bandwidth-bound.
+- **Decode**: HIP collapses with depth (18.2 -> 8.6 t/s at 64K) and upstream HIP
+  does the same without #32741, so sparsity is ruled out. Evidence
+  `results/DECODE-DEPTH-2026-12-13.md`.
+- **Cleanup**: agentic suite, private-mirror setup, tester/workingset drivers
+  deleted; `kld_upstream.sh` and `check_igpu_release.sh` ported to
+  `tools/kld_gate.py` and `tools/igpu_release.py`. strix kept as branch
+  `gfx1152-retune` (`src/llama-strix`) for decode mining.

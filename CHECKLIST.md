@@ -8,32 +8,17 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 `bench/docs/METHOD.md`. Current state: `HANDOFF.md`. Full plan history:
 `bench/docs/HISTORY.md`.
 
-## 0. Harness and the benchmark standard — DONE 2026-12-13
-
-- [x] `run.py bundle` prints ROCm0 under `env -i`; HIP runs need no container
-      (bundle == container to 0.4 %).
-- [x] `b`/`op`/`k` reproduce the GDN port (op 3991 vs 1290 us; KLD mean -9e-6).
-- [x] Host standard is the `gpu-first` TuneD profile (65 W ceiling, CPU 3.5 GHz),
-      mapped onto PPD's `balanced`; `bench/host/`. Prefill +9-15 % over `balanced`.
-- [x] `suite --plan bench/suite.json` is the full bench: upstream master vs ours,
-      both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 8K/16K/64K, and the
-      KLD pair matrix from saved logits; decode ladder 8K/16K/64K.
-- [x] Published: `BENCHMARKS.md` rebuilt from `cfg1214r5` (28 rows, `-r 5`,
-      `gpu-first`), README headline and HANDOFF updated.
-- [x] 0c. Ported: `bench/tools/kld_gate.py` (base logits + `--floor`) and
-      `bench/tools/igpu_release.py` (interleaved dual-vs-single, ops, PPL,
-      verdict). Both tested; the shell originals are deleted.
-
 ## 1. Decode profiling — ACTIVE (decides what §2 and §3 do)
 
-HIP decode is the worst number we publish: `tg128` 18.2 t/s at 8K (dense),
-15.9 at 16K and **8.6 at 64K**, against Vulkan's 21.1 / 19.5. Our patches do not
-cause it (upstream HIP measures 15.87 / 8.53, i.e. identical). Two causes are on
-the table and they need different fixes: the intrinsic HIP-vs-Vulkan decode gap,
-and the sparse tile FA cost that grows with depth.
+HIP decode is the worst number we publish: `tg128` 18.2 / 15.4 / **8.6** t/s at
+8K / 16K / 64K, against Vulkan's 21.3 / 20.9 / 19.2. Our patches do not cause it
+(upstream HIP is 18.1 / 15.9 / 8.6, differences inside sd). Two components, and
+only one is depth: an intrinsic HIP-vs-Vulkan gap visible at 8K, and a HIP-only
+cost that grows with KV. Sparsity is *not* the second one (upstream HIP has no
+`#32741` and collapses identically).
 
 - [x] 1a. Intrinsic gap measured: `tg128` at 8K is 18.1 (HIP) vs 21.2 (Vulkan),
-      ~15 %, and identical in both builds (our patches move decode <0.6 %).
+      ~15 %, and identical in both builds (decode rows differ by <=3 %, inside sd).
       The depth cost is HIP-only and also build-independent: +62 ms/token from
       8K to 64K on HIP, +4 ms on Vulkan. **Because upstream HIP has no #32741
       and still lands at 8.5 t/s at 64K, the sparse patch is not the cause**;

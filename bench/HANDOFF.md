@@ -4,66 +4,62 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-13, late)
+## Compaction state (2026-12-13, final)
 
-**Start here. `CHECKLIST.md` is a scratchpad of open work** (delete items when
-done; durable facts live here, in HISTORY, BENCHMARKS or AGENTS). Section 0 is
-the current priority: finish the stable benchmark setup before anything else.
+**Start here.** `CHECKLIST.md` is a scratchpad of open work; section 1 (decode
+profiling) is active. Durable facts live here, in `BENCHMARKS.md`, `AGENTS.md`
+and `HISTORY.md`.
 
-*Harness: DONE 2026-12-13.* `bench/run.py` is the only entry point and it now
-runs real benchmarks: `bundle` prints `ROCm0` under `env -i`; HIP runs go through
-the bundle with no container (bundle == container to 0.4 %); `op`/`k` reproduce
-the GDN port (3991 vs 1290 us, KLD mean -9e-6, top-p 100 %). Stock and igpu rows
-are in `BENCHMARKS.md` with their commands. Three bugs it found and fixed: the
-bundle was copying `libggml-hip.so` and shadowing the freshly built backend
-(env gates looked inert), `op` parsed the first case row instead of the
-`--case` match, and `b abs` lost its `bin` argument. Remaining: 0c (port
-`igpu_update.sh` / `sync_upstream.sh` when next touched).
+*Bench standard*: the `gpu-first` TuneD profile - 65 W package ceiling, CPU boost
+capped at 3.5 GHz - mapped onto PPD `balanced`; `bench/host/` holds the profile
+and the install/revert commands. +9-15 % prefill over `balanced`. Every published
+row is `-r 5` (the median of 3 sits in the clock ramp and reads up to 5 % low),
+and `suite` alternates the arm order per depth block so drift cancels.
 
-Binaries: release `src/llama-igpu/build/bin` (HIP+Vulkan, at `igpu-20261213`),
-GDN worktree `src/llama-gdn/build/bin` (HIP only), stock
-`/home/linuxbrew/.linuxbrew/bin/llama-bench` (1.1.1, Vulkan) with `--host`.
-Gotchas: `run.py` refuses to start while another bench runs (one GPU owner);
-traces refuse depth > 16384; a run's clock is sampled in-run (post-run sampling
-reads the idle clock); `results/runs/<TAG>/summary.tsv` is the index.
+*Harness*: `bench/run.py` is the only measurement entry point - `b abs|pair`,
+`suite --plan`, `p`, `op`, `k`, `logits`, `bundle`. HIP runs use the bundle
+runtime with no container (bundle == container to 0.4 %). Release gates are
+Python: `tools/kld_gate.py`, `tools/igpu_release.py`; the remaining shell is
+`build_igpu.sh`, `igpu_update.sh`, `sync_upstream.sh`.
 
-*Reference arm*: upstream `llama.cpp` master, dual-backend, built the same day as
-ours; the Homebrew 1.1.1 build is retired because a fixed old release is not a
-useful reference when master moves. The full matrix (both builds, both backends,
-0/16K/64K/128K, plus KLD) is `run.py suite --plan bench/suite.json`. Headline
-comparisons are ours ROCm0 vs ours Vulkan0 vs upstream master, `pp2048`.
+*Published matrix* (`cfg1214r5`, base `d6affb538`): ours = `src/llama-fork-dual`
+(series head `582c70551`), reference = `src/llama-upstream-dual` (no patches),
+both dual-backend, same day.
 
-*Shipped*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches + CI);
-series is **6 patches** with `hip-gdn-chunk-rdna35.patch`, shipping in the next
-tag. GDN chunked prefill: op 3925 -> 1176 us (3.3x), pp2048 16K 267.9 -> 280.8
-(+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor (mean -9e-6, max 1e-6,
-top-p 100 %). Env `GGML_GDN_CHUNK=0`.
+| `pp2048` | ours HIP | upstream HIP | ours VK | upstream VK |
+|---|---:|---:|---:|---:|
+| 0 | 401.1 | 356.0 | 360.9 | 357.3 |
+| 16K | 295.7 | 271.9 | 281.0 | 275.8 |
+| 64K | 265.7 | 154.9 | 248.8 | 187.6 |
+| 128K | 234.3 | 98.8 | 226.1 | 153.9 |
 
-*Settled, do not re-run*: `GDNC_SCAN_WAVES` (8 interleaved 16K runs, 2 per value:
-W=1 272.4, W=4 278.2, W=6 272.5, W=8 273.9, within-value spread up to 5 % -> no
-wave effect resolvable at e2e; ship 4 on the op-level 1.4x, no spills at 4/6/8;
-identical occupancy for all values, so "W=4 does not ramp the clock" is dead).
-Depth loss 8-9 %, saturating by 48K; stock Vulkan loses 34.9 % -> we are 64 %
-faster at 64K.
+KLD vs upstream is at the control floor on both backends (HIP -9e-6 max 1e-6,
+Vulkan -0 max 5.5e-5, top-p 100 %); the 0.0236 HIP-vs-Vulkan and ~0.030 q8->q4
+rows are identical in the unpatched build. Tables in `BENCHMARKS.md`.
 
-*Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and
-launch-count reduction, not a faster kernel
-(`bench/results/STRIX-OPS-2026-12-13.md`): grouped single-column matvecs sharing
-one activation read, gate+up+SiLU+expert reduction in one launch, `_fq` halving
-the type-8 launch count (14,210 vs our 28,420).
+*Next: decode profiling* (checklist section 1). HIP decode is the worst number:
+`tg128` 18.2 / 15.4 / 8.6 t/s at 8K/16K/64K against Vulkan 21.3 / 20.9 / 19.2,
+and identical in the upstream build, so it is not our patches. Upstream HIP has
+no #32741 and still lands at 8.6 at 64K, which rules sparse out; 1b is a 16K
+trace to name the HIP cost that scales with KV (indexer/top-k, q8_0
+dequant/gather, or dense FA at depth). Evidence
+`results/DECODE-DEPTH-2026-12-13.md`.
 
-*Release*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches; the
-series is now 6 with `hip-gdn-chunk-rdna35`, which ships in the next tag) is
-tagged, CI green, `src/llama-igpu` built at it. Numbers in `BENCHMARKS.md`.
-Re-run `bench/tools/igpu_release.py` + `bench/igpu_update.sh --push` only on the
-next upstream move.
+*Shipped tag*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches +
+CI) predates the GDN patch; the series is 6 and ships in the next tag. Its rows
+were measured under `balanced` with `-r 3` and are history only.
+
+*Gotchas*: `run0` cannot exec a script under `/var/home` (rc=203) - use an
+absolute path with `sh -c` for inline writes, or install the TuneD profile in
+`/etc/tuned/profiles/`; tuned-ppd caches `ppd.conf` at start, restart it after an
+edit. `run.py` refuses to start while another bench runs. Traces are capped at
+16384. A bundle must not contain `libggml*` (LD_LIBRARY_PATH beats RPATH).
 
 Facts that are easy to re-derive wrongly:
 
 - `main` is harness-only (orphan, 188 files); llama.cpp source lives in
   worktrees; old history at `archive/main-src`. `build_igpu.sh` requires `SRC`.
-- `pp2048` is the headline shape. `pp512` over-reports the amortized rate and
-  made HIP look 2 % faster than Vulkan at 64K when it is 8.4 % slower.
+- `pp2048` is the headline shape; `pp512` over-reports the amortized rate.
 - Dual-vs-single is only resolvable to ~3 % here; use order-reversed pairs.
 - Our tree already has the compact QSA selection (`build_qsa_sel` -> row list);
   the full mask is only the fallback. Do not port strix's selection.
@@ -74,8 +70,9 @@ Facts that are easy to re-derive wrongly:
   instead (the fill grows the cache monotonically, so one trace yields 36
   depths with no cross-run drift).
 - Below `n_kv ~ 9.5K` the graph runs the dense masked `flash_attn_ext_f16`;
-  above it the sparse `flash_attn_tile` of #32741, which is flat at 38-40 ms/call.
-  The sparse path is only cheaper from ~9.5K up.
+  above it the sparse `flash_attn_tile` of #32741, flat at 38-40 ms/call. That is
+  a prefill statement: for decode, sparsity is ruled out (upstream HIP without
+  the patch collapses identically).
 
 - **PR #34371 is updated and waiting on review/CI.** Do not push or comment
   again unless the reviewer asks.
@@ -119,31 +116,30 @@ Facts that are easy to re-derive wrongly:
   sparse on RDNA is a port, not a gate. Evidence:
   `results/TUNING-EVIDENCE-iter8.md`.
 - **igpu release: `igpu-20261213`** (`dc63455b8` = upstream `5fc99e8f5` + 5
-  patches + the CI commit), dual Vulkan+HIP, checklist PASS at the new default
-  shape **pp2048**: 16K HIP 274.2 / Vulkan 272.0; 64K HIP 221.5 / Vulkan 241.8
-  (dense same tree 147.0 / 173.0, so sparse gives HIP +50.7 %). 8K PPL identical
-  per backend, FA ops 6157/6157 (VK) and 4533/4533 (HIP), decode 16K 15.95 t/s
-  unchanged. Dual-vs-single is inside the 3 % noise floor (order-reversed pairs;
-  see `docs/RELEASE-igpu.md` item 2). Numbers live in `BENCHMARKS.md`.
-- **Shape change (2026-12-13): `pp2048` is the default**, not `pp512`. pp512
-  spreads the fixed per-prefill cost over a quarter of the tokens, over-reports
-  the amortized rate, and at 64K it made HIP look 2 % *faster* than Vulkan when
-  at pp2048 it is 8.4 % slower. All live scripts, the release checklist and the
-  docs use pp2048; KLD stays at `-c 512` (memory cap, not a speed shape).
+  patches + the CI commit), dual Vulkan+HIP, checklist PASS under the old
+  `balanced` config with `-r 3`: 16K HIP 274.2 / Vulkan 272.0; 64K HIP 221.5 /
+  Vulkan 241.8 (dense same tree 147.0 / 173.0). Those rows are history: the
+  current matrix is `BENCHMARKS.md` under `gpu-first`/`-r 5`, where HIP is faster
+  than Vulkan at every depth.
+- **Shape (2026-12-13): `pp2048` is the default**, not `pp512`. All live
+  scripts, the suite and the docs use pp2048; KLD stays at `-c 512` (memory cap,
+  not a speed shape). HIP leads Vulkan on prefill at every depth in the current
+  build (+3.6..+6.8 %); do not reuse the older "Vulkan ahead at 64K" reading,
+  which came from pp512 and from the pre-profile tag.
 - **`main` is harness-only (2026-12-13)**: orphan branch, 188 files, old history
   at `archive/main-src`. Source lives in worktrees; `build_igpu.sh` requires
   `SRC`. The five source-dependent night scripts are still there and expect a
   checkout; they are archival.
 - **strix-llama.cpp transfer tested** (`results/STRIX-TRANSFER-2026-12-13.md`):
-  their tree retuned for gfx1152 is -18 % prefill 16K, -2 % prefill 64K, but
-  **+17 % decode** (18.70 vs 15.95 t/s). Do not adopt the tree; bisect their
-  decode work (MoE decode fusion, grouped matvecs, fused GDN decode chain,
-  Qwen4 fixed-grid short-row matvec) as the next iteration.
+  retuned for gfx1152 it is -18 % prefill 16K, -2 % prefill 64K, but +17 %
+  decode (18.70 vs 15.95 at the time). Do not adopt the tree. It is kept as
+  branch `gfx1152-retune` (`02958fb`), worktree `src/llama-strix`; mine its
+  decode commits by area (checklist 3e).
 - **Issue #17726 is filed** (rocBLAS/hipBLASLt gfx1152 f32 GEMM). Do not
   duplicate; it is upstream, not Arch.
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`**, no rocprofv3 deeper than
-  **16K** (a 64K trace hard-crashed the host), **16K PPL is unsafe** (OOM), stock
-  config only, one GPU owner.
+  **16K** (a 64K trace hard-crashed the host), **16K PPL is unsafe** (OOM),
+  `gpu-first` profile for every published row, one GPU owner.
 - **Context policy (2026-12-12, user decision):** prototype at 8K/16K; 64K and
   128K runs are **allowed when the question needs depth**, no per-run approval.
   The hard safety limits above still apply (no >16K trace, no 16K PPL, bounded
@@ -210,12 +206,14 @@ HRX is external: `src/llama-hrx` (ROCm/llama.cpp c1af878) and
 
 ## Bench stack
 
-- Everything goes through `bench/run.py` (see METHOD.md): `b abs`/`b pair` for
-  llama-bench (`pp2048` headline, `tg128` for decode), `p` for traces (<= 16K),
-  `op` for a single kernel, `k` for perplexity + KLD. No ad-hoc commands.
+- Everything goes through `bench/run.py` (see `bench/README.md`): `b abs|pair`
+  for one number, `suite --plan bench/suite.json` for the full matrix (0/16K/
+  64K/128K prefill, 8K/16K/64K decode, KLD pairs), `p` for traces (<= 16K), `op`
+  for a single kernel, `k`/`logits` for perplexity + KLD. No ad-hoc commands.
 - Every run: `systemd-run --scope -p MemoryMax=27G -p MemorySwapMax=0`,
   `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`, `-fa on -lm mmap -lzm on
-  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`.
+  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0 -r 5`, under the `gpu-first`
+  profile.
 - KLD cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32 bytes;
   practical cap ~4K here (512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 borderline,
   16384 OOM). The sparse gate needs ~12.3K KV, so 512/4K/8K do not fire it; a
@@ -238,8 +236,10 @@ bench/docs/TUNING-ROLES.md # planner/implementer/reviewer/tester contract
 bench/docs/RELEASE-igpu.md # rebase-first release policy and tag contract
 bench/docs/HISTORY.md      # append-only history (project, plans, iterations)
 bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md
-bench/run.py               # THE measurement entry point (b/p/op/k/bundle)
-bench/tools/trace_bins.py  # ubatch binning for traces
+bench/run.py               # THE measurement entry point (b/suite/p/op/k/logits/bundle)
+bench/suite.json           # the full-bench definition (builds, depths, KLD pairs)
+bench/host/                # TuneD gpu-first profile + install/revert
+bench/tools/               # trace_bins, kld_gate, igpu_release, gpu_first, dram_counters
 bench/results/*.md         # per-iteration evidence (one file per question)
 patches/series|manifest.tsv    # the release payload, in order
 ```
