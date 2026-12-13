@@ -21,6 +21,26 @@ HISTORY/HANDOFF/BENCHMARKS/AGENTS), `BENCHMARKS.md`
 (numbers), `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract).
 
+## Docs: one purpose each
+
+Every markdown file owns exactly one kind of content. If a fact has no owner in
+this table, the topic needs a document or the fact belongs in `HISTORY.md` - it
+must never be parked "somewhere so we do not lose it".
+
+| file | owns | must not hold |
+|---|---|---|
+| `README.md` | what the fork is, build/run quickstart, pointers | numbers, plans, state |
+| `AGENTS.md` | rules: language, measurements, gates, roles pointer | state, plans, numbers |
+| `CHECKLIST.md` | open work in priority order (scratchpad) | completed items, decisions, numbers |
+| `BENCHMARKS.md` | published numbers + how each was measured | plans, pending work |
+| `bench/HANDOFF.md` | live state + the compaction block | plans (CHECKLIST), history (HISTORY) |
+| `bench/docs/METHOD.md` | method, canonical runner, measurement traps | state, published numbers |
+| `bench/docs/TUNING-ROLES.md` | planner/implementer/reviewer/tester contract | state |
+| `bench/docs/RELEASE-igpu.md` | release policy, tag contract, rebase rules | numbers |
+| `bench/docs/HISTORY.md` | append-only record of what happened | anything live |
+| `bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md` | device and method references | state, plans |
+| `bench/results/*.md` | one question = one file, with evidence and a verdict | cross-cutting plans, "current iteration" indexes |
+
 ## Language
 
 **Python over bash.** Anything past a handful of lines is a Python script

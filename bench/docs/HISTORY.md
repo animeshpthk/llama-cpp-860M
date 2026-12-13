@@ -1,6 +1,6 @@
 # History
 
-Append-only project history. Current state is in `HANDOFF.md`; method is in `docs/METHOD.md`.
+Append-only project history. Current state is in `HANDOFF.md`; method is in `bench/docs/METHOD.md`.
 
 ## Project handover (pre-iter4)
 

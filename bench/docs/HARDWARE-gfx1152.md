@@ -1,6 +1,6 @@
 # gfx1152 hardware dossier — Radeon 860M (Krackan Point)
 
-Status: **draft**, 2026-12-11. Official values and measured values are kept
+Status: **reference**, last verified 2026-12-13. Official values and measured values are kept
 separate. A measured value without a date, clock and driver is not a roofline.
 
 ## Identity

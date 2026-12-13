@@ -1,6 +1,6 @@
-# HIP / gfx1152 resources for iter6
+# HIP / gfx1152 resources
 
-Purpose: everything the iter6 planner/implementer needs in one place. Current
+Purpose: reference for HIP backend work on gfx1152 (build env, data, external docs). Current
 state and constraints are in `HANDOFF.md`; method in `docs/METHOD.md`; role
 contract in `docs/TUNING-ROLES.md`.
 
