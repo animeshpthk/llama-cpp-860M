@@ -16,6 +16,13 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 - [ ] 0c. Port `kld_upstream.sh` and `check_igpu_release.sh` to Python when next
       touched. Not before: they are release gates.
 
+- [ ] Re-baseline `BENCHMARKS.md` under the `gpu-first` profile (65 W + 3.5 GHz
+      CPU cap, `bench/host/`): igpu HIP/Vulkan 16K+64K, stock 16K+64K. Rows
+      measured under `balanced` are not comparable to these. Matrix runs are
+      tagged `cfg-*` in `results/runs/`.
+- [ ] 0c. Port `kld_upstream.sh` / `check_igpu_release.sh` to Python when next
+      touched (release gates, not before).
+
 ## 1. Fusion as a technique, everywhere (prefill + decode)
 
 Map: `bench/results/FUSION-INVENTORY-2026-12-13.md`. One rule per patch, env
