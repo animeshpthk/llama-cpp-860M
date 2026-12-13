@@ -4,42 +4,46 @@ Updated **2026-12-13**. Entry point after a context compaction. Read this, then
 `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-13, evening)
+## Compaction state (2026-12-13, late)
 
-**Start here. `CHECKLIST.md` is the single forward-looking list** - section 0 is
-the current priority (stable benchmark setup), then fusion, then decode, then
-one `pr/<name>` branch per upstreamable patch. Do not keep a second copy of the
-plan here.
+**Start here. `CHECKLIST.md` is a scratchpad of open work** (delete items when
+done; durable facts live here, in HISTORY, BENCHMARKS or AGENTS). Section 0 is
+the current priority: finish the stable benchmark setup before anything else.
 
-*Harness (ACTIVE, checklist 0a-0d)*: `bench/benchlib.sh` + `b.sh` (llama-bench,
-`abs`/`pair`, `--host` for host binaries) + `p.sh` (trace, refuses > 16384) +
-`op.sh` (test-backend-ops perf) + `k.sh` (KLD vs same-binary control). All write
-`results/runs/<TAG>/summary.tsv` with clock, binary sha and note. `b.sh` and
-`benchlib.sh` are **fixed and tested** (no FAIL rows, in-run sclk sampling, EXIT
-trap for the sampler). `bundle_rocm.sh` is a **draft, not yet validated** - it
-must print ROCm0 under `env -i` before anyone trusts it. 0b is the planned
-single-file Python driver (PEP 723 + `uv run`), for correctness not speed.
+*Harness (checklist 0a-0c)*: **one entry point**, `bench/run.py` (PEP 723 +
+`uv run`, stdlib only). Subcommands `b abs` / `b pair` (A B B A) / `p` (trace,
+refuses > 16384) / `op` (test-backend-ops perf) / `k` (KLD vs same-binary
+control) / `bundle` (self-contained ROCm runtime). Fixed flags, in-run clock
+sampling, one `summary.tsv` row per run in `results/runs/<TAG>/`, and a refusal
+to start while another benchmark runs. `--host` runs a host build (stock
+reference) without the container. The five bash runners it replaced are gone;
+`run.py bundle` is **written but not validated** (must print `ROCm0` under
+`env -i`). 50 one-off drivers moved to `bench/archive/scripts/` (README there);
+only 10 `.sh` remain in `bench/` (build, gates, quality/evidence drivers).
 
-*Stock reference (0d)*: upstream `llama.cpp 1.1.1` (build 12977, 1579b0254,
-Vulkan0 + CPU + BLAS, no HIP) is what headline numbers compare against, and it
-is the **first run on the repaired harness**. Old `HEAD-65c9b15` stock numbers
-(234.9 / 153.0) are superseded.
+*Policy (AGENTS.md)*: Python over bash; **no throwaway bench scripts** - a new
+measurement becomes a `run.py` subcommand or a named script with a header
+docstring (what/when/why + usage), and every published number names the script
+and args that produced it. `BENCHMARKS.md` has a "How these were measured"
+section for this.
 
-*Shipped*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches + CI)
-and the series is now **6 patches** with `hip-gdn-chunk-rdna35.patch`, which
-ships in the next tag. GDN chunked prefill: op 3925 -> 1176 us (3.3x), pp2048
-16K 267.9 -> 280.8 (+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor
-(mean -9e-6, max 1e-6, top-p 100 %). Env `GGML_GDN_CHUNK=0`.
+*Stock reference (0b)*: upstream `llama.cpp 1.1.1` (build 12977, 1579b0254;
+Vulkan0 + CPU, no HIP) measured with `run.py b abs --host`. This is the first run
+to do on the repaired harness; old `HEAD-65c9b15` stock numbers are superseded.
+Headline comparisons are `igpu` ROCm0 vs Vulkan0 vs that build, `pp2048`.
 
-*Settled, do not re-run*: `GDNC_SCAN_WAVES`. 8 interleaved 16K runs (2 per
-value, same binary per build): W=1 272.4 (267.7-277.1), W=4 278.2 (278.1-278.2),
-W=6 272.5 (269.2-275.7), W=8 273.9 (267.1-280.6). The within-value spread is up
-to 5 %, so **no wave effect is resolvable at the model level** - do not read the
-means as a ranking. Ship 4 on the op-level evidence (3925 -> 1176 us at the op,
-1.4x over 6, no spills at 4/6/8, power-of-two budget). The "W=4 does not ramp
-the clock" hypothesis is dead: all values have identical occupancy (34 KiB LDS =
-1 block/CU), so the governor has nothing to differentiate. The depth loss is 8-9 %, not 12 %, and saturates by
-48K; against stock Vulkan (which loses 34.9 %) we are 64 % faster at 64K.
+*Shipped*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches + CI);
+series is **6 patches** with `hip-gdn-chunk-rdna35.patch`, shipping in the next
+tag. GDN chunked prefill: op 3925 -> 1176 us (3.3x), pp2048 16K 267.9 -> 280.8
+(+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor (mean -9e-6, max 1e-6,
+top-p 100 %). Env `GGML_GDN_CHUNK=0`.
+
+*Settled, do not re-run*: `GDNC_SCAN_WAVES` (8 interleaved 16K runs, 2 per value:
+W=1 272.4, W=4 278.2, W=6 272.5, W=8 273.9, within-value spread up to 5 % -> no
+wave effect resolvable at e2e; ship 4 on the op-level 1.4x, no spills at 4/6/8;
+identical occupancy for all values, so "W=4 does not ramp the clock" is dead).
+Depth loss 8-9 %, saturating by 48K; stock Vulkan loses 34.9 % -> we are 64 %
+faster at 64K.
 
 *Decode (next)*: strix is +17 % (18.70 vs 15.95 t/s at 16K). It is fusion and
 launch-count reduction, not a faster kernel
