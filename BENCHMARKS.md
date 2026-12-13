@@ -74,6 +74,20 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 | 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | 5 patches; Vulkan sparse only |
 | 2026-12-13 | `igpu-20261213` | `5fc99e8f5` | pp2048 | 221.5 | 241.8 | + PR #32741 sparse tile FA on RDNA (+50.7 % HIP) |
 
+## Depth vs stock upstream
+
+`pp2048`, q8_0 KV, `-fa on`, same box/day. Stock = Homebrew `llama.cpp`
+`HEAD-65c9b15` (Vulkan only, no local patches).
+
+| build | 16K | 64K | 16K -> 64K |
+|---|---:|---:|---:|
+| stock upstream (Vulkan) | 234.9 | 153.0 | -34.9 % |
+| `igpu-20261213` HIP | 267.9 | 241.2 | -10.0 % |
+| `igpu-20261213` Vulkan | 272.0 | 241.8 | -11.1 % |
+
+The flat curve is the sparse attention gate/patches, not a tuning accident; at
+64K we are 64 % ahead of stock. Evidence `bench/results/DEPTH-VS-STOCK-2026-12-13.md`.
+
 ## Notes
 
 - At `pp2048` the 64K dense gap is 15 % (147.0 vs 173.0). With sparse both
