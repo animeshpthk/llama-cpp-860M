@@ -1,26 +1,35 @@
 # HANDOFF — current state
 
-Updated **2026-12-13**. Entry point after a context compaction. Read this, then
+Updated **2026-12-14**. Entry point after a context compaction. Read this, then
 `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-13, final)
+## Compaction state (2026-12-14, final)
 
-**Start here.** `CHECKLIST.md` is a scratchpad of open work; section 2 (fusion)
-is next, section 3 (decode tuning) is open but no longer urgent. Durable facts
-live here, in `BENCHMARKS.md`, `AGENTS.md` and `HISTORY.md`.
+**Start here.** `CHECKLIST.md` is the scratchpad. **§2a (GDN chunk-prefill
+fusion) was attempted and rejected on performance** (below), so the next target
+is **§2c producer-side quantization**; §3 decode tuning is open but no longer
+urgent. Work runs through the project-local loop agents in `.opencode/agents`
+(planner -> implementer -> reviewer -> tester), not improvised: the tester is
+the only GPU owner.
 
 *Bench standard*: the `gpu-first` TuneD profile - 65 W package ceiling, CPU boost
 capped at 3.5 GHz - mapped onto PPD `balanced`; `bench/host/` holds the profile
-and the install/revert commands. +9-15 % prefill over `balanced`. Every published
-row is `-r 5` (the median of 3 sits in the clock ramp and reads up to 5 % low),
-and `suite` alternates the arm order per depth block so drift cancels.
+and install/revert. +9-15 % prefill over `balanced`. Every published row is
+`-r 5` (the median of 3 sits in the clock ramp), and `suite` alternates the arm
+order per depth block so drift cancels.
 
 *Harness*: `bench/run.py` is the only measurement entry point - `b abs|pair`,
-`suite --plan`, `p`, `op`, `k`, `logits`, `bundle`. HIP runs use the bundle
-runtime with no container (bundle == container to 0.4 %). Release gates are
-Python: `tools/kld_gate.py`, `tools/igpu_release.py`; the remaining shell is
+`suite --plan`, `p`, `op`, `k`, `ppl`, `logits`, `bundle`. HIP runs use the
+bundle runtime with no container (bundle == container to 0.4 %). Release gates
+are Python: `tools/kld_gate.py`, `tools/igpu_release.py`; remaining shell:
 `build_igpu.sh`, `igpu_update.sh`, `sync_upstream.sh`.
+
+*Project setup* (2026-12-14): the session is rooted here, with `.opencode/`:
+`opencode.json` (push/PR commands ask), skills `llama-bench-workflow`,
+`vk-tuning-loop`, `vk-pr-gate` (project-local; the global copies were deleted),
+and agents `planner` / `implementer` / `reviewer` / `tester` (planner and
+reviewer read-only, tester owns the GPU). `planner` is smoke-tested.
 
 *Published matrix* (`cfg1214r5`, base `d6affb538`): ours = `src/llama-fork-dual`
 (series head `14c8f565c`, 7 patches), reference = `src/llama-upstream-dual` (no
@@ -37,8 +46,8 @@ KLD vs upstream is at the control floor on both backends (HIP -9e-6 max 1e-6,
 Vulkan -0 max 5.5e-5, top-p 100 %); the 0.0236 HIP-vs-Vulkan and ~0.030 q8->q4
 rows are identical in the unpatched build. Tables in `BENCHMARKS.md`.
 
-*Decode fixed* (7th patch). HIP decode was collapsing with depth because a q8_0
-KV cache kept the **dense vector** FA kernel: the sparse tile is gated off for
+*Decode fixed* (7th patch). HIP decode collapsed with depth because a q8_0 KV
+cache kept the **dense vector** FA kernel: the sparse tile is gated off for
 quantized K/V below GQA 12 (#32741, tuned on gfx1100/gfx1201) and this model is
 GQA 8. The trace showed `flash_attn_ext_vec` at 767/1492 us/call at 8K/16K,
 linear in KV, while f16 KV switched to `flash_attn_tile` at 68.5 us. Lowering
@@ -46,23 +55,38 @@ the threshold for RDNA3.5 at `n_kv >= 8192` gives `tg128` **20.33 / 20.03 /
 18.32 t/s** at 8K/16K/64K (control 18.22 / 15.78 / 8.58), against Vulkan's
 21.28 / 20.92 / 19.18. Prefill unchanged; 12K decode-shaped PPL 4.7780 ->
 4.7672. Env `GGML_CUDA_FA_TILE_DECODE` is the A/B. Evidence
-`results/DECODE-FA-GATE-2026-12-13.md`. The old "sparsity is ruled out" note in
-`results/DECODE-DEPTH-2026-12-13.md` was about the **prefill** sparse patch; in
-decode the tile is the right kernel once the gate is fixed.
+`results/DECODE-FA-GATE-2026-12-13.md`.
+
+*2a rejected* (2026-12-14). Folding the GDN conv + SiLU + q/k L2 norm + gate/beta
+into `gdn_chunk_prep_kernel` is numerically transparent (chunk-vs-sequential
+0.0119 mean KLD, fused-vs-chunk 0.0117, fused-vs-sequential 0.0086 at ctx 512 /
+chunks 1 / ub 512) but slower: **pp2048 16K -1.6 %** (two orders), **64K +0.6 %**.
+Cause: the fused conv has no LDS staging and re-reads `x` from global once per
+tap (4x bytes) on the prep kernel's critical path. Prior art checked late:
+upstream #33868 already folds the prologue into the sequential kernel, excludes
+the chunk path, and matches `rms_norm_f32`'s sum order; strix has the chunk
+version via an override map plus the output norm. Evidence and the next attempt's
+shape: `results/GDN-CHUNK-FUSION-2026-12-14.md`. The work was reverted; the
+worktree is clean at `14c8f565c`.
+
+*KLD shape per path*. Standard gate `-c 512 --chunks 4`. A path gated on
+`n_tokens >= 256` is invisible to it (`-b/-c` packs 4 sequences of 128): use
+`--chunks 1 --ub 512` and compare against the chunk path's own ~0.012, not zero.
+Decode-only changes: `bench/run.py ppl --ub 1 --ctx 12288`. Keep perplexity at
+`-ub 512`.
 
 *Shipped tag*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches +
 CI) predates the GDN and decode-tile patches; the series is 7 and ships in the
-next tag. Its rows
-were measured under `balanced` with `-r 3` and are history only.
+next tag. Its rows were measured under `balanced` with `-r 3`, history only.
 
-*Gotchas*: perplexity stays at `-ub 512` - the 20.7 GiB per-layer embedding is an
-anonymous CPU buffer and `-ub 2048` with the packed 4-sequence batch caused a
-global OOM on 2026-12-14 (sway killed; the amdgpu errors were consequences). `run0`
-cannot exec a script under `/var/home` (rc=203) - use an
-absolute path with `sh -c` for inline writes, or install the TuneD profile in
-`/etc/tuned/profiles/`; tuned-ppd caches `ppd.conf` at start, restart it after an
-edit. `run.py` refuses to start while another bench runs. Traces are capped at
-16384. A bundle must not contain `libggml*` (LD_LIBRARY_PATH beats RPATH).
+*Gotchas*: perplexity stays at `-ub 512` - the 20.7 GiB per-layer embedding is
+an anonymous CPU buffer and `-ub 2048` with the packed 4-sequence batch caused a
+global OOM on 2026-12-14 (sway killed; the amdgpu errors were consequences, not
+a GPU hang). `run0` cannot exec a script under `/var/home` (rc=203) - use an
+absolute path with `sh -c`, or install the TuneD profile in
+`/etc/tuned/profiles/`; tuned-ppd caches `ppd.conf` at start. `run.py` refuses to
+start while another bench runs. Traces are capped at 16384. A bundle must not
+contain `libggml*` (LD_LIBRARY_PATH beats RPATH).
 
 Facts that are easy to re-derive wrongly:
 

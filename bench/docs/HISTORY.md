@@ -1108,3 +1108,18 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
 - Also found: `-ub 2048` with the 4-sequence batch caused a global OOM (sway was
   an OOM victim, not a GPU hang). Perplexity stays at `-ub 512`.
 - Evidence: `results/GDN-CHUNK-FUSION-2026-12-14.md`.
+
+## 2026-12-14: project-local OpenCode setup, and the loop contract enforced
+
+- The session now runs from the repo root (`.opencode/opencode.json`): `git
+  push` and `gh pr create/comment/review/merge` ask before running.
+- Skills moved project-local: `llama-bench-workflow` (prior art, loop, run.py
+  only, memory caps, KLD shape per path), `vk-tuning-loop`, `vk-pr-gate`; the
+  global `vk-*` copies were deleted (course/study skills stay global).
+- Loop agents added under `.opencode/agents/`: planner and reviewer read-only,
+  implementer edits/builds/correctness only, tester owns the GPU. `planner`
+  smoke-tested; config reloads live.
+- Reason: the 2026-12-14 GDN fusion iteration skipped prior art until after the
+  implementation and benchmarked before a reviewer accept. The contract in
+  `bench/docs/TUNING-ROLES.md` is now also encoded as skills/agents so the next
+  iteration starts from a plan and a fresh-context review.
