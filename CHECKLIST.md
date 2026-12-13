@@ -22,6 +22,48 @@ re-batching floor); one GPU owner; `rocprofv3` trace only at <= 16K; no 16K PPL
 order-reversed pairs; `BENCHMARKS.md` + README updated whenever work finishes;
 previous art checked before implementing (upstream PRs + `halo-box/strix-llama.cpp`).
 
+## 0. Stable benchmark setup — DO FIRST
+
+Settling the measurement harness is itself a win: it is what makes every later
+number comparable, and today running anything on HIP requires our container.
+
+- [ ] 0a. **Bundle the ROCm user-mode stack next to the binaries** (like
+      lemonade-sdk/llamacpp-rocm, or the ROCm Python wheels). The host has no
+      `/opt/rocm` and no system HIP libs, so a built `igpu` binary currently
+      cannot run outside `steambox` - that is a deliverable limitation, not just
+      friction. Measured closure of `libggml-hip.so`:
+      | piece | size |
+      |---|---:|
+      | `libLLVM.so` + `libclang-cpp.so` (only for `libamd_comgr`, Tensile JIT) | 167 MB |
+      | rocblas + hipblas + hip runtime + ROCr | ~180 MB |
+      | rocblas Tensile assets, **gfx1152 only** (150 of 4149 files) | 19 MB |
+      | hipblaslt | 5 MB |
+      ≈ 370 MB total. `bench/bundle_rocm.sh` -> `dist/rocm/lib` +
+      `rocm/lib/rocblas/library`, `RPATH=$ORIGIN/../rocm/lib`, validated by
+      running under `env -i`. The kernel driver is the host's, as it already is
+      for the container. Keep the container for **builds** (full toolkit) and for
+      **rocprofv3** (its own stack - the one case where it earns its keep). Pin
+      the ROCm version in the bundle and record it in `docs/RELEASE-igpu.md`;
+      re-validate after any driver/kernel update.
+- [ ] 0b. **One Python driver under uv** for the dev loop: a single
+      `bench/run.py` with PEP 723 inline metadata (`# /// script` /
+      `# dependencies = [...]`), subcommands `b abs`, `b pair`, `p`, `op`, `k`,
+      wrapping the same fixed flags and the same `results/runs/<TAG>/summary.tsv`.
+      Reason is correctness, not speed: the two harness failures so far were bash
+      argument bugs (`pkill` matching its own command line, a nested heredoc), and
+      the host python lacks numpy so GGUF reads had to go through the container.
+      Keep `kld_upstream.sh` and `check_igpu_release.sh` as bash - they are
+      release gates and proven.
+- [ ] 0c. **Evaluate llama-cpp-python** as a test vehicle, then decide. It vendors
+      its own llama.cpp and links either that or `LLAMA_CPP_LIB`, so binding it to
+      our worktree tests a *different* build than the one we ship, and its pinned
+      version drifts from ours. Current tests are CLI (`llama-bench`,
+      `llama-perplexity --save-all-logits/--kl-divergence`, `test-backend-ops`)
+      plus `llama-server` HTTP, which covers what we do. Recommendation: drive
+      `llama-server` over HTTP from Python (OpenAI-compatible) instead of binding,
+      and revisit only if a test genuinely needs in-process tensors/logits that
+      `--save-all-logits` cannot give.
+
 ## 1. Fusion as a technique, everywhere (prefill + decode) — ACTIVE
 
 Map and ranked candidates: `bench/results/FUSION-INVENTORY-2026-12-13.md`.
@@ -87,11 +129,9 @@ tuning stays in `main`/`igpu` as a patch.
 - [x] Indexer kernel: closed, near roof (40-46 % of the 2.45 TF f32 peak);
       harness kept in `bench/tools/ixbench`.
 - [x] Strix tree transfer: closed, do not adopt (slower prefill at every depth).
-- [ ] Optional maintenance: fold the four runners into one CPython driver
-      (`subprocess` argument lists, structured summary). **Not** for speed - the
-      tracing hit is per-dispatch inside the traced process (~11 % at 16K with
-      119k dispatches) and is language-independent. Only if bash quoting bugs
-      keep costing runs. `kld_upstream.sh` / `check_igpu_release.sh` stay. 
+- [x] Runner language: settled - see 0b (correctness, not speed; the tracing
+      hit is per-dispatch inside the traced process, ~11 % at 16K with 119k
+      dispatches, and language-independent). 
 
 ## 5. Release duties
 
