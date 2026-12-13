@@ -49,7 +49,7 @@ must never be parked "somewhere so we do not lose it".
 (`bench/run.py` for measurement, `bench/tools/*.py` for analysis), runnable with
 `uv run` and, when it grows dependencies, a PEP 723 inline block at the top. Bash
 survives only for (a) thin release gates that already work
-(`igpu_update.sh`, `build_igpu.sh`) and (b)
+(`igpu_update.sh`, `sync_upstream.sh`, `build_igpu.sh`) and (b)
 container-side glue that must run where `/opt/rocm` lives. Convert a shell
 script when you next touch it rather than rewriting it for its own sake. Two harness bugs came from shell argument
 handling (a `pkill` matching its own command line, a nested heredoc); that is the

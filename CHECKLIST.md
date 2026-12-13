@@ -16,8 +16,8 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 - [x] Host standard is the `gpu-first` TuneD profile (65 W ceiling, CPU 3.5 GHz),
       mapped onto PPD's `balanced`; `bench/host/`. Prefill +9-15 % over `balanced`.
 - [x] `suite --plan bench/suite.json` is the full bench: upstream master vs ours,
-      both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 16K/64K, and the
-      KLD pair matrix from saved logits.
+      both dual-backend, `pp2048` at 0/16K/64K/128K, `tg128` at 8K/16K/64K, and the
+      KLD pair matrix from saved logits; decode ladder 8K/16K/64K.
 - [x] Published: `BENCHMARKS.md` rebuilt from `cfg1214r5` (28 rows, `-r 5`,
       `gpu-first`), README headline and HANDOFF updated.
 - [x] 0c. Ported: `bench/tools/kld_gate.py` (base logits + `--floor`) and
