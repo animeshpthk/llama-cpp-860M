@@ -1,5 +1,14 @@
 # Our prefill loses 12 % with depth; theirs loses 3.4 %
 
+> **Correction (2026-12-13, later the same day).** The indexer attribution below
+> is wrong. The 4.13 ms/call figure it extrapolates came from a single trace whose
+> per-call times drift ~1.8x between runs; the same tag binary reads 2.16 ms/call
+> when traced back to back. Bucketing one trace by ubatch (36 depths, no cross-run
+> drift) puts the whole selection at 2.2 % of a 16K ubatch, and a tuned kernel is
+> worth ~1 % at 64K. The indexer is near its roof (40-46 % of the 2.45 TF f32
+> peak). Depth loss: ~51 % selection (indexer + top-k), ~6 % unexplained.
+> See `PREFILL-INDEXER-ROOF-2026-12-13.md`.
+
 Release binary `igpu-20261213` (HIP), Qwen4 IQ4_XS, q8_0 KV, `-r 3`.
 
 | depth | pp512 | pp2048 | pp4096 |
