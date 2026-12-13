@@ -40,12 +40,13 @@ shape="pp${pp}$([ "$tg" != 0 ] && echo "-tg${tg}")@d${depth}"
 
 one() { # bin label run
     local bin=$1 lab=$2 run=$3 log=$dir/$lab-$shape-$run.log
+    clk_probe_start
     # shellcheck disable=SC2086
     run_guarded "$log" distrobox enter steambox -- env \
         LD_LIBRARY_PATH=/opt/rocm/lib PATH=/opt/rocm/bin:/usr/local/bin:/usr/bin:/bin \
         "${GUARD[@]}" env "${BASE_ENV[@]}" "${extra_env[@]}" \
         timeout --signal=INT --kill-after=180s 1800 "$bin" -m "$MODEL" $(lb_flags "$depth" "$pp" "$tg" "$dev" "$reps")
-    local r=$?; echo $r >"$dir/.rc"
+    local r=$?; clk_probe_stop; echo $r >"$dir/.rc"
     local v; v=$(lb_parse "$log")
     echo "$lab ${v:-0 0}" >"$dir/.$lab-$run"
     echo "$v"
@@ -53,9 +54,9 @@ one() { # bin label run
 
 if [ "$mode" = "abs" ]; then
     read -r v sd <<<"$(one "$bin_a" abs a)"
-    echo "$tag $shape $dev reps=$reps sclk=$(sclk) -> ${v:-FAIL} ± ${sd:-}"
+    echo "$tag $shape $dev reps=$reps $CLK_STAT -> ${v:-FAIL} ± ${sd:-}"
     append_summary "$dir" "$tag" abs "$shape" "$dev" "$reps" "${v:-0}" "${sd:-0}" \
-        "$(basename "$bin_a")" "$(bin_sha "$bin_a")" "$(sclk)" "$note"
+        "$(basename "$bin_a")" "$(bin_sha "$bin_a")" "$CLK_STAT" "$note"
 else
     one "$bin_a" A 1 >/dev/null; one "$bin_b" B 1 >/dev/null
     one "$bin_b" B 2 >/dev/null; one "$bin_a" A 2 >/dev/null
@@ -72,6 +73,6 @@ PY
     append_summary "$dir" "$tag" pair "$shape" "$dev" "$reps" \
         "A=$a1,$a2" "B=$b1,$b2" "$(basename "$bin_a")/$(basename "$bin_b")" \
         "$(bin_sha "$bin_a")$( [ "$(bin_sha "$bin_a")" != "$(bin_sha "$bin_b")" ] && echo "/$(bin_sha "$bin_b")")" \
-        "$(sclk)" "$note"
+        "$CLK_STAT" "$note"
 fi
 rm -f "$dir"/.A-* "$dir"/.B-* "$dir"/.rc

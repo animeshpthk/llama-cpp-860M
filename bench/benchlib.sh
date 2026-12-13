@@ -35,6 +35,28 @@ lb_flags() {
 die() { echo "error: $*" >&2; exit 2; }
 
 sclk() { cat /sys/class/drm/card0/device/pp_dpm_sclk 2>/dev/null | grep '\*' | tail -1 | grep -oE '[0-9]+Mhz' || echo "-"; }
+
+# Sampling sclk *after* a run reports the idle clock (2.0 GHz here, vs 2.6-2.7
+# under load), which is useless for comparability. Sample during the run and
+# record the mean: a throttled run then shows up as a low mean instead of as an
+# unexplained 5 % drop in t/s.
+CLK_STAT="sclk -/-"
+clk_probe_start() {
+    CLK_FILE=$(mktemp)
+    ( while :; do
+        cat /sys/class/drm/card0/device/pp_dpm_sclk 2>/dev/null | grep '\*' | tail -1 | grep -oE '[0-9]+'
+        sleep 0.5
+      done ) >>"$CLK_FILE" 2>/dev/null &
+    CLK_PID=$!
+}
+clk_probe_stop() {
+    if [ -n "${CLK_PID:-}" ]; then kill "$CLK_PID" 2>/dev/null; wait "$CLK_PID" 2>/dev/null; fi
+    if [ -s "$CLK_FILE" ]; then
+        CLK_STAT=$(awk '{ s += $1; if ($1 > m) m = $1; n++ } END {
+            if (n > 0) printf "sclk %.0f/%d MHz", s/n, m; else printf "sclk 0/0 MHz" }' "$CLK_FILE")
+    fi
+    rm -f "$CLK_FILE"
+}
 gtt()  { awk '{printf "%.1f", $1/1e9}' /sys/class/drm/card0/device/mem_info_gtt_used 2>/dev/null || echo "-"; }
 
 # the tree a binary was built in: <worktree>/build/bin/<bin>
