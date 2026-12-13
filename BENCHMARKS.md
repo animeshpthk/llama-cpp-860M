@@ -67,6 +67,28 @@ Sparse does not change decode: 15.79 (dense) vs 15.95 (sparse) at 16K.
 | 4K KLD, sparse forced, vs dense | max 4e-6, top-p 100 % | n/a |
 | `test-backend-ops -o FLASH_ATTN_EXT` | 4532/4532 | 6156/6156 |
 
+## Harness validation rows, 2026-12-13 evening
+
+First runs through `bench/run.py` (bundle runtime, no container). Same fixed
+flags as above; each row names its command's tag in `results/runs/<TAG>/`.
+
+| build | shape | t/s | sclk max | command |
+|---|---|---:|---:|---|
+| stock 1.1.1 Vulkan0 | pp2048 @16K | 233.97 ±1.37 | 2629 MHz | `run.py b abs stock-1.1.1 <brew>/llama-bench 16384 --dev Vulkan0 --host` |
+| stock 1.1.1 Vulkan0 | pp2048 @64K | 150.66 ±0.92 | 2665 MHz | same with `65536` |
+| `igpu-20261213` ROCm0 | pp2048 @16K | 258.52 ±0.93 | 2639 MHz | `run.py b abs igpu-20261213 src/llama-igpu/build/bin/llama-bench 16384` |
+| `igpu-20261213` Vulkan0 | pp2048 @16K | 256.06 ±1.45 | 2658 MHz | same with `--dev Vulkan0` |
+| `igpu-20261213` ROCm0 | pp2048 @0 | 324.71 ±1.16 | 2648 MHz | same with depth `0` |
+
+What these rows say: stock reproduces its release-day value (233.97 vs 234.9)
+and loses **35.6 %** from 16K to 64K; HIP and Vulkan agree to 0.9 %; the bundle
+runtime and the container agree to 0.4 % (`run.py ... --container`: 257.58).
+The two igpu 16K rows are ~6 % below the release-day 274/270 in this session;
+the box had been at full load for an hour (20-minute build before the runs), and
+the in-run mean clock is diluted by the model load, so use the max column to
+compare sessions and do not read the 6 % as a regression. `pp2048` at depth 0 is
+324.7, which is why depth must be stated with every prefill number.
+
 ## How these were measured
 
 Canonical entry point: `bench/run.py` (fixed flags, in-run clock sampling, one

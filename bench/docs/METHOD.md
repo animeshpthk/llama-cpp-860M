@@ -160,6 +160,19 @@ traps below.
 
 ## Known measurement traps
 
+- **The recorded mean sclk is diluted by the model load.** The sampler runs for
+  the whole process, and the load phase sits at the idle clock, so a 16K run that
+  spends 20 s loading then 70 s at 2.6 GHz reports a mean near 2.25 GHz. Compare
+  the `sclk max` column across sessions; do not convert a mean-clock difference
+  into a performance difference.
+- **A bundle must not contain the backend.** `LD_LIBRARY_PATH` is searched before
+  the binary's `$ORIGIN` RPATH, so a copied `libggml-hip.so` in the bundle's
+  `lib/` shadows a freshly built one and env gates look inert (measured
+  2026-12-13: the GDN chunk gate "did nothing" for 20 minutes). The bundle holds
+  only the ROCm runtime.
+- **`test-backend-ops` prints one row per case**, and a case filter is a regex on
+  the params text. `run.py op` refuses an ambiguous match; pass `--case` with the
+  full `a=1,b=2` string you mean.
 - Per-call times from a single trace drift ~1.8x between trace runs. Do not
   window a trace by time; bucket it by ubatch (`tools/trace_bins.py`), which
   yields one row per depth inside one run.

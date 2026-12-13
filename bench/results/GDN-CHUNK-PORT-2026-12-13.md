@@ -88,3 +88,27 @@ Two traps found while porting:
   --kl-divergence`: mean KLD -0.000009 +- 0.000000, max 0.000001, 99.9 % 0.000000,
   same top-p 100.000 %, PPL 5.950622 vs 5.950698. Compare the accepted sparse-FA
   gate at mean -4e-6 / max 4e-6 / top-p 100 %.
+
+## Re-validated through `bench/run.py` (2026-12-13)
+
+The patch is the checklist-0b smoke test for the new harness. All three
+subcommands reproduce the recorded numbers on `src/llama-gdn/build/bin`:
+
+| command | result |
+|---|---|
+| `run.py op ... GATED_DELTA_NET --case "head_count=32,head_size=128,n_seq_tokens=512" --env GGML_GDN_CHUNK=0` | 3990.8 us/run |
+| same with `--env GGML_GDN_CHUNK=1` | 1289.5 us/run (3.1x) |
+| `run.py k ... --env-base GGML_GDN_CHUNK=0 --env-test GGML_GDN_CHUNK=1` | mean -0.000009, max 0.000001, top-p 100.000 % |
+
+16K e2e smoke (`run.py b abs ... 16384 --reps 2`, bundle runtime): 246.5 off at
+2216 MHz mean sclk, 264.2 on at 2321 MHz. The spread is the clock, not the flag;
+these are smoke rows, not a paired measurement (the paired numbers above stand).
+
+Two harness bugs this smoke found, both fixed:
+
+- `bundle` used to copy `libggml-hip.so` into its `lib/`, and `LD_LIBRARY_PATH`
+  beats the binary's `$ORIGIN` RPATH, so every "bundle" run silently loaded an
+  older backend: the env gate appeared to do nothing. The bundle now denies
+  `libggml*`, `libllama*`, `llama-*` (`tools/rocm_closure.py`).
+- `run.py op` parsed the first `OP(` row in the log; `test-backend-ops` prints
+  one row per case. It now requires a unique match on `--case`.

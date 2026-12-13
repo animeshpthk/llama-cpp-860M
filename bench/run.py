@@ -442,9 +442,14 @@ def cmd_op(args) -> None:
     rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
     if rc != 0:
         die(f"op bench failed, see {log}")
-    line = next(
-        (ln.strip() for ln in Path(log).read_text().splitlines() if args.op + "(" in ln), ""
-    )
+    rows = [ln.strip() for ln in Path(log).read_text().splitlines() if args.op + "(" in ln]
+    if args.case:
+        rows = [ln for ln in rows if args.case in ln]
+    if not rows:
+        die(f"no {args.op}( row matched --case {args.case!r} in {log}")
+    if len(rows) > 1:
+        die(f"{len(rows)} {args.op} cases matched; pass --case to select one (see {log})")
+    line = rows[0]
     m = re.search(r"([0-9.]+) us/run", line)
     if not m:
         die(f"could not parse a us/run value from {log}")

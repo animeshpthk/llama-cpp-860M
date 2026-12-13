@@ -51,6 +51,12 @@ DENY = (
     "libvulkan.so",
     "libdrm.so",
     "libdrm_amdgpu.so",
+    # the build's own libraries are resolved next to the binary (RPATH $ORIGIN);
+    # copying them here makes LD_LIBRARY_PATH shadow a freshly built backend
+    "libggml",
+    "libllama",
+    "llama-",
+    "test-backend-ops",
 )
 SEEDS = (
     "llama-bench",
