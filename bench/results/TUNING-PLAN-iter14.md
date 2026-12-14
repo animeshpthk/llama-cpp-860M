@@ -79,6 +79,56 @@ The table is the ranking. It must settle four questions with numbers:
   16K** (which they do not today, see below) to be built.
 - A4 is already dead (see below).
 
+## Step 0 result (2026-12-15) — the gate passes, the target splits, and the "4.2 ms gap" dies
+
+Shipped binary `fb7c8e979`, clean, `tg128` at 8192 and 16384, 128 token-bins each,
+no profiler on the e2e arms (`results/TUNING-EVIDENCE-iter14-step0.md`).
+
+| | 8K | 16K | ratio |
+|---|---:|---:|---:|
+| traced kernel sum | 44.409 | 44.931 ms/token | +0.522 |
+| kernels/token | 2205 | 2204 | — |
+| published `tg128` | 44.46 | 44.88 ms | — |
+
+**The preparation pair is two different consumers, and only one of them scales.**
+
+| kernel | calls/token | 8K | 16K | ratio | owner (from the trace's own neighbourhood) |
+|---|---:|---:|---:|---:|---|
+| `k_get_rows<32, …dequantize_q8_0>` | 20 | 0.557 | **1.067** | **1.92** | `rms_norm_mul_rope → k_get_rows → fill → lightning_indexer`: the **indexer's K** |
+| `dequantize_block_q8_0_f16<true,true>` | 20 | 1.006 | 1.077 | 1.07 | immediately before `flash_attn_tile`: the **sparse tile's listed rows** |
+| `lightning_indexer_kernel_vec` | 10 | 0.195 | 0.351 | 1.80 | the indexer itself |
+| `flash_attn_mask_to_sparse_indices` | 10 | 0.042 | 0.044 | — | index compaction |
+| `flash_attn_tile` | 10 | 0.701 | 0.702 | 1.00 | the sparse attention |
+
+So the 8K→16K delta of +0.522 ms is **the indexer preparation chain**: `k_get_rows`
+alone is +0.511. Every weight-bound matvec is flat (ratio 1.00), which is what a
+streaming kernel should look like.
+
+**Consequences for this plan.**
+
+1. **A1 passes its gate but its ceiling halves.** The sparse-tile conversion is
+   **1.077 ms/token, flat** → A1 is worth **≈2.4 % at 16K and 2.2 % at 64K**, not
+   the 4.3 % the plan's arithmetic gave. Still above the 2 % bar, but only just.
+2. **A new, better sibling appears: A1b.** The indexer's own K preparation is
+   1.067 ms/token at 16K and **scales with depth** (0.557 at 8K), i.e. ~4.3 ms at
+   64K ≈ **8.7 %**. Same mechanism family (read the quantized block where the
+   consumer is), different consumer, and the one with the depth profile.
+3. **A1b is probably not kernel work.** `lightning-indexer.cu:579-587` already
+   instantiates `GGML_TYPE_Q8_0` (plus Q4_0/Q4_1/Q5_0/Q5_1/F8_E4M3/BF16/F32) for
+   the vector kernel, so the q8_0→f32 pass is issued *upstream in the graph*.
+   The implementer must locate the `get_rows`/cast site and report it before
+   changing anything; if it is a graph-level type propagation the fix is small.
+
+**Correction to this plan's own "next if it fails" item 4a, and to
+`DECODE-BUDGET`: the ~4.2 ms dispatch gap does not exist.** With tracing on, the
+wall reads 50.77 / 51.34 ms/token while the kernels sum to 44.83 / 45.33 — a
+11.7 % "gap" that is **profiler serialisation** (~2.7 µs per dispatch over 2204
+kernels). Two independent checks agree: the traced kernel sum already equals the
+*real* wall (44.93 vs 44.88), and HIP graphs on/off was 1 % (20.51 vs 20.31 t/s).
+So the real per-dispatch cost is ≈1 %, not 9 %, and **fusion is not a lever** —
+which also means decode's remaining time is kernel time, and the only way down is
+fewer bytes or fewer kernels *in the same proportion*.
+
 ## Prior art
 
 Checked at planning time, 2026-12-15. **Three of the four mechanisms are merged
