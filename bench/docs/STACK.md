@@ -21,8 +21,9 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 6 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
 | 7 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
 | 8 | `_fq` (shipped `fb7c8e979`) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
+| 9 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=0` | decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K | bit-exact (`ppl --ub 1` identical) | **no PR** (sparse complement of the merged dense tile-quant) |
 
-Backend split: Vulkan carries 2, HIP carries 6. Six of the eight are device or
+Backend split: Vulkan carries 2, HIP carries 7. Seven of the nine are device or
 kernel-shape work; two (5, 6) are algorithmic.
 
 ## 1. `vulkan-fa-kv-dequant-transpose` — MERGED as `51071835c` (was PR #34371)
@@ -107,6 +108,15 @@ kernel-shape work; two (5, 6) are algorithmic.
 - **Effect**: decode +9.9 % (8K), +10.6 % (16K), +8.0 % (64K); `quantize_q8_1` 57 946 → 20 595 launches, kernels/token 2204 → 1912, matvec mean 75.9 → 68.2 µs/call. Bit-exact: `ppl --ub 1 --ctx 12288` reads 6.3359 ± 0.10017 on both arms with identical per-chunk values.
 - **Gate**: `GGML_CUDA_MMVQ_FQ` — 0 off (default), 1 Q8_0+Q6_K, 2 +Q4_K/Q5_K wide (the shipping stage), 3 +IQ types.
 - **Upstreamability**: a new RDNA3.5-gated kernel, so it needs its own PR after it ships and gates here; credit strix for the original.
+
+## 9. `hip-fa-sparse-quant-kv` — ours, patch 9 (decode)
+
+- **Files**: `ggml/src/ggml-cuda/fattn-tile.cu`, `fattn-tile.cuh`, `fattn.cu` (+4: alloc size), the tile-instance generator, `tests/test-backend-ops.cpp`, plus 8 generated `fattn-tile-instance-q8_0_q8_0-*.cu`.
+- **Mechanism**: at decode (`Q->ne[1] <= 2`) with a q8_0 K/V cache, the sparse tile loader reads the `block_q8_0` rows where the sparse indices point instead of running `k_get_rows` + `dequantize_block_q8_0_f16` into an f16 scratch first. Bit-exact: same `__hmul2` operands and rounding as the row converter.
+- **Effect**: decode +1.93 / +1.14 / +1.40 % at 8K / 16K / 64K (shipped-config pairing, 3 order-reversed rounds), +2.50 / +1.44 / +1.20 % on the `_fq`-off pairing. Accounting: -1.086 ms/token of conversion, +0.404 ms of in-tile dequantisation, net 0.68 ms.
+- **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).
+- **Memory**: not demonstrated. The f16 scratch is per FA node; the all-layers hypothesis (~2.7 GiB at 128K) is refuted by the GTT sign, the one-buffer case (~134 MB) is below the sampler noise.
+- **Upstreamability**: the combination the merged dense tile-quant work left out ("sparse stays FP16 only"); needs a `61-virtual` compile check for the `!FAST_FP16_AVAILABLE` sibling before submission, and the gate dropped or made compile-time.
 
 ## Rules this stack follows
 

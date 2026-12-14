@@ -7,3 +7,4 @@ hip-sparse-tile-rdna.patch
 hip-gdn-chunk-rdna35.patch
 hip-fa-decode-tile-rdna35.patch
 hip-mmvq-fq-rdna35.patch
+hip-fa-sparse-quant-kv.patch
