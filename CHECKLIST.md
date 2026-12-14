@@ -32,9 +32,12 @@ ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
 ## 3. Decode tuning — after the collapse fix (7th patch)
 
 HIP decode now reads 20.33 / 20.03 / 18.32 t/s at 8K/16K/64K against Vulkan's
-21.28 / 20.92 / 19.18: a consistent 4-5 %, not the old 15 %/55 %. The residual is
-the intrinsic vector-kernel gap and the non-attention kernels
-(`results/DECODE-FA-GATE-2026-12-13.md`).
+21.28 / 20.92 / 19.18: a consistent 4-5 %, not the old 15 %/55 %.
+
+**The residual is not attention.** At 16K a decode token is **82.5 % MMVQ (~555
+single-row matvec launches), 6.1 % quantize, 1.7 % attention, 3.2 % everything
+else** (`results/DECODE-BUDGET-2026-12-14.md`); the sparse tile is already the
+decode kernel. Order the work 3a → 3b → 3c, with 3f/3e as fallbacks.
 
 - [ ] 3a. `_fq` split: halve the type-8 matvec launches (28,420 -> 14,210).
 - [ ] 3b. Grouped single-column matvecs sharing one activation read.
