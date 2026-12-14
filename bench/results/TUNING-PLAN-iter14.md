@@ -487,6 +487,24 @@ one-sample **128K pair** after the matrix, and decide on the depth curve rather
 than on the 16K row alone. A rejection at 16K that turns into a real gain at 64K+
 is not a rejection; a flat 1.5 % everywhere is.
 
+### Amended accept criteria (2026-12-15, owner decision)
+
+The original 2 % bar is a **speed** bar. A1 is judged on three things, in this
+order:
+
+1. **No harm**: bit-exact (`ppl --ub 1 --ctx 12288`, full digits) and no
+   regression at 8K, 16K, 64K or the 128K pair, in both pairings.
+2. **Work removed**: `dequantize_block_q8_0_f16` **absent** from the `on` trace
+   and kernels/token down by ~40.
+3. **Capacity returned**: the f16 K/V scratch is no longer reserved — ≈336 MB at
+   16K, ≈1.34 GB at 64K, ≈2.7 GB at 128K, i.e. **≈0.9 serving slots at any
+   depth** (KV is ~360 MB/slot at 16K, ~1.44 GB at 64K).
+
+A speed gain ≥2 % at 16K is now a *bonus*, not the gate. A flat 1.5 % with (1)–(3)
+satisfied is an **accept**; a flat 1.5 % with any depth regression, or with the
+conversion still in the trace, is a reject. See `TUNING-ROLES.md` "What counts as
+an accept".
+
 ## Accept criteria
 
 1. **A1: ≥ 2 % paired e2e decode at 16K**, median of 3 order-reversed rounds,

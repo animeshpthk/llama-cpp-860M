@@ -52,6 +52,30 @@ The loop is a state machine, not a one-way chain:
 Never skip a state to save time: testing an unaccepted diff wastes the one GPU
 owner, and implementing a plan the reviewer would reject wastes the next round.
 
+## What counts as an accept (2026-12-15)
+
+The numeric bars in a plan ("≥2 % e2e") are **speed bars**, and they exist to stop
+us carrying risk for noise. They are the wrong currency for a patch that does not
+buy speed at all. A patch may be accepted **below the speed bar** when all of the
+following hold, and the reason is written down in the plan and the evidence:
+
+1. it is **bit-exact** (`ppl --ub 1` identical, or the memcmp/equality check the
+   change admits), so numerics cannot have moved;
+2. it **strictly removes work** — fewer kernels, fewer bytes, or less memory — so
+   the speed effect can be flat but cannot be a regression at any measured depth;
+3. it **frees capacity that something else is waiting on**: GTT/VRAM headroom (a
+   serving slot, a context length, a larger ubatch) or launch budget.
+
+Why: once speed is capped the remaining levers are capacity and launches, and a
+neutral patch that returns memory is a free win carried at the cost of one gate and
+one rebase. The A1 case (2026-12-15) is the worked example: ~1.5 % speed, but it
+stops reserving a whole-cache f16 K/V scratch that is **~0.9 serving slots at any
+depth** (336 MB at 16K vs 360 MB/slot; 1.34 GB at 64K vs 1.44 GB/slot).
+
+This is an **exception with conditions**, not a lower bar: a patch that merely
+fails to win, without being bit-exact, without removing work, or without returning
+capacity, is still a reject.
+
 ## Subagent execution (2026-12-12)
 
 Roles may be executed by subagents, with one hard rule: **the GPU has exactly
