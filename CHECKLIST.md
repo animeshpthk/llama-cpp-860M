@@ -7,215 +7,223 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-14: `_fq` is shipped as patch 8 (`fb7c8e979`); iter13 (concat tile)
-was rejected and deleted — prefill at `-ub 512` has no remaining ≥2 % item; **iter14
-(decode stack, §1) — A1 reviewed and accepted, perf matrix next** — two decode traces before any code, because the
-K/V-conversion cost the plan rests on is attributed three ways in our documents; benchmarks deliberately deferred._
+_State 2026-12-15: iter14 (decode A1 — q8_0 K/V in the sparse tile) reviewed and
+**accepted**, matrix running; A1 ships as patch 9 if it holds. **Decode is
+capping out**; the plan is **prefill (iter15) first, multi-stream serving after**.
+Benchmarks deliberately deferred (§10)._
 
-## 0. `_fq` shipped (2026-12-14)
+## 0. Shipped
 
-`fb7c8e979`, `patches/hip-mmvq-fq-rdna35.patch`, manifest row `no-pr`, stage 2
-(`GGML_CUDA_MMVQ_FQ=2`). Decode +9.9 / +10.6 / +8.0 % at 8K/16K/64K, bit-exact,
-prefill null. Details in `bench/docs/STACK.md` §8 and `HISTORY.md`. Benchmarks
-refresh (bottom of this file) still owes the full-suite rows.
+`_fq` as patch 8 (`fb7c8e979`, `patches/hip-mmvq-fq-rdna35.patch`, `no-pr`,
+`GGML_CUDA_MMVQ_FQ=2`): decode +9.9 / +10.6 / +8.0 % at 8K/16K/64K, bit-exact,
+prefill null. Series is 8 patches on upstream `467be7e230`; details in
+`bench/docs/STACK.md` and `HISTORY.md`.
 
-## 1. Decode — the stack, measured as one unit with leave-one-out
+Pending as patch 9: **A1** (`GGML_CUDA_FA_SPARSE_QUANT_KV`) — see §1.
 
-After `_fq`, a 16K token is 44.9 ms against a ~33–36 ms byte floor (≈3.4 GB/token
-at 88–100 GB/s). Remaining items are each 1–4 %, i.e. at the noise floor
-individually. Method: one binary, all gates on, **one leave-one-out arm per
-candidate** (N+1 arms), 3 order-reversed rounds, keep only if the marginal effect
-is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
+## 1. Decode — capping out
 
-- [ ] **`_fq` at k = 4096** (currently declined by the `ne10 > 2048` rule). Stage 1
-      showing *zero* gain says the big Q8_0 attention calls are exactly the
-      declined ones. ~+2–3 %, bit-exact, one-line threshold test.
-- [ ] **KV read natively in the *tile* kernel.** `fattn-tile.cu:73-74` is
-      f16/f16-only and falls back to converting K/V (`dequantize_block_q8_0_f16`
-      ≈1.07 ms/token at 16K), while `fattn-vec.cuh` already instantiates **Q4_0
-      and Q8_0** for both K and V with on-the-fly dequant. Port those
-      instantiations to the tile path. q8_0 is quality-neutral; q4_0 halves bytes
-      again and is a **separate arm with its own gate: our q4_0 vs stock q4_0**
-      (never q4_0 vs q8_0 — AGENTS rule 1: the KV type is part of the config, and
-      the 0.0307 q8->q4 row is context, not a gate). This is the item that
-      *improves with depth*.
-- [ ] **Norm into the matvec prologue** (strix `mmvq_kq_group_rms_norm_ok`):
-      0.4 ms/token of norm + ~100 launches. ~+1.3 %.
-- [ ] **rope/cpy/`k_bin_bcast` into consumers**: ~+1–2 %.
+16K is 44.9 ms/token against a ~33–36 ms byte floor. The block ledger
+(`TUNING-EVIDENCE-iter14-step0.md`): **matvec 36.83 ms (82 %) at 92 GB/s = 90 % of
+the 102 measured**, non-matvec 8.1 ms. Every matvec is depth-flat (ratio 1.00
+8K→16K), so there is no locality win to chase: 1 MB of L2 against 3.4 GB/token.
+
+- [x] **A1 — q8_0 K/V read in the sparse tile** (removes the
+      `k_get_rows`+`dequantize_block_q8_0_f16` pair, 20 calls/token, 1.077 ms flat
+      = 2.4 %). Reviewed and **accepted**; diff 5 files +340/−31 + 8 generated TUs.
+      Numeric claim comes only from `ppl --ub 1 --ctx 12288` full digits — NOT from
+      `4536/4536`, which is a 5e-4 NMSE-vs-CPU check. Pre-registered: enabling the
+      gate also drops the whole-cache f16 scratch (**≈336 MB at 16K, ≈1.34 GB at
+      64K**), so a 64K delta above 2.4 % is the scratch, not the kernel.
+- [ ] **After A1 there is no ≥2 % decode kernel item left.** The survivors are
+      sub-bar and recorded, not shipped: `_fq` at k=4096 (ceiling 0.3–1.0 %; **A2
+      was never implemented** — `MMVQ_FQ=4` clamps to stage 0), norm-in-matvec
+      (0.4 ms, killed: iter10 found no eligible norm edge on Qwen4), rope/cpy
+      folding (~80 % already upstream).
 - [ ] **A1b — the indexer's K gather is F32-only by construction.** Two
       `ggml_get_rows` per attention layer on the q8_0 indexer K cache
       (`llama-memory-hybrid-idx.cpp:587-610`, `qwen4exp.cpp:925-961`); only the
-      pooled half scales with depth (`n_pool = ceil(n_kv/kpool)`), 1.07 ms/token
-      at 16K → ~4.3 at 64K. `ggml_get_rows` is F32-only by design
-      (`ggml.c:4084-4088`), so the fix is a type-preserving block-copy gather
-      (34 B/row vs 34 read + 512 write) or a row-index list in
-      `lightning_indexer` — core `ggml`, own CPU reference. The depth-scaling
-      item on the decode side.
-- [ ] **Multi-slot throughput is untested, and it is a different question.** All
-      numbers above are single-stream latency. With `llama-server -np N`, one
-      decode step reads the weights once for N tokens, so *aggregate* throughput
-      should scale ~N× while per-stream latency stays ~45 ms. Cost is KV only:
-      ~22 KB/token/slot (41 layers x 2 KV heads x 128 x 2 x 1.06 B), i.e. 182 MB
-      per 8K slot, 364 MB per 16K slot; with ~19.1 GB of weights in a 22.35 GiB
-      pool that is ~10 slots at 8K or ~5 at 16K. Crossover to compute-bound is
-      around N = 4-8 (the `n=8` op case is 1.19 TF). Needs a server-mode
-      benchmark, which the harness does not have yet (see §5).
-- [ ] vLLM/SGLang: not a near-term lever. Both need PyTorch built for ROCm with
-      `PYTORCH_ROCM_ARCH=gfx1152` (no official wheel) and their FA kernels target
-      CDNA, not RDNA3.5. Revisit only if serving throughput on *this* box ever
-      matters more than single-stream.
+      pooled half scales (`n_pool = ceil(n_kv/kpool)`): 1.07 ms/token at 16K,
+      ~4.3 at 64K, i.e. the 8K→16K depth delta is 98 % this. `ggml_get_rows` is
+      F32-only by design (`ggml.c:4084`), so the fix is a type-preserving block
+      copy (34 B/row instead of 34 read + **512 write**) or a row-index list in
+      `lightning_indexer` — **core `ggml`**, own CPU reference. The one
+      depth-scaling decode item; needs its own plan.
+- [ ] **128K decode exists now** (r=1, two samples): **15.65 / 16.27 t/s**
+      (63.9 / 61.5 ms), no OOM, clocks up. Depth growth +7.9 ms (16K→64K) and
+      +4.6 ms (64K→128K) — no knee, and the matvec stays flat by subtraction
+      (traces cap at 16384). Provisional row for §10.
+- [ ] vLLM/SGLang: not a near-term lever (no PyTorch ROCm wheel for gfx1152; FA
+      kernels are CDNA-shaped). Revisit only if serving on this box matters more
+      than single-stream.
 
-- [ ] Measurement note: HIP graphs **are** replaying (no "disabling CUDA graphs"
-      line; on 20.51 vs off 20.31), so the residual per-launch gap is GPU-side and
-      only kernel-count reduction helps.
+## 2. Prefill — the next iteration (iter15)
 
-## 2. Prefill — what is actually left (iter13 closed, negative)
+`pp2048@16K` = **296.3 t/s** at `-ub 512` (3.375 ms/token), 256.8 at 1024, 241.3
+at 2048. Ledger: attention 0.85 (25 %), other matmuls 1.08 (32 %, ~90 % of roof),
+**expert matmul 0.48 (14 %, ~30 % of the 5.8 TF ceiling)**, GDN 0.25 (7 %), rest
+0.7.
 
-`pp2048@16K` on the shipped 8-patch binary: **296.3 t/s** at `-ub 512`, 256.8 at
-1024 (−13.3 %), 241.3 at 2048 (−18.6 %). Per-token 3.408 → 3.712 ms at 1024.
+**`-ub` is not at its natural optimum — one config row is in the way.** Bigger
+ubatch = the same weight bytes serve more tokens; that *does* happen (the dense
+`Q8_0` tile gains 0.123 → 0.092 ms/token, and the rest of the graph gains
+0.211 ms/token at 1024). It loses because `IQ4_XS J = 32` costs **+0.470**
+ms/token. So `-ub 512` is best *today because of that row*, not because of the
+hardware. Real ceilings are `-b` (default 2048, so `-ub` cannot exceed it) and
+memory (compute buffer 510 MiB at 512 → 2039 at 4096).
 
-**The concat was not the problem, and the tile is deleted.**
-`results/CONCAT-TILE-2026-12-14.md` has the evidence: PR #28303's tile is 1.7×
-on the one call per ubatch it admits (not 3×), even perfect coverage caps at
-**1.0 %** of `-ub 512`, and at `-ub 1024` it makes the 30 remaining old-path
-copies 4.8× slower, for **−9.0 %** e2e. The old attribution (concat = 57 % of the
-penalty) came from the pre-`_fq` trace and does not reproduce: the copy is
-0.083 → 0.112 ms/token, **9.5 %** of the +0.304 ms/token gap.
-
-- [ ] **`-ub 512` has no remaining ≥2 % prefill item in the trace.** The largest
-      line is the dense MoE tile, which already improves per token with ubatch;
-      concat 2.4 %; attention/GDN/norm/quantize flat. Treat "prefill is done at
-      `-ub 512`" as the current position until a new profile says otherwise.
-- [ ] **IQ4_XS `J = 32` is the whole ubatch penalty** (why, with the call counts:
-      `results/UBATCH-PENALTY-2026-12-14.md` — 3120 calls at 3.12 ms become
-      1560 at 12.50 ms, i.e. 2× the time per column for the same work, at
-      176 → 248 VGPRs with no spills; the rest of the graph *gains* 0.211
-      ms/token) (0.475 → 0.945 ms/token,
-      +155 % of the net gap). It is iter13's Change B: a config row giving
-      `J = 32` the 256-thread/I = 128 tile instead of the 128-thread/I = 64 one,
-      or capping `J` at 16 for IQ4_XS. Op-level only, target ≥1.8× at
-      `ncols = 32` with no loss at 16. **It cannot move the shipped `-ub 512`
-      number**, so it is only worth doing if larger ubatches are ever wanted —
-      and raising ub is worth 13-19 % today, so the ceiling is a *recovery*, not
-      a gain.
-- [ ] Eliminating the concat (conv reads state + x with an offset) has a **1.0 %**
-      ceiling at `-ub 512` and a §2a failure precedent: not worth the interface
-      change. Do not re-propose without a new profile.
+- [ ] **Step 1 (10 min, op-level, no model load): the `J = 32` config row.**
+      `MUL_MAT_ID` at ncols 16/32/64 with the 256-thread/I=128 row substituted for
+      IQ4_XS. **Target ≥1.8× at ncols 32, no loss at 16; below 1.5× do not carry.**
+      Evidence: `results/UBATCH-PENALTY-2026-12-14.md` — 3120 calls at 3.12 ms
+      become 1560 at 12.50 ms for the same token count (2× per column), 176 → 248
+      VGPRs, no spills.
+- [ ] **Prediction to falsify:** with the row fixed, **`-ub 1024` is ~6 % *faster*
+      than 512**, not 13 % slower, and `-ub 2048` (64 cols/expert, the same tile
+      serving 4× the tokens) may be better still. If it does not come out that
+      way, the ladder explanation is wrong and the ubatch work must be re-derived
+      before any kernel work.
+- [ ] **Then the expert-tile access pattern (§3a)** — 16 rows loaded in one
+      coalesced sweep. Recoverable at `-ub 512` is ~+9 % (0.48 → 0.16 ms/token);
+      more at larger ubatch. This is the only structurally deficient block.
+- [ ] **What is *not* worth it:** the concat (0.083 → 0.112 ms/token, 9.5 % of the
+      ubatch gap; perfect fix caps at 1 % — iter13 rejected, tile deleted), and
+      `-ub 512` has no other ≥2 % item (`results/CONCAT-TILE-2026-12-14.md`).
+- [ ] **Vision-side prefill (only if image throughput matters): image tokens
+      prefill at 4.78 ms/token vs 3.38 for text** (209 vs 296 t/s) — ≈1.4 s per
+      image, *bigger than the whole ViT attention* (0.78 s) and it is our FA code.
+      Unknown split between the 2D non-causal mask and the 1024-vs-2048 batch
+      size: one arm (text prefill at ~1024 tokens, with and without a mask)
+      settles it.
 
 ## 3. Kernel layout and instruction work (math-neutral, no model change)
 
-These reorder or re-address the same values; the output stays bit-identical, so
-throughput and an equality check are the gates, not KLD.
+- [ ] **(a) Expert-tile access pattern** — 16-row expert tile loaded in one
+      coalesced sweep (vector loads + LDS staging) instead of strided per-row
+      walks. Pure code, bit-identical, so throughput and equality are the gates.
+      **This is iter15's second step** (see §2).
+- [ ] (b) load-time repack into a blocked layout, and (c) an on-disk tiled format,
+      only if (a) proves the layout is binding. (c) is the only one that touches
+      the model file and cannot go upstream as-is.
+- [ ] **Library knobs** (cheap, no build): rocBLAS/Tensile is 5.1 % of prefill
+      kernel time at `-ub 512`. A/B `ROCBLAS_USE_HIPBLASLT=1`,
+      `GGML_CUDA_FORCE_CUBLAS=1`, `GPU_MAX_HW_QUEUES`.
+- [ ] **Codegen is not the first lever**: hot matvecs show VGPR 16–72, `wg_x = 32`,
+      no LDS/scratch — not occupancy-starved. `__launch_bounds__` only after
+      tile/access work.
 
-- [ ] **Expert-tile layout — three different things, all math-neutral** (the same
-      values, reordered; the output stays bit-identical, so KLD is not the gate,
-      throughput is):
-      - **(a) kernel access pattern.** Have the matmul load a 16-row expert tile
-        in one coalesced sweep (vector loads + LDS staging) instead of strided
-        per-row walks. Pure code, no format change, bit-identical. **Try this
-        first** — it is instruction work, exactly as it sounds.
-      - **(b) load-time repack** into a blocked layout (the pattern `repack.cpp`
-        uses on CPU). Still no new file, but costs load time and, unless done
-        in place, RAM for the copy.
-      - **(c) on-disk tiled format** (quantizer + new ggml type) only if (a) and
-        (b) show the layout is the binding constraint. This is the only one that
-        touches the model file, and the only one that cannot go upstream as-is.
+## 4. Vision / mmproj — measured 2026-12-15 (`results/MMPROJ-PROBE-2026-12-15.md`)
 
-- [ ] **Library / runtime knobs** (cheap, no build; the share is small but real):
-      rocBLAS/Tensile (`Cijk_*`) is **5.1 %** of prefill kernel time at `-ub 512`
-      (3053 of 59 361 ms, 5600 kernels) and 4.5 % at 1024. A/B
-      `ROCBLAS_USE_HIPBLASLT=1` (the tree's own `mmq.cu:472` comment notes
-      rocBLAS/Tensile performs poorly and hipBLASLt better on CDNA3) and
-      `GGML_CUDA_FORCE_CUBLAS=1` (does the library beat our kernels at the dense
-      f32 shapes?). Also `GPU_MAX_HW_QUEUES` for submission.
-- [ ] **Codegen is not the first lever**: the hot decode matvecs already show
-      VGPR 16–72, `wg_x = 32`, no LDS and no scratch in the traces (e.g.
-      `mul_mat_vec_q<Q8_0>` 16 VGPR, `_fq<8,16>` 40, `kq_wide<Q14>` 72), i.e. not
-      occupancy-starved. Try `__launch_bounds__` only after the tile/access work,
-      and read VGPR/LDS from the trace to check the effect.
+On GPU by default and worth it: encode **2050 ms** vs 6617 ms on CPU
+(`--no-mmproj-offload`); prefill 209 vs 102 t/s. Encode is **2.0 ms/image token**
+and the model floor is **1024 tokens** (cap 2116 by default). `-ub 4096` is
+unusable on this box (clamped to 2048 by `-b`; compute buffer 510 → 2039 MiB, then
+the 861 MiB mmproj allocation OOMs).
 
-## 4. Model experiments (they change the file, and they multiply with the kernels)
+- [ ] **Encoder is at 12 % of its own roofline**: ~1.01 TFLOP per image ⇒ ~233 ms
+      floor at the measured 4.34 TF, vs **1962 ms** measured. Composition: ViT
+      attention `flash_attn_ext_f16<72,72,64,1>` 780 ms (40 %), rocBLAS `Cijk_*`
+      489 (25 %), conv-as-`k_bin_bcast op_add` 205 (10.5 %), `rope_vision` 156
+      (8 %), **f32→bf16 narrowing 133 (6.8 %)**, gelu 77, norm 30.
+- [ ] **D=72 → tile attention.** The tile kernel *has* a D=72 F16/F16 instance
+      (`fattn-tile.cu:129`), but the selector sends 40/72 to `NONE`→vec
+      (`fattn.cu:863`, MMA needs `DKQ % 16 == 0`) and TILE on HIP is sparse-only.
+      A selector change (dense, masked, `ncols2 = 1`) is the cheapest real win:
+      attention is at ~3 % of peak. Risk: that D=72 config may be untuned, and the
+      2D mask walk could eat the gain.
+- [ ] **bf16-native graph** (`mtmd-graph.cpp:355` builds F32 while the checkpoint
+      is BF16, so every `mul_mat` narrows): saves the 133 ms conversions plus
+      ~half of rope/gelu/norm ≈ **250 ms**. Not free numerically — the GEMMs
+      already narrow to bf16, so the delta is the f32 intermediates (residuals,
+      norms). Gate: greedy token equality on a fixed image set + embedding cosine,
+      not an assumption.
+- [ ] The mmproj file itself (0.9–1.2 GB BF16 accessory) is a **separate** decision
+      from the main-model re-quant: upstream-supported, low blast radius.
+- [ ] **Video is supported** (`MTMD_VIDEO=ON`, ffmpeg 9.0.3): `--video`,
+      `--video-fps` (default 4.0), `--video-timestamp-interval` (5000 ms). At
+      1024 tokens/frame the defaults need a 40k-token context for a 10 s clip —
+      **capacity-bound on this box, not kernel-bound.**
 
-- [ ] **Dense re-quant to ~4.5 bpw**, experts and engram untouched. Decode time is
-      linear in bpw (measured: 79 µs per bit-per-weight, R² 0.998), and the dense
-      set is ~2.7 GiB/token, so ~**+20–25 % decode**. Grade KLD against the
-      shipped file's logits with the repo anchors: 0 (`-0.000009` control),
-      0.0114 (re-batching), 0.030 (q8→q4 KV). `llama-quantize` with tensor
-      overrides; needs its own window (it is CPU-heavy and now blocked by the
-      package guard during measurements).
-- [ ] **Engram**: 20.27 GiB, `[128 × 160 M]`, file-backed via mmap (not RAM),
-      ~8.8 KB/token demand ⇒ its ~4.3 % decode cost is random-access latency, not
-      bandwidth. Q4_K (~10.7 GiB) or **bf16 (~38 GiB, affordable in bandwidth)** is
-      a disk-footprint / page-cache decision only. Do it last; no speed argument.
-- [ ] **mmproj (vision projector): measured 2026-12-15, `results/MMPROJ-PROBE-2026-12-15.md`.**
-      On GPU by default, and offload is worth it: encode 2050 ms (GPU) vs 6617 ms
-      (CPU, `--no-mmproj-offload`), prefill 209 vs 102 t/s. The encode is
-      **2.0 ms per image token** and the model's floor is **1024 tokens**
-      (`Qwen-VL models require at minimum 1024 image tokens`; default cap 2116).
-      Composition of the 1962 ms vision window: ViT attention
-      `flash_attn_ext_f16<72,72,64,1>` 780 ms (40 %), rocBLAS `Cijk_*` 489 ms
-      (25 %), conv-as-`k_bin_bcast op_add` 205 ms (10.5 %), `rope_vision` 156 ms
-      (8 %), **bf16↔f32 convert 133 ms (6.8 %)**, gelu 77, norm 30. No
-      `mul_mat_q`/`mul_mat_vec_q` anywhere — dense f16/bf16 only.
-      **`-ub 4096` is not available on this box**: `-b 2048` clamps it, the main
-      compute buffer goes 510 → 2039 MiB, and the 861 MiB mmproj allocation then
-      fails (`cudaMalloc failed: out of memory`), i.e. weights + KV + compute +
-      mmproj already sit at the edge of the 22.35 GiB pool. Any "raise the image
-      token budget" plan has to free memory first.
-- [ ] mmproj lever, if it is ever worth optimising: the three removable shares are
-      the conv-as-bcast-add (10.5 %), `rope_vision` (8 %) and the bf16→f32
-      conversion (6.8 %) — each ~100-200 ms per image, i.e. below the bar for a
-      single image but real for a video/multi-image workload. Quantising the
-      mmproj file itself is the other lever and is **not** the main-model re-quant
-      decision (separate 0.9-1.2 GB accessory, upstream-supported).
+## 5. Model experiments
 
-## 5. Harness and tooling
+- [ ] **Dense re-quant to ~4.5 bpw: BLOCKED by owner decision (2026-12-15).**
+      A lower bpw changes every weight, so no equivalence proof exists — and
+      "prove mathematical equivalence" is the stated bar. Re-open only as a
+      *separate* GGUF with a documented trade, never as a tuning patch. The only
+      model-side work that survives the bar is **same-bits relayout**, which is
+      provably identical (memcmp) — see §3(b).
+- [ ] **Engram**: 20.27 GiB, file-backed lazy mmap (not anonymous RAM, not `-ot`),
+      ~8.8 KB/token ⇒ its 4.3 % decode cost is random-access latency. A file
+      footprint decision only; last.
 
-- [ ] `run.py p` on models without an indexer exits 0 and writes a header-only
-      trace (`trace_bins.py` cannot cut bins; hit on gemma4/qwen35moe). Make it
-      fail loudly or fall back to gap-based binning.
-- [ ] `run.py op --test` and `--ub` on `b`/`p` and the package guard are in; keep
-      them exercised.
-- [ ] Consider a `-r` default of 5 for the suite arms (currently 3 for `b`,
-      5 for `suite`), so single arms stop needing the flag.
+## 6. Multi-stream serving — after prefill
 
-## 6. Upstreamables — one `pr/<name>` branch each
+All published numbers are single-stream latency. With `-np N` one decode step
+reads the weights once for N tokens, so *aggregate* throughput should scale ~N×
+while per-stream latency stays ~45 ms; KV is ~364 MB/slot at 16K (≈5 slots in the
+~3.2 GB left after 19.1 GB of weights), and the crossover to compute-bound is
+around N = 8 (the `n=8` op case is 1.19 TF).
+
+- [ ] **Needs a server-mode harness entry first** (§7) — nothing in `bench/`
+      measures aggregate throughput today.
+- [ ] **The `-kvu` question, measured not assumed**: 4 arms, `np=4` ×
+      `{per-slot, --kv-unified}` × `{repeated prefix, distinct prefixes}` —
+      aggregate t/s, per-stream latency and prefix-hit time are three different
+      metrics and one t/s number conflates them.
+- [ ] **Same enabler as §2**: batching raises columns/expert on its own, which is
+      exactly where the `J = 32` row is bad — so a serving rollout today pushes
+      prefill onto the worst config. Fixing the row is a prerequisite, not a
+      parallel job.
+- [ ] Model choice: `gemma-4 E4B` (QAT Q4_K_XL) is the intended multi-stream model.
+      Q4_K is dp4a-eligible and `_fq` stage 2 already covers it; **#34122
+      (producer-side q8_1) is a no-op on Qwen4 but real on gemma4** (+2.7–6.1 % in
+      prior art) — a candidate once a serving model is fixed. Verify the E4B GGUF
+      loads in this tree before planning anything.
+
+## 7. Harness and tooling
+
+- [ ] **Server-mode entry** (`-np`, `--cache-reuse`, `-kvu`): the prerequisite for
+      §6.
+- [ ] **Vision entry** (`mmproj.py`): import `run.py`'s `package_busy()`/PACKAGE_HOGS
+      so the one-owner rule is enforced in code, not by instruction — the ad-hoc
+      `llama-mtmd-cli` path bypasses it (a real overlap happened on 2026-12-15).
+- [ ] `run.py p` on models without an indexer exits 0 with a header-only trace;
+      fail loudly or fall back to gap binning.
+- [ ] `-r` default of 5 for suite arms (3 for `b`, 5 for `suite`).
+
+## 8. Upstreamables — one `pr/<name>` branch each
 
 | patch | class | action |
 |---|---|---|
-| `vulkan-fa-kv-dequant-transpose` | Vulkan-generic | #34371 open; do not push or comment. |
-| native q8_0/q4_0 in the tile FA kernel | CUDA/HIP-generic | gate each KV type against the same KV type on the reference build. |
-| `sparse-prefill` | Vulkan-generic gate | PR-able as a host gate (issue #33836). |
+| `vulkan-fa-kv-dequant-transpose` | Vulkan-generic | #34371 open, **CLEAN / APPROVED**, 32 CI green; waiting on a maintainer. Do not push or comment. |
+| `hip-fa-sparse-quant-kv` (A1) | CUDA/HIP-generic | the combination #31234 left out ("sparse stays FP16 only") and #33682 did only for MMA. Ports `fe1563f36` + the sparse branch; needs a compile-only `61-virtual` check for the float sibling first, and the env gate dropped or made compile-time. |
+| `sparse-prefill` | Vulkan-generic gate | f0ld's gist on issue #33836; do not open over it. |
 | `hip-sparse-tile-rdna` | RDNA2/3/4 | tracked as #32741. |
 | `hip-gdn-chunk-rdna35` | RDNA3.5 | PR-able (upstream chunked MMA needs ≥2048 tokens and skips `n_head == 4`). |
-| `hip-mmvq-fq-rdna35` (new) | RDNA3.5 | local port of strix's `_fq`; propose only after it ships and gates here. |
-| native q8_0/q4_0 in the **tile** FA kernel | CUDA/HIP-generic | the tile kernel being f16-only is a general gap; candidate after §1. |
+| `hip-mmvq-fq-rdna35` | RDNA3.5 | local port of strix's `_fq`; propose only after a full-suite run. |
 
-## 7. Closed this session — do not re-propose without new evidence
+## 9. Closed — do not re-propose without new evidence
 
-- **MTP speculative decode**: cheap in memory (draft context is the MTP block
-  alone, ~9 MB at 16K; head is 8.7 MB), but the draft context reserves its own
-  `n_ctx`, acceptance collapses at depth, and creative text can *lose* t/s.
-  Closed on cost/benefit (`926afc576`).
-- **n-gram speculative decode**: not pursued — rarely helps outside highly
-  repetitive output.
-- **#34122 (producer-side q8_1)**: no-op on Qwen4 (no eligible edge), real on
-  `gemma4`/`qwen35moe`. Tracked upstream; do not carry (`6708a67a`).
-- **§2a GDN chunk prologue fusion**: −1.6 % at 16K (`GDN-CHUNK-FUSION-2026-12-14`).
-- **§2b norm + scalar folding**: +1.4 % ceiling, under the bar (`TUNING-PLAN-iter11`).
-- **`GGML_HIP_NO_MMQ_WMMA`**: no measurable effect; WMMA is compiled in for
-  gfx1152 (`__GFX11__` → `RDNA3`) and is not the lever.
-- **`-ub` as a free win**: 512 is the best of 512/1024/2048 today; §2 is the
-  reason, not a preference.
+- **Main-model re-quant** (owner decision, §5): value-changing, no equivalence.
+- **Concat tile (#28303 port)**: −1.4…−5.9 % at 512, −9.0 % at 1024; admits 1 of 31
+  calls; tile 1.7× not 3×. Deleted (`CONCAT-TILE-2026-12-14.md`).
+- **A2 / `_fq` at k=4096**: never implemented (`MMVQ_FQ=4` clamps to 0); ceiling
+  0.3–1.0 %, sub-bar. Recorded as not built, not as a null.
+- **MTP speculative decode** (`926afc576`) and **n-gram speculation**: closed.
+- **#34122 producer-side q8_1**: no-op on Qwen4; tracked upstream.
+- **§2a GDN chunk prologue fusion** (−1.6 %), **§2b norm+scalar folding** (+1.4 %
+  ceiling): under the bar.
+- **`GGML_HIP_NO_MMQ_WMMA`**: wash; WMMA is compiled in and not the lever.
+- **`-ub` as a free win**: 512 is best today **because of the `J = 32` row** (§2),
+  not because the hardware says so.
+- **ROCm itself**: 95 % of prefill/closing time is our kernels compiled by clang;
+  rebuilding ROCm has no lever, and hipBLASLt is one env A/B.
 
-## 8. Benchmarks — deferred (bottom on purpose)
+## 10. Benchmarks — deferred (bottom on purpose)
 
-- [ ] **Do not re-run the suite yet.** It takes hours and upstream moved today;
-      refresh at a good stopping point, then update `BENCHMARKS.md` rows, the
-      README headline and the HANDOFF published table in the same session
-      (AGENTS rule 9). Until then the published matrix describes the 7-patch
-      binary, and the `_fq` rows above are provisional.
-- [ ] When the refresh happens, include: decode at 8K/16K/64K for **stock vs the
-      project build** (which now *is* the 8-patch series — no "previous project"
-      column), one 128K decode row (currently missing everywhere), and the
-      prefill pair at 0/16K/64K/128K to confirm no regression.
+- [ ] **Do not re-run the suite yet.** Refresh at a good stopping point (after the
+      next tag), then update `BENCHMARKS.md`, the README headline and the HANDOFF
+      table in the same session (AGENTS rule 9).
+- [ ] Include: decode 8K/16K/64K stock vs project, the **128K decode row**
+      (probe exists: 15.65/16.27 t/s r=1), prefill at 0/16K/64K/128K, and — once
+      §6 exists — one `-np` aggregate row.
