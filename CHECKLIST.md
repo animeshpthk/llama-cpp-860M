@@ -59,6 +59,26 @@ MoE tile improves 25 %/token:
       wants (dense tile already shows −25 %/token at 2× ub). If both are fixed,
       `pp2048@16K` has real headroom above 300 t/s.
 
+**iter13 plan** (`results/TUNING-PLAN-iter13.md`, 2026-12-14) — adopt, do not
+invent:
+
+- [ ] **Port upstream PR #28303** (Casten-Wang, `HIP: shared-memory tiled
+      transpose for F32 concat on RDNA3.5`, +144/−1, `concat.cu` + tests) behind
+      `GGML_CUDA_CONCAT_TILE=0/1`. It is the measured prior art: +5.54 / +7.79 /
+      +9.92 % `pp2048` at ub 512/1024/2048 on gfx1151 with `tg128` unchanged and
+      272/272 CONCAT tests. Strix carries the same kernel
+      (`concat_transposed_src1_dim0`). Expected here: **+2.3 % at `-ub 512`**
+      (the shipping config, concat 2.9 % of prefill) and ~+13.6 % at `-ub 1024`.
+- [ ] **IQ4_XS `J=32` is a config-row experiment only** — `J=16` is stock
+      upstream and strix's RDNA3.5 table is byte-identical to ours, so there is
+      nothing to port; test a tile-row change, do not write a kernel.
+- [ ] Trap the plan recorded: the standard `-c 512 --chunks 4` KLD packs 4×128
+      tokens, so `src1->ne[0] = 128` and the tiled kernel never fires — gate with
+      `--chunks 1 --ub 512` plus `test-backend-ops -o CONCAT` (memcmp-exact).
+- [ ] Falsifier: if the tiled kernel is **not ≥3× faster** than
+      `concat_non_cont` on the same ubatch, the copy was not the cost (cache
+      interference instead) — stop and re-rank.
+
 ## 3. Model experiments (orthogonal to the kernels, multiply with them)
 
 - [ ] **Dense re-quant to ~4.5 bpw**, experts and engram untouched. Decode time is

@@ -20,7 +20,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 5 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
 | 6 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
 | 7 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
-| 8 | `_fq` (measured, uncommitted) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
+| 8 | `_fq` (shipped `fb7c8e979`) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
 
 Backend split: Vulkan carries 2, HIP carries 6. Six of the eight are device or
 kernel-shape work; two (5, 6) are algorithmic.
@@ -100,7 +100,7 @@ kernel-shape work; two (5, 6) are algorithmic.
 - **Gate**: `GGML_CUDA_FA_TILE_DECODE` sets the threshold (A/B).
 - **Upstreamability**: small and generic in form, but it changes another author's heuristic — ask the #32741 author before proposing.
 
-## 8. `_fq` — port of strix, accepted, not yet committed
+## 8. `_fq` — port of strix, shipped as patch 8 (`fb7c8e979`)
 
 - **Files**: `ggml/src/ggml-cuda/mmvq-fq.cu` (new), `mmvq-fq.cuh` (new), `mmvq.cu` (+7: include + hook), `tests/test-backend-ops.cpp` (+8).
 - **Mechanism**: every quantized matvec quantized its activation to q8_1 in a separate kernel first (453 launches/token). The fused kernel quantizes the single activation row into LDS **inside** the matvec block, then runs the same `vec_dot` loop, so the q8_1 global write + re-read disappears and the launch is gone. One wave per row, `nwarps` 16/8/4 by `nsm`; the K-quant wide variant replays HIP's DPP reduction order (strix's CUDA order would not have been bit-exact here).
