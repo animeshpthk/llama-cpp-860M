@@ -99,3 +99,26 @@ restart killed one arm and clocks fell to 2068 MHz (sd 22.76 t/s on the off arm)
 
 Next discriminator: a per-kernel trace at `-ub 512` vs `-ub 1024` to see what
 eats the MoE tile gain. See CHECKLIST §0.
+
+## The engram (PLE n-gram table): capacity, not bandwidth
+
+`per_layer_token_embd.weight` is `[128, 160 003 584]`, **Q8_0, 20.27 GiB** — 52 %
+of the 39.31 GiB file and 96 % of all Q8_0 bytes (the other 302 Q8_0 tensors are
+0.82 GiB together). It is the PLE table: `ple.ngram_size 3`,
+`heads_per_ngram 8`, 16 heads × 10 M rows × 128 values.
+
+- **Traffic/token ≈ 9 KB.** The trace grids give 1 064 960 gathered rows for
+  16 384 prefill tokens ≈ 65 rows/token; at 136 B/row that is ~9 KB against
+  ~3.4 GB/token. Re-quantizing it cannot speed decode up by moving fewer bytes.
+- **Decode cost is latency.** `k_get_rows` 0.86 ms + `dequantize_block_q8_0_f16`
+  1.07 ms ≈ 1.9 ms/token (4.3 % at 16K), at 43–54 µs per call for a few KB —
+  random access into a 20 GB host-mapped table, not streaming.
+- **What the bits buy is capacity.** Q8_0 → Q4_K would take it 20.27 → ~10.7 GiB.
+  It still does not fit in 22.35 GiB GTT beside ~18.5 GiB of weights, so it stays
+  on the host, but ~9.5 GiB of host RAM is freed — the headroom that currently
+  forces `-ub 512` and blocks 16 K PPL.
+
+Consequence for re-quantization: exclude the engram from a "dense → 4.5 bpw"
+speed cut (KLD risk for ~0 t/s). If it is done at all, it is a capacity decision
+with its own KLD run; the 4.3 % speed cost is a placement/caching problem (hot
+n-gram rows in VRAM), not a quantization one.
