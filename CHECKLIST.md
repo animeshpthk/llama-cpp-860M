@@ -213,6 +213,15 @@ around N = 8 (the `n=8` op case is 1.19 TF).
 - [ ] **Vision entry** (`mmproj.py`): import `run.py`'s `package_busy()`/PACKAGE_HOGS
       so the one-owner rule is enforced in code, not by instruction — the ad-hoc
       `llama-mtmd-cli` path bypasses it (a real overlap happened on 2026-12-14).
+- [ ] **Perplexity tool: stream the log-softmax per batch instead of buffering the
+      window.** Upstream `tools/perplexity/perplexity.cpp` accumulates f32 logits for
+      the last half of the window whenever `num_batches > 1` (`n_ctx > n_batch`):
+      `n_ctx/2 * n_vocab * 4` = **6.1 GiB at 12,288 ctx** on Qwen4 (measured 5.8 GiB
+      resident, plus a 2x `reserve` of virtual). Moving `process_logits` inside the
+      batch loop would cut it to `n_batch/2 * n_vocab * 4` (~1 GiB) and lift the
+      full-vocab context cap — the same "streaming/per-batch tool patch" the AGENTS
+      KLD note already asks for to make a 16K full-vocab gate possible. Tool-only,
+      ~50-80 lines, must leave PPL bit-identical; upstreamable.
 - [ ] `run.py p` on models without an indexer exits 0 with a header-only trace;
       fail loudly or fall back to gap binning.
 - [ ] `-r` default of 5 for suite arms (3 for `b`, 5 for `suite`).
