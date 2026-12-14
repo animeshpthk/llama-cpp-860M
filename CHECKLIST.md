@@ -34,6 +34,28 @@ E1/E2/E4 ran 2026-12-14 (`results/DECODE-BUDGET-2026-12-14.md` has the tables):
 - [ ] Then: fallback levers, in order — `_fq` (decode, iter12, planned),
       KV-conversion narrowing (3.9 % ceiling at 64K), nothing else above 3 %.
 
+## 1. Decode stack + leave-one-out (after `_fq`)
+
+`_fq` stage 2 measured +9.9/+10.6/+8.0 % at 8K/16K/64K (`tg128`, 3 rounds, same
+binary). The residual decode budget at 16K: matvec 37 ms (bandwidth-bound,
+irreducible), launch gaps ~3.9 ms, KV q8_0->f16 expansion ~1.9 ms, GDN ~1.4 ms,
+norms ~0.4 ms, attention ~0.8 ms. Individually the survivors are ~1-3 %, i.e. at
+the noise floor:
+
+- [ ] extend `_fq` to Q8_0 at k = 4096 (declined today; stage 1 = 0 gain says the
+      big Q8_0 calls are exactly the declined ones), ~+2-3 %;
+- [ ] KV native read / convert selected rows only, ~+4-6 %;
+- [ ] norm into the matvec prologue (strix `mmvq_kq_group_rms_norm_ok`), ~+1.3 %;
+- [ ] rope/cpy/`k_bin_bcast` folded into consumers, ~+1-2 %.
+
+Method: one binary, all gates on, then **one leave-one-out arm per candidate**
+(N+1 arms, not N^2), 3 order-reversed rounds, `-r 5`, interleaved; keep a change
+only if its marginal effect is >= 2x the paired sd with a stable sign. KLD per
+numeric change, then the stack; bit-exact changes (`_fq`) need none.
+
+MTP speculative decode was considered and rejected on memory: the head is small
+but the draft context/KV and batch growth do not fit the 22.35 GiB pool.
+
 ## 2. Fusion as a technique, everywhere (prefill)
 
 Map: `bench/results/FUSION-INVENTORY-2026-12-13.md`. One rule per patch, env
