@@ -79,6 +79,14 @@ The upstream tool buffers `n_ctx * n_vocab * 4` f32 logits when
 The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
 `--chunks` are separate `n_ctx` windows, not a continuous KV.
 
+**What the gate compares.** The same configuration on both sides, **including
+the KV quant**: our build vs the reference at `q4_0` vs `q4_0`, `q8_0` vs
+`q8_0`, same `-c`, `--chunks` and `-ub`. A `q8_0 → q4_0` number is context, not a
+gate — q4_0 being worse than q8_0 is an upstream tradeoff the user opts into, so
+the only question is whether our q4_0 path is worse than upstream's q4_0. The
+same principle applies to any other config axis (flash-attn on, KV unified,
+sparse ratio): hold it fixed, or the comparison measures the config.
+
 The sparse gate is `KV >= max(4096, ratio*n_kv_max)`. Qwen4 needs 12,306 at the
 default ratio 6, so 512/4K/8K never fire it. The production 16K sparse path is
 covered by 16K PPL equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced

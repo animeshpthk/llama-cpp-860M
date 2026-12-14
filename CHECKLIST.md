@@ -58,8 +58,10 @@ is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
       ≈1.07 ms/token at 16K), while `fattn-vec.cuh` already instantiates **Q4_0
       and Q8_0** for both K and V with on-the-fly dequant. Port those
       instantiations to the tile path. q8_0 is quality-neutral; q4_0 halves bytes
-      again but its KV KLD is 0.0307 (at the edge) and is a separate decision.
-      This is the item that *improves with depth*.
+      again and is a **separate arm with its own gate: our q4_0 vs stock q4_0**
+      (never q4_0 vs q8_0 — AGENTS rule 1: the KV type is part of the config, and
+      the 0.0307 q8->q4 row is context, not a gate). This is the item that
+      *improves with depth*.
 - [ ] **Norm into the matvec prologue** (strix `mmvq_kq_group_rms_norm_ok`):
       0.4 ms/token of norm + ~100 launches. ~+1.3 %.
 - [ ] **rope/cpy/`k_bin_bcast` into consumers**: ~+1–2 %.
@@ -115,6 +117,7 @@ MoE tile improves 25 %/token:
 | patch | class | action |
 |---|---|---|
 | `vulkan-fa-kv-dequant-transpose` | Vulkan-generic | #34371 open; do not push or comment. |
+| native q8_0/q4_0 in the tile FA kernel | CUDA/HIP-generic | gate each KV type against the same KV type on the reference build. |
 | `sparse-prefill` | Vulkan-generic gate | PR-able as a host gate (issue #33836). |
 | `hip-sparse-tile-rdna` | RDNA2/3/4 | tracked as #32741. |
 | `hip-gdn-chunk-rdna35` | RDNA3.5 | PR-able (upstream chunked MMA needs ≥2048 tokens and skips `n_head == 4`). |

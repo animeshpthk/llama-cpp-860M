@@ -109,6 +109,13 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      KLD cap is **~4K**: 512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB
      (borderline), 16384 = 15.2 GiB (OOM with the backbone). The cap is
      `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
+   - **Same configuration on both sides — including the KV type.** A gate
+     compares our build against the reference at the *same* KV quant (`q4_0` vs
+     `q4_0`, `q8_0` vs `q8_0`, same `-c`, `--chunks`, `-ub`). The `q8_0 → q4_0`
+     row in `BENCHMARKS.md` (mean KLD 0.0307) is **context, not a gate**: q4_0
+     being worse than q8_0 is an upstream tradeoff that a user chooses, so the
+     only question we answer is whether *our* q4_0 path is no worse than
+     *upstream's* q4_0. Never gate a q4_0 arm against a q8_0 reference.
    - **Sparse-path numeric check.** The sparse prefill gate starts at
      `KV >= max(4096, ratio*n_kv_max)`. With Qwen4 (`n_kv_max ~ 2051`, default
      ratio 6) that is 12,306, so 512/4K/8K never fire it. For a full-vocab KLD

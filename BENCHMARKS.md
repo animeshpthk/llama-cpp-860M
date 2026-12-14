@@ -76,8 +76,8 @@ control gives +11.6 % / +26.9 % / +113.5 % at 8K/16K/64K. Evidence and the trace
 | ours Vulkan vs itself (control) | −0.000000 | 0.000055 | 100.000 % |
 | HIP vs Vulkan, ours | 0.023563 | 0.629821 | 93.039 % |
 | HIP vs Vulkan, upstream | 0.023563 | 0.629821 | 93.039 % |
-| KV q8_0 → q4_0, HIP | 0.030683 | 1.077027 | 93.137 % |
-| KV q8_0 → q4_0, Vulkan | 0.029341 | 1.561789 | 94.020 % |
+| KV q8_0 → q4_0, HIP *(context, not a gate)* | 0.030683 | 1.077027 | 93.137 % |
+| KV q8_0 → q4_0, Vulkan *(context, not a gate)* | 0.029341 | 1.561789 | 94.020 % |
 
 The series is numerically identical to upstream on both backends: the patched
 build lands on the same-binary control floor. The two non-zero families are not
