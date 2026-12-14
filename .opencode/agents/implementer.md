@@ -23,6 +23,9 @@ permissions:
   - action: external_directory
     resource: "/var/home/fine/gitclones/llama.cpp/**"
     effect: allow
+  - action: external_directory
+    resource: "/tmp/opencode/**"
+    effect: allow
   - action: edit
     resource: "*"
     effect: allow
@@ -37,6 +40,10 @@ the parent (do not re-plan).
 
 Rules:
 
+- Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
+  frontmatter grants `external_directory` for it. Never write scratch into
+  either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
+  committed once by a `git add -A`.
 - Generic changes only: no model, layer, expert or shape hardcoding beyond the
   device/arch gates the plan approves.
 - One rule per patch, env-gated (`GGML_CUDA_FUSE_<name>` / `GGML_GDN_CHUNK`

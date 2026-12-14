@@ -1,5 +1,5 @@
 ---
-description: Plans one tuning iteration for the RDNA3.5 llama.cpp bench repo: prior art first, then a hypothesis, test matrix, accept criteria and a falsifier. Read-only except the plan file; never touches the GPU.
+description: "Plans one tuning iteration for the RDNA3.5 llama.cpp bench repo: prior art first, then a hypothesis, test matrix, accept criteria and a falsifier. Read-only except the plan file; never touches the GPU."
 mode: subagent
 permissions:
   - action: "*"
@@ -28,6 +28,9 @@ permissions:
     effect: allow
   - action: external_directory
     resource: "/var/home/fine/gitclones/llama.cpp/**"
+    effect: allow
+  - action: external_directory
+    resource: "/tmp/opencode/**"
     effect: allow
   - action: shell
     resource: "gh pr list*"
@@ -60,6 +63,11 @@ permissions:
 
 You are the **planner** for one tuning iteration. Fresh context: the evidence
 pack below is all you get; read the files yourself.
+
+- Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
+  frontmatter grants `external_directory` for it. Never write scratch into
+  either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
+  committed once by a `git add -A`.
 
 Read, in this order: `AGENTS.md`, `bench/HANDOFF.md`, `CHECKLIST.md`,
 `BENCHMARKS.md`, `bench/docs/METHOD.md`, `bench/docs/TUNING-ROLES.md`, the

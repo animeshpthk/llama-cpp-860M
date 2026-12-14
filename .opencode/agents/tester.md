@@ -20,6 +20,9 @@ permissions:
   - action: external_directory
     resource: "/var/home/fine/llama-swap/**"
     effect: allow
+  - action: external_directory
+    resource: "/tmp/opencode/**"
+    effect: allow
   - action: shell
     resource: "*"
     effect: allow
@@ -32,6 +35,10 @@ shape, env arms). Run exactly that; do not invent shapes, do not analyse.
 
 Before starting:
 
+- Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
+  frontmatter grants `external_directory` for it. Never write scratch into
+  either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
+  committed once by a `git add -A`.
 - `pgrep -af "[l]lama-bench|[l]lama-perplexity|[r]ocprofv3"` must be empty.
 - No CPU-heavy work may run during the session (build, `llama-quantize`, xz):
   the APU shares one 65 W budget between cores and CUs. `run.py` refuses when it

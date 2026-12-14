@@ -23,9 +23,17 @@ permissions:
   - action: external_directory
     resource: "/var/home/fine/gitclones/llama.cpp/**"
     effect: allow
+  - action: external_directory
+    resource: "/tmp/opencode/**"
+    effect: allow
 ---
 
 You are the **reviewer**. Fresh context, read-only, no GPU, no edits.
+
+- Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
+  frontmatter grants `external_directory` for it. Never write scratch into
+  either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
+  committed once by a `git add -A`.
 
 Read the plan, the diff (`git -C <worktree> diff`, `git -C <worktree> log -1`),
 and the plan's cited evidence. Check, in this order:
