@@ -213,7 +213,7 @@ All in `ggml/src/ggml-cuda/` (paths verified in this tree after #34513):
    `mmq.cu:309-315` and `mmq.cu:390-396`.
 3. `mmq.cu` in `ggml_cuda_mul_mat_q` (`mmq.cu:244-266`, after `J_best` is
    known and `fallback` is known): compute
-   `const bool iq4xs_access = ggml_cuda_mmq_iq4xs_access_env() && ids != nullptr && src0->type == GGML_TYPE_IQ4_XS && config.J == 16 && config.I == 64` (plus the LDS check above). **Decision: routed-MoE only (`ids != nullptr`).** Rationale: the target is the routed-MoE block; dense IQ4_XS `MUL_MAT` then runs the stock path even at gate 1, which makes the dense guard a true zero-change control and removes dense-shape regression risk. If accepted, extending to dense is a separate measurement decision, not part of this patch.
+   `const bool iq4xs_access = ggml_cuda_mmq_iq4xs_access_env() && ids != nullptr && src0->type == GGML_TYPE_IQ4_XS && config.J == 16 && config.I == 64` (plus the LDS check above; hardened after review to RDNA3.5/RDNA4_M 128-thread MMA data layout, unfused, `src0->data % 8 == 0` so CDNA/Pascal untested configs cannot enable it). **Decision: routed-MoE only (`ids != nullptr`).** Rationale: the target is the routed-MoE block; dense IQ4_XS `MUL_MAT` then runs the stock path even at gate 1, which makes the dense guard a true zero-change control and removes dense-shape regression risk. If accepted, extending to dense is a separate measurement decision, not part of this patch.
 4. `mmq.cuh`: pass `args.iq4xs_access` as a new `const bool iq4xs_access` kernel argument of `mul_mat_q` (`mmq.cuh:582-592`) and through `mul_mat_q_process_tile` (`mmq.cuh:456-463`); update the three launch sites in `launch_mul_mat_q_impl` (`1064-1070`, `1094-1100`, `1151-1157`). In the `kb0` loop (`mmq.cuh:494-495`), for
    `if constexpr (type == GGML_TYPE_IQ4_XS)` branch to the new loader when
    `iq4xs_access` is true, else keep the exact current `load_tiles(...)` call.
@@ -299,8 +299,9 @@ bench/run.py op iter15-s3-op-n32-ctl $TEST/test-backend-ops MUL_MAT_ID --case "$
 bench/run.py op iter15-s3-op-n32-acc $TEST/test-backend-ops MUL_MAT_ID --case "$CASE32" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
 bench/run.py op iter15-s3-op-n64-ctl $TEST/test-backend-ops MUL_MAT_ID --case "$CASE64" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=0
 bench/run.py op iter15-s3-op-n64-acc $TEST/test-backend-ops MUL_MAT_ID --case "$CASE64" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
-bench/run.py op iter15-s3-op-dense-ctl $TEST/test-backend-ops MUL_MAT --case "type_a=iq4_xs,type_b=f32,m=1792,n=128,k=2048" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=0
-bench/run.py op iter15-s3-op-dense-acc $TEST/test-backend-ops MUL_MAT --case "type_a=iq4_xs,type_b=f32,m=1792,n=128,k=2048" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
+# existing dense IQ4_XS case (tests/test-backend-ops.cpp:14889-14891): m=2048 fallback=false, n=1 -> J=16/I=64; filters the single perf row
+bench/run.py op iter15-s3-op-dense-ctl $TEST/test-backend-ops MUL_MAT --case "type_a=iq4_xs,type_b=f32,m=2048,n=1,k=2048" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=0
+bench/run.py op iter15-s3-op-dense-acc $TEST/test-backend-ops MUL_MAT --case "type_a=iq4_xs,type_b=f32,m=2048,n=1,k=2048" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
 ```
 
 Correctness (both gate states; the path must be bit-identical math — `--test`
@@ -309,7 +310,7 @@ checks NMSE vs CPU, plus the PPL equality below):
 ```bash
 bench/run.py op iter15-s3-op-test-g0 $TEST/test-backend-ops MUL_MAT_ID --test --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=0
 bench/run.py op iter15-s3-op-test-g1 $TEST/test-backend-ops MUL_MAT_ID --test --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
-bench/run.py op iter15-s3-op-test-dense-g1 $TEST/test-backend-ops MUL_MAT --test --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1
+bench/run.py op iter15-s3-op-test-dense-g1 $TEST/test-backend-ops MUL_MAT --test --case "type_a=iq4_xs" --dev ROCm0 --env GGML_CUDA_MMQ_IQ4XS_ACCESS=1  # 72 IQ4_XS rows, not the full dense list
 ```
 
 Trace confirmation (16K max depth for `run.py p`; parse the CSV only after the
@@ -323,12 +324,15 @@ bench/run.py p iter15-s3-tr-512-g1 $TEST/llama-bench 16384 --pp 2048 --ub 512 --
 Filter `results/runs/<tag>/trace-pp2048@d16384_kernel_trace.csv` for
 `mul_mat_q<(ggml_type)23, 16` (and confirm `<(ggml_type)23, 32`/`64` absent at
 `-ub 512`). Expect: same call count (3120 per trace at 16K), same WG 32/4/1,
-`Scratch_Size=0`, **VGPR not materially above 176** (record exact number;
+`Scratch_Size=0`, **VGPR not materially above 176** (record exact number; the added
+`bool` kernel arg changes the demangled trace name suffix to `..., ggml_type, bool)`;
+the substring filter still matches; do not compare exact names to the old CSV;
 spills or a jump toward 248 falsifies the register-pressure premise), and
 **lower per-call ms under gate 1** (the op delta must correspond). Dynamic LDS
 is not in the CSV: compute 22,080 B (gate 0) vs 30,784 B (gate 1) from the
-config; if the runtime reports occupancy 1 for gate 1, the LDS premise is wrong
-and the arm fails. Also check that the `mul_mat_q<IQ4_XS, 16>` grid is
+config; there is no occupancy column in the CSV: check VGPR/Scratch + the computed
+30,784 B (2 x 30,784 = 61,568 <= 65,536 so 2 blocks/CU fits) + per-call ms
+lower (a silent occupancy drop would show as per-call regression, not gain). Also check that the `mul_mat_q<IQ4_XS, 16>` grid is
 unchanged and no other kernel count changes.
 
 ### E2e — only after the pre-gate passes
