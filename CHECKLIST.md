@@ -18,24 +18,24 @@ Benchmarks deferred (§10)._
 1. **Finish iter14**: the `ppl --ub 1` pair, the null KLD and the 128K GTT. If the
    numbers hold, A1 ships as **patch 9** (patch file + manifest row + series entry
    + STACK + HISTORY, per AGENTS rules 5 and 9).
-2. **Rebase before measuring** — *inserted as a prerequisite, not requested*:
-   #34371 merged upstream, so the next build is current upstream + 7 + A1, and the
-   bench refresh must not be measured on a base that still lacks a merged patch.
-   Only proceed if `igpu_update.sh` replays clean; the Vulkan "vs upstream" deltas
-   will shrink by construction.
+2. **Rebase** — *inserted as a prerequisite, not requested*: #34371 merged upstream,
+   so the next build is current upstream + 7 + A1, and the refresh must not be
+   measured on a base that still lacks a merged patch. Proceed only if
+   `igpu_update.sh` replays clean; the Vulkan "vs upstream" deltas shrink by
+   construction.
 3. **iter15 prefill**: `J = 32` op-level (10 min) → if ≥1.8×, `-ub 1024` e2e →
    expert-tile access pattern (§3a).
-4. **Bench refresh** — full suite, `-r 5`, after the expert-tile work. Update
-   `BENCHMARKS.md`, the README headline and the HANDOFF table in the same session,
-   including the 128K decode row.
-5. **Multi-stream serving** (§6): the server-mode harness entry first (it is the
-   prerequisite, so it belongs to this step, not to step 6), then the 4-arm
-   `-np` × `-kvu` × prefix matrix.
-6. **Harness leftovers** (§7): `mmproj.py` with `package_busy()`, `run.py p` on
-   models without an indexer, the `-r` default.
-7. **Final benchmark**: multi-stream throughput rows.
-8. **Stop.** Update HANDOFF/CHECKLIST and leave the state reviewable. No new
-   iterations, no new targets.
+4. **Harness work, before the refresh** (§7): the server-mode entry (`-np`,
+   `--cache-reuse`, `-kvu`) that §6 will need, the `mmproj.py` entry with
+   `package_busy()`, the `run.py p` fix for models without an indexer, and the
+   `-r` default. All of it is prerequisites for later measurement, none of it is a
+   measurement itself.
+5. **Bench refresh** — full suite, `-r 5`, on the post-rebase build. Update
+   `BENCHMARKS.md`, the README headline and the HANDOFF table in the same session
+   (AGENTS rule 9), including the 128K decode row.
+6. **Stop.** Leave HANDOFF/CHECKLIST reviewable. No multi-stream work and no
+   follow-on benchmark: §6 is open and its bottlenecks are unknown, so measuring
+   it now would be guessing at what to measure.
 
 Failure policy for the stretch: if a measurement fails or a gate refuses, record it
 verbatim, mark the arm compromised if another job overlapped, and continue with the
