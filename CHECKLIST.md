@@ -10,40 +10,6 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 _State 2026-12-14: `_fq` is shipped as patch 8 (`fb7c8e979`); iter13 (concat tile,
 PR #28303) is the next implementation; benchmarks deliberately deferred._
 
-## Ceilings, as estimated today (16K, this APU)
-
-Arithmetic from the measured components, not forecasts.
-
-**Decode** — 44.9 ms/token now (22.3 t/s), ~3.4 GB/token of weight traffic at the
-measured 88–100 GB/s.
-
-| step | ms/token | t/s | basis |
-|---|---:|---:|---|
-| now (8 patches) | 44.9 | 22.3 | measured |
-| + stack (native KV, `_fq`@k4096, norm/cpy fusions) | ~42 | ~24 | −1.1 ms KV, ~1 ms fusions |
-| **hard floor, current file** | **~34** | **~29** | 3.4 GB at 100 GB/s, zero overhead |
-| + dense re-quant to 4.5 bpw | ~34–36 | ~28–30 | −0.8 GB/token, same overheads |
-| hard floor with that file | ~26 | ~38 | 2.6 GB at 100 GB/s |
-
-Decode is a **bytes** problem: today's file cannot exceed ~29 t/s, and the
-re-quant is the only thing that moves the floor itself.
-
-**Prefill** — 3.38 ms/token now (295.7 t/s); kernel time 3.21 ms/token split
-matmul 1.56 / attention 0.85 / GDN 0.25 / scalar 0.15 / quantize 0.13 / copy 0.09
-/ norm 0.09 / other 0.10.
-
-| step | ms/token | t/s | basis |
-|---|---:|---:|---|
-| now | 3.38 | 296 | measured |
-| + concat tile (PR #28303) | ~3.30 | ~305 | concat is 2.9 % at `-ub 512` |
-| + MoE tile at the kernel's n=512 rate | ~2.6 | ~385 | matmul 1.56 → ~1.0 (3.2 → 5.77 TFLOPS) |
-| + attention/KV trim | ~2.45 | ~410 | native q8_0 in the tile kernel |
-| hard compute bound | ~2.1 | ~480 | every matmul at 5.77 TFLOPS |
-
-Prefill is a **MoE-tile** problem: the matmul runs at 3.2 of the kernel's
-5.77 TFLOPS because each expert sees 16 rows. 5.77 is a big-matrix number, so
-treat it as an upper bound on what our shapes can reach.
-
 ## 0. `_fq` shipped (2026-12-14)
 
 `fb7c8e979`, `patches/hip-mmvq-fq-rdna35.patch`, manifest row `no-pr`, stage 2
