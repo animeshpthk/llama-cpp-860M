@@ -58,7 +58,18 @@ static peak.
 
 ## Instruction and feature limits
 
-- coopmat1 only; no coopmat2, no bf16, no fp4.
+- coopmat1 only; no coopmat2, no fp4.
+- **bf16 is supported** — this line previously said "no bf16", which was wrong.
+  `v_dot2_f32_bf16` assembles for gfx1152 (`llvm-mc -arch=amdgcn -mcpu=gfx1152`,
+  encoding `[0x00,0x40,0x1a,0xcc,…]`), and ggml-cuda's own gates treat
+  `cc >= RDNA3` as bf16-capable (`common.cuh:361-370`,
+  `fast_bf16_hardware_available` / `bf16_mma_hardware_available`). What is
+  missing is the **matvec** path: `mmvf.cu:267` carries `TODO: add support for
+  ggml_cuda_mad for hip_bfloat162`, so bf16 matvec converts to f32 (there is a
+  `ggml_cuda_mad(half2…)` overload for fp16, none for bf16). At `n = 1` that is
+  bandwidth-bound and costs ≈nothing; it would only bind at large batch. On
+  Vulkan, bf16 flash-attention is gated on coopmat bf16
+  (`ggml-vulkan.cpp:1481-1484`) and is unverified on this device.
 - FP16 WMMA 16x16x16; int8 dot (`v_dot4_i32_i8`) available.
 - Global vector loads: 16 B/lane desirable; unaligned or 2 B-aligned q8_0 `qs`
   gets split. q8_0 is 34 B: 2 B f16 scale + 32 int8, 8.5 bpw.

@@ -8,7 +8,9 @@ A **benchmark-first** fork of llama.cpp for RDNA3.5 integrated GPUs, developed o
 an AMD Radeon 860M (gfx1152, Krackan Point):
 
 - 8 CUs (4 WGPs), 2 SIMD/CU, wave32 native, RADV reports subgroup 64
-- UMA, 22.35 GiB GTT shared with the host, `uma: 1`, no bf16, no fp4
+- UMA, 22.35 GiB GTT shared with the host, `uma: 1`, no fp4; **bf16 is
+  supported** (`v_dot2_f32_bf16`), but the bf16 *matvec* path converts to f32
+  (`HARDWARE-gfx1152.md`)
 - int8 dot product yes, FP16 dot2 yes, KHR_coopmat (coopmat1) yes, coopmat2 no
 
 It is not a distribution. It is a patch staging ground + a reproducible harness.
