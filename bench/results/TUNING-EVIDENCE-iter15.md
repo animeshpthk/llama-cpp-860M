@@ -98,3 +98,70 @@ ncols 64 null (1.005), correctness 1561/1561 both gate states, traces confirm
 the kernel swap. **Candidate A (wide row) is dropped**: 1.06× at ncols 32,
 below the 1.5× drop line; its kernel did launch, so the result is valid.
 Step 2 (e2e) proceeds with candidate B on `build/`.
+
+
+# Step 2 — e2e (candidate B only, `build/`, gate 0/1)
+
+2026-12-15 00:35–01:58. `tuned-adm active = gpu-first`, no busy jobs, `-r 5`,
+`pp2048`, q8_0 KV, ROCm0; same binary (`libggml-hip.so.1.2.0` sha
+`d824c3bf…f5f18d2`). All 24 matrix runs + decode + PPL returned RC=0; no OOM.
+Camera's logs under `results/runs/iter15-{16k,64k}-*`.
+
+## 16K (`pp2048 @ d16384`, t/s ± sd)
+
+| arm | forward | reverse |
+|---|---:|---:|
+| u512 gate 0 | 298.16 ± 0.59 | 301.68 ± 0.43 |
+| u512 gate 1 | 298.21 ± 0.71 | 299.06 ± 0.75 |
+| u1024 gate 0 | 251.94 ± 0.85 | 227.70 ± 0.98 |
+| u1024 gate 1 | **314.41 ± 0.63** | **275.87 ± 2.16** |
+| u2048 gate 0 | 240.52 ± 0.65 | 240.64 ± 0.65 |
+| u2048 gate 1 | 240.50 ± 0.94 | 244.90 ± 0.37 |
+
+Ratios arm/u512g0 same order: u1024g1 **+5.45 % (f) / −8.56 % (r)**;
+u1024g0 −15.50 % / −24.52 %; u2048g1 −19.34 % / −18.82 %;
+u512g1 +0.02 % / −0.87 %. Same-order cap effect u1024g1/u1024g0:
+1.248× (f), 1.212× (r).
+
+## 64K (`pp2048 @ d65536`, t/s ± sd)
+
+| arm | forward | reverse |
+|---|---:|---:|
+| u512 gate 0 | 265.32 ± 0.73 | 265.59 ± 1.75 |
+| u512 gate 1 | 265.21 ± 0.95 | 267.19 ± 1.18 |
+| u1024 gate 0 | 222.18 ± 0.68 | 236.03 ± 0.99 |
+| u1024 gate 1 | **279.34 ± 0.68** | **269.05 ± 1.06** |
+| u2048 gate 0 | 222.32 ± 0.69 | 234.67 ± 2.05 |
+| u2048 gate 1 | 223.12 ± 1.23 | 220.55 ± 1.33 |
+
+Ratios arm/u512g0 same order: u1024g1 **+5.28 % (f) / +1.30 % (r)**;
+u1024g0 −16.26 % / −11.13 %; u2048g1 −15.91 % / −16.96 %;
+u512g1 −0.04 % / +0.60 %. Same-order cap effect u1024g1/u1024g0:
+1.257× (f), 1.140× (r).
+
+## Decode guard and PPL
+
+- `tg128@d16384`, `-r 5`: gate 0 `19.91 ± 0.02` t/s, gate 1 `19.94 ± 0.09`
+  t/s → +0.15 %, unchanged.
+- Exercising PPL (`--ctx 2048 --chunks 1 --ub 1024`, q8_0): gate 0
+  `7.0818 +/- 0.58140` (`[1]7.0818`), gate 1 identical `7.0818` (`[1]7.0818`)
+  → bit-identical, as expected for a selection-only change.
+
+## Step-2 verdict: NOT ACCEPTED — candidate B not carried
+
+- 16K requires u1024 or u2048 ≥2 % faster than u512 (≥302.4 t/s) in **both**
+  order-reversed rounds. u1024 gate 1 meets that in forward (+5.45 %, 314.41)
+  but fails in reverse (−8.56 %, 275.87); u2048 is ~−19 % in both.
+- 64K is positive in the same direction (+5.28 % / +1.30 %) but the reverse
+  round is below 2 %, and the gate-0 u1024 arm does not reproduce a stable
+  ~256.8 baseline (251.94 f; 227.70 r) — the ub1024 arms swing ~10 % with order,
+  while u512 and u2048 are stable across orders.
+- Gate-null at ub512 passes (+0.02 / −0.87 at 16K; −0.04 / +0.60 at 64K),
+  decode guard passes, PPL is bit-identical.
+- The cap really removes the J=32 cost (same-order u1024 g1/g0 = 1.21–1.26×,
+  matching the trace's 19.90 s → 8.94 s J-kernel reduction), but no larger
+  ubatch reliably beats the shipped `-ub 512` by 2 % in both orders. Per plan
+  ("if only parity is reached, the row is not carried"), **reject the patch**;
+  default remains `-ub 512`. Working tree reverted to `bb24a6211` (diff saved at
+  `/tmp/opencode/iter15-step1-gates.patch`). Candidate A was dropped in step 1.
+  Fallback: step 3 expert-tile access pattern at `-ub 512`.
