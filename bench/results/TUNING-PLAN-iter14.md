@@ -347,6 +347,25 @@ attention layers × (K,V) at 2 KV heads. The *loader* saving is depth-flat
 64K delta materially above ~2.4 % is the scratch, not a leak, and must be read
 that way rather than re-attributed to the kernel.
 
+## Execution note (2026-12-15): A2 was never implemented
+
+The matrix was dispatched assuming A2 exists as `GGML_CUDA_MMVQ_FQ=4`, but
+`mmvq-fq.cu` is clean at `fb7c8e979` and clamps `v >= 1 && v <= 3 ? v : 0`, so
+**`=4` means stage 0 (off)**. No `stage == 4` exists in the tree. A2 was in this
+plan but was never handed to the implementer — a dispatch error, not a code
+error, and it is caught before any number is written up.
+
+Consequences, and why the run continued:
+
+- The four tags still span all four (A1 off/on) × (FQ stage 2/off) combinations,
+  so **A1's marginal is clean twice**: `looa2 − off` and `on − looa1`.
+- The same arms give a **free `_fq` stage-2 control** (`off − looa1`), which
+  should reproduce iter12's +9.9/+10.6/+8.0 % — a same-session sanity check.
+- **A2 is dropped from this iteration.** Its pre-registered ceiling was
+  0.3-1.0 %, i.e. below the 2 % bar and therefore "measured, not shipped"; it is
+  recorded as not implemented rather than as a null. Revisit only if `_fq`
+  becomes interesting again for another reason.
+
 ## Test matrix
 
 One binary (`TEST_BIN` from the implementer's report), `-r 5`, `gpu-first`,
