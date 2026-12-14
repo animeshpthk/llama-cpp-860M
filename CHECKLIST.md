@@ -53,13 +53,16 @@ Method: one binary, all gates on, then **one leave-one-out arm per candidate**
 only if its marginal effect is >= 2x the paired sd with a stable sign. KLD per
 numeric change, then the stack; bit-exact changes (`_fq`) need none.
 
-**MTP is back on the table** (2026-12-14, code check): the draft context is
-filtered to the MTP block alone (`llama-model.cpp:3502`), so its KV is one layer
-(~8.9 MB at 16K, ~71 MB at 128K) with no recurrent state, and the head is 6
-tensors / 8.7 MB already Q5_K in the file. The earlier "rejected on memory" was
-wrong. Next: measure acceptance as shipped (`llama-cli --spec-type draft-mtp`),
-and if it is poor re-quant **just** the nextn tensors to F16 (+17 MB) before
-judging; t/s needs the server path because llama-bench does not speculate.
+**MTP: closed on cost/benefit, not on memory** (2026-12-14). The mechanics are
+cheap — the draft context is filtered to the MTP block alone
+(`llama-model.cpp:3502`: attention + indexer for `il >= n_layer`, no recurrent
+state), so its KV is one layer (~8.9 MB at 16K, ~71 MB at 128K) and the head is 6
+tensors / 8.7 MB. What kills it is the trade: the draft context still reserves
+its full `n_ctx` out of the same pool, acceptance decays as context grows exactly
+where long context matters, and in creative/novel text the draft+verify overhead
+can *reduce* t/s. Speculation pays only while `acceptance x per-token cost < 1`,
+and none of those three is acceptable here. Do not re-propose without a workload
+that is short-context and highly repetitive.
 
 ## 2. Fusion as a technique, everywhere (prefill)
 
