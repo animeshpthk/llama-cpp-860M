@@ -98,6 +98,19 @@ throughput and an equality check are the gates, not KLD.
         (b) show the layout is the binding constraint. This is the only one that
         touches the model file, and the only one that cannot go upstream as-is.
 
+- [ ] **Library / runtime knobs** (cheap, no build; the share is small but real):
+      rocBLAS/Tensile (`Cijk_*`) is **5.1 %** of prefill kernel time at `-ub 512`
+      (3053 of 59 361 ms, 5600 kernels) and 4.5 % at 1024. A/B
+      `ROCBLAS_USE_HIPBLASLT=1` (the tree's own `mmq.cu:472` comment notes
+      rocBLAS/Tensile performs poorly and hipBLASLt better on CDNA3) and
+      `GGML_CUDA_FORCE_CUBLAS=1` (does the library beat our kernels at the dense
+      f32 shapes?). Also `GPU_MAX_HW_QUEUES` for submission.
+- [ ] **Codegen is not the first lever**: the hot decode matvecs already show
+      VGPR 16–72, `wg_x = 32`, no LDS and no scratch in the traces (e.g.
+      `mul_mat_vec_q<Q8_0>` 16 VGPR, `_fq<8,16>` 40, `kq_wide<Q14>` 72), i.e. not
+      occupancy-starved. Try `__launch_bounds__` only after the tile/access work,
+      and read VGPR/LDS from the trace to check the effect.
+
 ## 4. Model experiments (they change the file, and they multiply with the kernels)
 
 - [ ] **Dense re-quant to ~4.5 bpw**, experts and engram untouched. Decode time is
