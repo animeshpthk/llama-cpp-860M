@@ -40,6 +40,20 @@ is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
 - [ ] **Norm into the matvec prologue** (strix `mmvq_kq_group_rms_norm_ok`):
       0.4 ms/token of norm + ~100 launches. ~+1.3 %.
 - [ ] **rope/cpy/`k_bin_bcast` into consumers**: ~+1–2 %.
+- [ ] **Multi-slot throughput is untested, and it is a different question.** All
+      numbers above are single-stream latency. With `llama-server -np N`, one
+      decode step reads the weights once for N tokens, so *aggregate* throughput
+      should scale ~N× while per-stream latency stays ~45 ms. Cost is KV only:
+      ~22 KB/token/slot (41 layers x 2 KV heads x 128 x 2 x 1.06 B), i.e. 182 MB
+      per 8K slot, 364 MB per 16K slot; with ~19.1 GB of weights in a 22.35 GiB
+      pool that is ~10 slots at 8K or ~5 at 16K. Crossover to compute-bound is
+      around N = 4-8 (the `n=8` op case is 1.19 TF). Needs a server-mode
+      benchmark, which the harness does not have yet (see §5).
+- [ ] vLLM/SGLang: not a near-term lever. Both need PyTorch built for ROCm with
+      `PYTORCH_ROCM_ARCH=gfx1152` (no official wheel) and their FA kernels target
+      CDNA, not RDNA3.5. Revisit only if serving throughput on *this* box ever
+      matters more than single-stream.
+
 - [ ] Measurement note: HIP graphs **are** replaying (no "disabling CUDA graphs"
       line; on 20.51 vs off 20.31), so the residual per-launch gap is GPU-side and
       only kernel-count reduction helps.
