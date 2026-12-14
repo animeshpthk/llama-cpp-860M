@@ -91,7 +91,11 @@ one owner**, and that is the tester role, run alone.
 ### Model assignment (2026-12-14)
 
 Roles do not all need the same model. Free chat models exist on the `opencode`
-provider (`opencode/*-free`, zero input/output cost) and are good enough for
+provider (`opencode/*-free`, 11 models, zero cost) and on `openrouter` (6 free),
+and a GitHub Copilot subscription adds one subscription-routed model,
+`github-copilot/auto`, with `efficiency`/`balance`/`intelligence` variants and no
+per-token price. The local `llama.cpp` presets also appear as models — **never use
+them during a measurement**, they run on the GPU we are measuring. Good enough for
 **mechanical** work:
 
 - **free model, fine**: transcribing `summary.tsv` into a BENCHMARKS row, doc edits
