@@ -471,6 +471,22 @@ including load and reps) ≈ 2.5 h, plus 2 traces (~10 min), 3 ppl (~25 min),
 | A2 | `ppl --ub 1 --ctx 12288` (matvec path is `n_tokens == 1`) | again `-c 512`, which runs the MMQ path at 512 columns |
 | q4_0 KV | the two `k` sides both at `-ctk/-ctv q4_0`, `-c 512 --chunks 4` | a q4_0-vs-q8_0 comparison, which measures the KV type, not our code |
 
+## Depth weighting (owner decision, 2026-12-15)
+
+**64K is co-primary for A1, not a direction check.** Decode at 8K is 44.46 ms and
+at 16K 44.88 ms — the two shallow points differ by 1 %, so a decision written only
+on 16K is measuring a degenerate axis. A1's kernel saving is depth-flat
+(`dequantize_block_q8_0_f16<true,true>` is 1.006 → 1.077 ms, 8K → 16K), so its
+*share* of the token shrinks with depth (2.4 % at 16K, 2.2 % at 64K) — but the
+**f16 K/V scratch it stops reserving scales with `n_kv`** (≈336 MB at 16K,
+≈1.34 GB at 64K, ≈2.7 GB at 128K of GTT), so depth is where any memory-side gain
+would appear, and where the patch has value outside the kernel number.
+
+Therefore: report the A1 marginal at 8K, 16K **and 64K** from both pairings, add a
+one-sample **128K pair** after the matrix, and decide on the depth curve rather
+than on the 16K row alone. A rejection at 16K that turns into a real gain at 64K+
+is not a rejection; a flat 1.5 % everywhere is.
+
 ## Accept criteria
 
 1. **A1: ≥ 2 % paired e2e decode at 16K**, median of 3 order-reversed rounds,
