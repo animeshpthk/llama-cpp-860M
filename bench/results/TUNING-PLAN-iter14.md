@@ -306,6 +306,47 @@ Not in either number, and not claimable: the 37.1 ms of matvec time itself is at
 ~4.2 ms residual dispatch gap needs kernel-count reduction (A3's territory), not
 these two arms.
 
+## Review outcome (2026-12-15) — revise, with the mechanism confirmed
+
+The reviewer re-derived the loader by hand against `convert.cu:87` and confirmed,
+independently of the implementer: **bit-exactness PASS** (same operands, same
+`__hmul2`, same pair order, same 34 B block layout, `memcpy_1<8,2>` for the
+4-mod-8 `qs` pointer), **sparse read equivalence PASS** (index decode identical to
+the f16 loader including the `min(i, i_sup-1)` clamp, and the zeros-vs-clamped-row
+difference is provably excluded from `KQ_max_new`/`KQ_sum`/VKQ), **gate-off
+identity PASS** (`<F16,F16>` reduces to the base statement: `need_f16 = true,true`,
+`K_ne == 2`, same `launch_fattn` arguments), and **rebase mechanical** (when
+`fe1563f36` lands, ~60-80 lines of residue survive: `use_sparse` in upstream's
+loader, `can_use_quant`, the alloc hook, the float alias).
+
+Fixes required before upstream, none of which change the HIP `<Q8_0,half2>`
+codegen, so the perf matrix may run in parallel:
+
+- **B1 (blocking, portability).** Only the `block_q8_0, half2` specialization was
+  ported; a default CUDA build (`sm_50`/`sm_61`, where `T_vec_dot = float`) needs
+  the `block_q8_0, float` sibling with `ne = 4` (`cpy_nv = 4` for `T_dst = float`).
+- **S1 (scope).** `can_use_quant` must mirror the launch condition exactly:
+  `bias_indexed` and `may_use_sparse`'s `DKQ > 64` / `get_config_*` terms are
+  missing, so some configurations would take a **dense** q8_0 tile instead.
+  Numerically neutral, but it is the confound this plan pre-registered.
+- **S3 (test).** The dense control must use `kv = 16384, nb = 4, n_kv_max = 2051`,
+  not `n_kv_max = 0` (which reaches the tile by fall-through and never tests the
+  `Q->ne[1] > 2` interaction).
+- **S2 (gate semantics).** The gate is boolean; the plan's `2` = "also q4_0" does
+  not exist, so the q4_0 block below would compare two identical configurations.
+  Treat stage 2 as absent until implemented.
+- **Numeric claim.** `4536/4536` in both arms is a *correctness* check against the
+  CPU reference, **not** evidence of bit-exactness; that comes only from
+  `ppl --ub 1 --ctx 12288` with the full printed digits.
+
+**Pre-registered confound for the 64K number.** Enabling the gate also stops
+reserving the whole-cache f16 K/V scratch (`ggml_cuda_flash_attn_ext_get_f16_extra_data`
+sizes `ggml_nelements(K)*2`): ≈336 MB at 16K and ≈1.34 GB at 64K of GTT for 10
+attention layers × (K,V) at 2 KV heads. The *loader* saving is depth-flat
+(~1.08 ms + 40 launches ≈ 2.4 %), but the *memory* saving grows with depth — so a
+64K delta materially above ~2.4 % is the scratch, not a leak, and must be read
+that way rather than re-attributed to the kernel.
+
 ## Test matrix
 
 One binary (`TEST_BIN` from the implementer's report), `-r 5`, `gpu-first`,
