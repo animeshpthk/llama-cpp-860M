@@ -79,6 +79,14 @@ The upstream tool buffers `n_ctx * n_vocab * 4` f32 logits when
 The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
 `--chunks` are separate `n_ctx` windows, not a continuous KV.
 
+**`ppl --ub 1` is NOT exempt from the cap** (corrected 2026-12-14). The decode gate
+was described as needing "no logits file, so the cap does not apply" — wrong:
+`perplexity.cpp` does `logits.reserve(size_t(n_ctx) * n_vocab)` whenever
+`num_batches > 1`, which is exactly the `--ub 1` case. Measured on the iter14 run:
+`--ctx 12288` reserved **11.4 GiB** on top of the 18 GiB GTT, bringing a 30.6 GiB
+box to 30 GiB used with 1.5 GiB swapped. It still completes at 12K; at 16K it would
+OOM. Keep `--ctx` for a decode-shape PPL at or below 12K, or free the logits first.
+
 **What the gate compares.** The same configuration on both sides, **including
 the KV quant**: our build vs the reference at `q4_0` vs `q4_0`, `q8_0` vs
 `q8_0`, same `-c`, `--chunks` and `-ub`. A `q8_0 → q4_0` number is context, not a
