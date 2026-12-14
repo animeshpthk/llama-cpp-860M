@@ -427,8 +427,9 @@ static __device__ __forceinline__ void dequantize_V_q8_0(const void * GGML_CUDA_
 
 // Quantized K/V data is dequantized while it is loaded, the tile has the same layout as for FP16 data.
 // KV points to the first block of a row, stride_KV is the number of blocks per row and j_0 is the first value to load.
-// dequantize_KV writes ne values per call.
-template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection,
+// dequantize_KV writes ne values per call. For a half2 tile it produces the same values as the FP16 row converters
+// (dequantize_block_q8_0_f16), a float tile multiplies in f32 and therefore rounds differently.
+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection,
           typename T_src, typename T_dst, int ne, dequantize_V_t dequantize_KV>
 struct flash_attn_load_tile_dequant {
     static __device__ __forceinline__ void load(
@@ -437,9 +438,12 @@ struct flash_attn_load_tile_dequant {
         constexpr int cpy_nb = 16;
         constexpr int cpy_ne = cpy_nb / 4;
         constexpr int cpy_nv = std::is_same_v<T_dst, half2> ? 2*cpy_ne : cpy_ne; // values per copy
+        constexpr int vpe    = cpy_nv / cpy_ne;                                  // values per element of T_dst
 
+        static_assert(!use_sparse || KV_indirection, "use_sparse requires KV_indirection");
         static_assert(J % 8 == 0, "bad J");
-        static_assert(cpy_nv % ne == 0, "bad ne");
+        static_assert(cpy_nv % ne == 0, "bad ne");  // whole dequantize_KV calls per copy
+        static_assert(ne % vpe == 0, "bad ne");     // no partial element of T_dst in a call
         GGML_UNUSED(indices);
 
         // K/V data is loaded with decreasing granularity for D for better memory bandwidth.
@@ -468,7 +472,11 @@ struct flash_attn_load_tile_dequant {
                 }
 
                 int64_t i_KV = k_VKQ_0 + i;
-                if constexpr (KV_indirection) {
+                if constexpr (use_sparse) {
+                    // the index is read like the FP16 sparse loader: the tail rows reuse the last valid entry.
+                    // The value load below is skipped for those rows when oob_check is set, they get zeros.
+                    i_KV = max(indices[k_VKQ_0 + min(i, i_sup - 1)], 0);
+                } else if constexpr (KV_indirection) {
                     if ((!oob_check || i < i_sup) && indices) {
                         i_KV = max(indices[k_VKQ_0 + i], 0);
                     }
@@ -482,7 +490,7 @@ struct flash_attn_load_tile_dequant {
                     if (!oob_check || i < i_sup) {
 #pragma unroll
                         for (int l = 0; l < cpy_nv; l += ne) {
-                            dequantize_KV(KV + i_KV*stride_KV, tmp + l*cpy_ne/cpy_nv, j_0 + k*cpy_nv + l);
+                            dequantize_KV(KV + i_KV*stride_KV, tmp + l/vpe, j_0 + k*cpy_nv + l);
                         }
                     }
                     ggml_cuda_memcpy_1<cpy_nb>(tile_KV + i*stride_tile + k*cpy_ne, tmp);
@@ -495,19 +503,29 @@ struct flash_attn_load_tile_dequant {
 
 template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
 struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q4_0, half2> :
-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q4_0, half2, 4, dequantize_V_q4_0<half, 4>> {};
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q4_0, half2, 4, dequantize_V_q4_0<half, 4>> {};
 
 template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
 struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q8_0, half2> :
-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
 
 template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
 struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q4_0, float> :
-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q4_0, float, 4, dequantize_V_q4_0<float, 4>> {};
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q4_0, float, 4, dequantize_V_q4_0<float, 4>> {};
 
 template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
 struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q8_0, float> :
-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
+
+// Sparse decode reads the listed q8_0 rows in place (GGML_CUDA_FA_SPARSE_QUANT_KV, fattn-tile.cu). The float
+// sibling is for builds without fast FP16, where the tile is held in f32.
+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, true, KV_indirection, false, block_q8_0, half2> :
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, true, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
+
+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, true, KV_indirection, false, block_q8_0, float> :
+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, true, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
 
 template <int warp_size, int nwarps, int I, int J, int stride_tile, bool use_cp_async, bool oob_check, bool use_sparse, bool KV_indirection, bool use_swizzle, typename T_src, typename T_dst>
 static __device__ __forceinline__ void flash_attn_load_tile(
@@ -522,6 +540,8 @@ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool use_cp_
 static __device__ __forceinline__ void flash_attn_load_tile(
         const T_src * const __restrict__ KV, T_dst * const __restrict__ tile_KV, const int D2, const int stride_KV,
         const int k_VKQ_0, const int i_sup, const int32_t * const __restrict__ indices, const int j_0) {
+    // the FP16 loaders are addressed by pointer, their row offset is folded into KV
+    static_assert(!std::is_same_v<T_src, half2>, "j_0 is only used for blocked K/V data");
     flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, use_cp_async, oob_check, use_sparse, KV_indirection, use_swizzle, T_src, T_dst>::load(
         KV, tile_KV, D2, stride_KV, k_VKQ_0, i_sup, indices, j_0);
 }

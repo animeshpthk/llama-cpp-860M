@@ -1191,7 +1191,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
 
     switch (kernel) {
         case BEST_FATTN_KERNEL_TILE:
-            need_f16_K = !ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[device].cc, dst);
+            // the sparse decode loader reads quantized K/V data in place, no FP16 scratch is needed then
+            need_f16_K = !(ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[device].cc, dst) ||
+                           ggml_cuda_flash_attn_ext_tile_sparse_quant(ggml_cuda_info().devices[device].cc, dst));
             need_f16_V = need_f16_K;
             break;
         case BEST_FATTN_KERNEL_MMA_F16:

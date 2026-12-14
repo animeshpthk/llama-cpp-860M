@@ -16564,6 +16564,20 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     // row-list path is actually taken rather than silently falling back to dense.
     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 512));
 
+    // sparse decode reads q8_0 K/V blocks at the listed rows instead of converting them to f16
+    // (GGML_CUDA_FA_SPARSE_QUANT_KV). Qwen4 QSA shape: head 256, GQA 8, one query, index list of n_kv_max cells.
+    // n_kv_max = 2051 leaves a partial last tile, 2048 tile-aligns it. kv_view = false because the RDNA3.5
+    // decode gate requires contiguously allocated K/V, an oversized cache view takes the dense path for q8_0.
+    // The same shapes are in make_test_cases_perf() so the tester can address one with `op perf --case`.
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1},  5376, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
+    // the same shape with a K/V row list: sparse attention rejects kv_rows, so this covers the gate not leaking
+    test_cases.emplace_back(new test_flash_attn_ext_kv_rows(256, 2, 8, 8192, 2304, 1, 4, GGML_TYPE_Q8_0));
+    // dense control at the same head size and type: nb = 4 > 2 keeps the selector on the tile through
+    // `Q->ne[1] > 2`, so the sparse branch is reachable but the gate must refuse it (decode only)
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 4, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
+
     // mixed quant and Q1_0 test cases
     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0));
     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_F16));
@@ -17938,6 +17952,19 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
         test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, kv, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0, {0, 2, 1, 3}, false));
         test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, kv, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q5_1, GGML_TYPE_IQ4_NL, {0, 2, 1, 3}, false));
     }
+
+    // sparse decode reads q8_0 K/V blocks at the listed rows instead of converting them to f16
+    // (GGML_CUDA_FA_SPARSE_QUANT_KV). Qwen4 QSA shape: head 256, GQA 8, one query per tile.
+    // n_kv_max = 2051 leaves a partial last tile, 2048 tile-aligns it, kv = 5376 is below the RDNA3.5 decode
+    // gate: that arm keeps its current kernel. kv_view = false: the decode gate requires contiguously allocated
+    // K/V, an oversized view does not take the sparse tile for q8_0.
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1},  5376, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
+    // the dense twin: nb = 4 > 2 reaches TILE through `Q->ne[1] > 2`, the decode gate must refuse the q8_0 loader
+    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 4, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
+    // the same shape with a K/V row list: sparse attention rejects kv_rows, so this covers the gate not leaking
+    test_cases.emplace_back(new test_flash_attn_ext_kv_rows(256, 2, 8, 8192, 2304, 1, 4, GGML_TYPE_Q8_0));
 
     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 8, {8, 1}, 7680, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
     test_cases.emplace_back(new test_flash_attn_ext(64, 64, 8, {8, 1}, 7680, 4, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));

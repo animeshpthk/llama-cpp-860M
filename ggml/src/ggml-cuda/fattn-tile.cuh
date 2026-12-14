@@ -433,12 +433,17 @@ static constexpr __device__ int ggml_cuda_fattn_tile_get_nbatch_K(
 
 #ifdef GGML_USE_HIP
 // The sparse launch pins ncols1 == 1, so the ncols2 parameter is the total number of Q columns per block.
-// Sparse attention is only implemented for FP16 data.
+// The loader reads FP16 data, or q8_0 blocks where the index list points (GGML_CUDA_FA_SPARSE_QUANT_KV, fattn-tile.cu).
 static constexpr bool ggml_cuda_flash_attn_ext_tile_may_use_sparse(
         const ggml_type type_K, const ggml_type type_V, const int DKQ, const int DV, const int ncols2, const bool use_logit_softcap) {
-    return type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16 && DKQ > 64 && ncols2 > 1 && !use_logit_softcap &&
-           ggml_cuda_fattn_tile_get_config_amd_impl(type_K, type_V, DKQ, DV, ncols2) != 0 &&
-           ggml_cuda_fattn_tile_get_config_amd_rdna_impl(type_K, type_V, DKQ, DV, ncols2) != 0;
+    const bool types = (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) ||
+                       (type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0);
+    // a type pair without a config of its own runs with the FP16 config, as in ggml_cuda_fattn_tile_get_config
+    const bool config_amd  = ggml_cuda_fattn_tile_get_config_amd_impl(type_K, type_V, DKQ, DV, ncols2) != 0 ||
+                             ggml_cuda_fattn_tile_get_config_amd_impl(GGML_TYPE_F16, GGML_TYPE_F16, DKQ, DV, ncols2) != 0;
+    const bool config_rdna = ggml_cuda_fattn_tile_get_config_amd_rdna_impl(type_K, type_V, DKQ, DV, ncols2) != 0 ||
+                             ggml_cuda_fattn_tile_get_config_amd_rdna_impl(GGML_TYPE_F16, GGML_TYPE_F16, DKQ, DV, ncols2) != 0;
+    return types && DKQ > 64 && ncols2 > 1 && !use_logit_softcap && config_amd && config_rdna;
 }
 
 bool ggml_cuda_flash_attn_ext_tile_shall_use_sparse(const int cc, const ggml_tensor * dst, const int DKQ, const int DV);
@@ -1202,7 +1207,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(type_K, type_V, DKQ, DV, ncols2, cc);
             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, 1, ncols2, use_logit_softcap, false, type_K, type_V, false, true>;
             launch_fattn<DV, 1, ncols2, T_K, T_V>
-                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, true, warp_size);
+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, true, warp_size);
             return;
         }
     }
@@ -1404,6 +1409,10 @@ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor 
 
 // Whether the tile kernel reads the K/V data as it is, otherwise the data is converted to FP16 on the host.
 bool ggml_cuda_flash_attn_ext_tile_can_use_quant(const int cc, const ggml_tensor * dst);
+
+// Whether a decode-shaped sparse tile reads q8_0 K/V blocks in place instead of converting them to FP16
+// (GGML_CUDA_FA_SPARSE_QUANT_KV). Dense tiles use ggml_cuda_flash_attn_ext_tile_can_use_quant instead.
+bool ggml_cuda_flash_attn_ext_tile_sparse_quant(const int cc, const ggml_tensor * dst);
 
 // Whether the tile kernel for quantized K/V data is preferred over the other kernels.
 bool ggml_cuda_flash_attn_ext_tile_shall_use_quant(const int cc, const ggml_tensor * dst);
