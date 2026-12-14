@@ -1,3 +1,11 @@
+> **OUTCOME (2026-12-14): accepted and shipped as patch 9.** +1.9–2.5 % at 8K,
+> +1.1–1.4 % at 16K, +1.2–1.4 % at 64K (36 arms, 3 reversed rounds, 2 pairings);
+> bit-exact (`ppl --ub 1` identical); the conversion is gone (2560 -> 0). Memory
+> saving not demonstrated (below the sampler's noise). The 128K +6.4 % in r1 did
+> not reproduce (+0.34 % in r2, opposite order). Verdict:
+> `results/FA-SPARSE-QUANT-KV-2026-12-14.md`; evidence:
+> `results/TUNING-EVIDENCE-iter14.md`.
+
 # TUNING-PLAN iter14 — the decode stack: read q8_0 K/V in the sparse tile, and the last launch threshold
 
 Status: plan only. No code, no build, no GPU. Base = the shipped 8-patch series
