@@ -633,15 +633,48 @@ def cmd_profile(args) -> None:
 
 
 def cmd_op(args) -> None:
+    """Op-level evidence.
+
+    Default is `test-backend-ops perf` (throughput, one case, `--case` selects it).
+    `--test` runs the correctness mode instead (no `perf` subcommand): the backend
+    compares each case against the CPU reference and prints a pass count. In that
+    mode `--case` is a filter, not a selector, because several cases legitimately
+    match one shape.
+    """
     d = run_dir(args.tag)
     tag = args.op + ("-" + re.sub(r"[,=]", "_", args.case) if args.case else "")
     log = os.path.join(d, f"op-{tag}.log")
-    argv = [args.bin, "perf", "-o", args.op, "-b", args.dev]
+    argv = [args.bin] + ([] if args.test else ["perf"]) + ["-o", args.op, "-b", args.dev]
     if args.case:
         argv += ["-p", args.case]
     rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
     if rc != 0:
         die(f"op bench failed, see {log}")
+    if args.test:
+        txt = Path(log).read_text()
+        m = re.search(r"(\d+)/(\d+) (?:tests )?passed", txt) or re.search(
+            r"passed\s*:?\s*(\d+)\s*/\s*(\d+)", txt
+        )
+        if not m:
+            die(f"could not parse a pass count from {log}")
+        npass, ntot = m.groups()
+        print(f"{args.tag} {tag} -> {npass}/{ntot} passed")
+        append_summary(
+            d,
+            date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            tag=args.tag,
+            kind="op-test",
+            shape=f"{args.op}{':' + args.case if args.case else ''}",
+            device=args.dev,
+            reps=1,
+            value=f"{npass}/{ntot}",
+            sd="passed",
+            bin=os.path.basename(args.bin),
+            sha=bin_sha(args.bin),
+            sclk="",
+            note="env=" + ",".join(args.env or []) if args.env else "",
+        )
+        return
     rows = [ln.strip() for ln in Path(log).read_text().splitlines() if args.op + "(" in ln]
     if args.case:
         rows = [ln for ln in rows if args.case in ln]
@@ -989,6 +1022,11 @@ def main() -> None:
     o.add_argument("tag")
     o.add_argument("bin")
     o.add_argument("op")
+    o.add_argument(
+        "--test",
+        action="store_true",
+        help="correctness mode (no `perf` subcommand): compare against the CPU reference",
+    )
     o.add_argument("--case", default="")
     o.add_argument("--dev", default=DEV)
     o.add_argument("--env", action="append", metavar="K=V")
