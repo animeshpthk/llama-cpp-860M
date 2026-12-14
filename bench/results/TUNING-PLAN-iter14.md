@@ -487,6 +487,16 @@ one-sample **128K pair** after the matrix, and decide on the depth curve rather
 than on the 16K row alone. A rejection at 16K that turns into a real gain at 64K+
 is not a rejection; a flat 1.5 % everywhere is.
 
+**Retraction pending measurement (2026-12-15).** The "≈0.9 serving slots" figure
+below assumed all 20 FA nodes' f16 scratch buffers are resident at once. They are
+appended to each node's own `dst` allocation (`fattn.cu:1027` returns
+`f16_extra.end - dst->data`), and ggml's allocator reuses buffers across nodes with
+disjoint lifetimes — consecutive layers do not overlap — so the true peak is
+probably **one layer's K+V (≈184 MB at 180K)**, not 20 layers' worth (≈3.7 GB).
+The 128K off/on pair now samples `mem_info_gtt_used` at 1 Hz; ~200 MB of delta
+means one buffer reused, ~4 GB means all resident. **Treat the capacity claim as
+unverified until that lands, and do not use "0.9 slots" in the record.**
+
 ### Amended accept criteria (2026-12-15, owner decision)
 
 The original 2 % bar is a **speed** bar. A1 is judged on three things, in this

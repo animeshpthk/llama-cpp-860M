@@ -180,6 +180,16 @@ around N = 8 (the `n=8` op case is 1.19 TF).
       prior art) — a candidate once a serving model is fixed. Verify the E4B GGUF
       loads in this tree before planning anything.
 
+- [ ] **`--fit` is dead in practice, twice over.** (a) It aborts whenever a tensor
+      override is set: the serving configs pass `-ot per_layer_token_embd=CPU`, and
+      every Qwen log carries `W common_fit_params: failed to fit params to free
+      device memory: model_params::tensor_buft_overrides already set by user,
+      abort` — so the 176K / 225K contexts are *literal*, hand-tuned to fit, not
+      fitted. (b) On this APU it would be wrong anyway: `hipMemGetInfo` reports
+      22.35 GiB free while >21 is in use (AGENTS rule 2), so the honest source is
+      `mem_info_gtt_used` in sysfs. Fix = honour `-ot` in the fit pass and read GTT
+      on UMA. **Trigger: multi-slot serving** — N slots cannot be hand-sized.
+
 ## 7. Harness and tooling
 
 - [ ] **Server-mode entry** (`-np`, `--cache-reuse`, `-kvu`): the prerequisite for
