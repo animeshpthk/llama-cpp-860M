@@ -92,7 +92,10 @@ def main():
         sys.exit("empty trace")
     ix = sorted(int(r["Start_Timestamp"]) for r in rows if "lightning_indexer" in r["Kernel_Name"])
     if not ix:
-        sys.exit("no indexer calls: cannot cut ubatch bins")
+        sys.exit(
+            f"no lightning_indexer kernels in {a.csv}: no indexer calls, cannot cut "
+            "ubatch bins (model has no indexer, or this is not a prefill/decode trace)"
+        )
 
     bounds = [ix[i] for i in range(0, len(ix) - a.qsa + 1, a.qsa)]
     per = collections.defaultdict(collections.Counter)

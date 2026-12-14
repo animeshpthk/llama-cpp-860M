@@ -12,6 +12,8 @@
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
   run.py k      TAG BASE TEST  [--env-base K=V --env-test K=V --ctx N --chunks N]
   run.py ppl    TAG PERPLEXITY [--ctx N --chunks N --ub N --env K=V]  # plain PPL, decode check
+  run.py server TAG BIN [--np N --kvu --cache-reuse N --ctx N --pp N --tg N --reps N
+                         --prefix distinct|shared --cache-prompt --env K=V]  # multi-stream
   run.py bundle OUT [BIN_DIR]  [--arch gfx1152]              # self-contained ROCm runtime
 
 Why Python and not shell: the two harness failures we had were shell argument
@@ -35,14 +37,19 @@ llama-perplexity is running.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import contextlib
 import json
 import os
 import re
+import signal
+import socket
 import statistics
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 import benv
@@ -252,10 +259,8 @@ def runtime_of(args) -> str:
     return RUNTIME_BUNDLE if (bundle_dir() / "lib/libhipblas.so.3").exists() else RUNTIME_CONTAINER
 
 
-def execute(
-    log_path: str, argv: list[str], runtime: str, extra_env: list[str], timeout: int | None = None
-) -> int:
-    """Run argv under the memory guard, logging output. No shell anywhere."""
+def check_busy() -> None:
+    """One-owner guard: no other llama tool and no CPU-heavy package hog."""
     busy = gpu_busy()
     if busy:
         die("another benchmark is running (one GPU owner): " + "; ".join(busy))
@@ -266,6 +271,10 @@ def execute(
                 "CPU-heavy work shares the power package with the GPU "
                 "(set BENCH_ALLOW_BUSY=1 to override): " + "; ".join(hogs)
             )
+
+
+def wrap_argv(argv: list[str], runtime: str, extra_env: list[str]) -> list[str]:
+    """The memory guard + env + runtime wrapper shared by execute and server."""
     env = list(BASE_ENV)
     if runtime == RUNTIME_BUNDLE:
         env.append(f"LD_LIBRARY_PATH={bundle_dir() / 'lib'}")
@@ -281,6 +290,15 @@ def execute(
             f"PATH={ROCM_PATH}",
             *inner,
         ]
+    return inner
+
+
+def execute(
+    log_path: str, argv: list[str], runtime: str, extra_env: list[str], timeout: int | None = None
+) -> int:
+    """Run argv under the memory guard, logging output. No shell anywhere."""
+    check_busy()
+    inner = wrap_argv(argv, runtime, extra_env)
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w") as log:
         try:
@@ -599,7 +617,7 @@ def cmd_profile(args) -> None:
     shape = f"tg{args.tg}@d{args.depth}" if args.tg else f"pp{args.pp}@d{args.depth}"
     pref = os.path.join(d, f"trace-{shape}")
     for f in os.listdir(d):
-        if f.startswith(os.path.basename(pref)) and f.endswith(".csv"):
+        if f.startswith(os.path.basename(pref)) and f.endswith((".csv", ".txt")):
             os.remove(os.path.join(d, f))
     log = pref + ".log"
     sampler = ClockSampler()
@@ -636,26 +654,33 @@ def cmd_profile(args) -> None:
     if not csv:
         die(f"no csv produced for {pref}")
     out = pref + ".txt"
-    with open(out, "w") as fh:
-        fh.write(
-            f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
-            f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
-            f"depth={args.depth} pp={args.pp} qsa={args.qsa}\n"
+    header = (
+        f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
+        f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
+        f"depth={args.depth} pp={args.pp} qsa={args.qsa}\n"
+    )
+    p = subprocess.run(
+        [
+            sys.executable,
+            os.path.join(os.path.dirname(__file__), "tools/trace_bins.py"),
+            os.path.join(d, csv[0]),
+            "--qsa",
+            str(args.qsa),
+            "--tokens",
+            "1" if args.tg else str(args.tokens),
+            *(["--decode", "--steps", str(args.tg)] if args.tg else []),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
+        die(
+            f"trace_bins failed ({detail[-1] if detail else f'rc={p.returncode}'}); "
+            "likely no lightning indexer in this model (cannot cut ubatch bins); "
+            f"CSV kept at {os.path.join(d, csv[0])}"
         )
-        fh.flush()
-        subprocess.run(
-            [
-                sys.executable,
-                os.path.join(os.path.dirname(__file__), "tools/trace_bins.py"),
-                os.path.join(d, csv[0]),
-                "--qsa",
-                str(args.qsa),
-                "--tokens",
-                "1" if args.tg else str(args.tokens),
-                *(["--decode", "--steps", str(args.tg)] if args.tg else []),
-            ],
-            stdout=fh,
-        )
+    Path(out).write_text(header + p.stdout)
     print(Path(out).read_text())
     append_summary(
         d,
@@ -916,6 +941,398 @@ def cmd_ppl(args) -> None:
     )
 
 
+SERVER_HEALTH_TIMEOUT = 600
+SERVER_CPT = 4.5  # chars/token estimate (same calibration as prefill_ab.py)
+SHARED_TEXT = "The quick brown fox jumps over the lazy dog. "
+SERVER_WORDS = [
+    "the",
+    "quick",
+    "brown",
+    "fox",
+    "jumps",
+    "over",
+    "a",
+    "lazy",
+    "dog",
+    "while",
+    "steady",
+    "river",
+    "water",
+    "runs",
+    "past",
+    "an",
+    "old",
+    "stone",
+    "mill",
+    "and",
+    "birds",
+    "sing",
+    "in",
+    "the",
+    "tall",
+    "pines",
+    "before",
+    "the",
+    "morning",
+    "light",
+    "reaches",
+    "the",
+    "quiet",
+    "valley",
+    "and",
+    "warm",
+    "wind",
+    "moves",
+    "through",
+    "green",
+    "grass",
+    "under",
+    "clear",
+    "blue",
+    "sky",
+    "near",
+    "the",
+    "distant",
+    "hills",
+    "where",
+    "small",
+    "streams",
+    "gather",
+    "into",
+    "wide",
+    "lakes",
+    "and",
+    "boats",
+    "rest",
+    "beside",
+    "wooden",
+    "docks",
+    "until",
+    "the",
+    "evening",
+    "tide",
+    "turns",
+    "toward",
+    "shore",
+]
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def server_prompt(stream: int, n_chars: int, mode: str) -> str:
+    """Same character length for every stream; distinct streams get rotated text."""
+    if mode == "shared":
+        return (SHARED_TEXT * (n_chars // len(SHARED_TEXT) + 1))[:n_chars]
+    parts: list[str] = []
+    total = 0
+    i = stream * 7
+    while total <= n_chars:
+        word = SERVER_WORDS[i % len(SERVER_WORDS)]
+        parts.append(word)
+        total += len(word) + 1
+        i += 1
+    return " ".join(parts)[:n_chars]
+
+
+def wait_health(proc: subprocess.Popen, base_url: str, timeout: int) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            with urllib.request.urlopen(base_url + "/health", timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(1.0)
+    return False
+
+
+def stop_server(proc: subprocess.Popen) -> None:
+    """Terminate the server process group; never leave a llama-server behind."""
+    pgid = proc.pid  # start_new_session=True makes the child its own group leader
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pgid, signal.SIGTERM)
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pgid, signal.SIGKILL)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.2)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def kill_leftover_server(port: int, binary: str) -> list[int]:
+    """Fallback: any llama-server still holding our private port gets killed."""
+    names = {os.path.basename(binary), "llama-server"}
+    killed: list[int] = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            argv = (entry / "cmdline").read_bytes().decode(errors="ignore").split("\0")
+        except OSError:
+            continue
+        argv = [a for a in argv if a]
+        if not argv or os.path.basename(argv[0]) not in names:
+            continue
+        has_port = any(
+            argv[i] == "--port" and i + 1 < len(argv) and argv[i + 1] == str(port)
+            for i in range(len(argv))
+        )
+        if not has_port:
+            continue
+        try:
+            os.kill(int(entry.name), signal.SIGKILL)
+            killed.append(int(entry.name))
+        except ProcessLookupError:
+            pass
+    return killed
+
+
+def cmd_server(args) -> None:
+    """Multi-stream llama-server harness (CHECKLIST §6/§7): np slots, one shape.
+
+    Starts one private llama-server on a free loopback port under the same guard,
+    runtime and package one-owner rule as every other command. Each rep sends
+    `--np` concurrent POST /completion requests (barrier-synchronized), each with
+    a prompt of roughly `--pp` tokens (distinct streams get distinct rotated text
+    of the same character length; `--prefix shared` gives every stream identical
+    text) and `n_predict = --tg`, `temperature 0`, `top_k 1`, `seed 1`,
+    `cache_prompt = --cache-prompt`.
+
+    Per request we record the response `timings` (prompt_n, prompt_ms,
+    prompt_per_second, predicted_n, predicted_ms, predicted_per_second, cache_n)
+    and the client wall time into `server-<shape>-<stamp>.jsonl` in the run dir.
+
+    Per rep (wall = client wall for the concurrent round):
+      aggregate decode t/s = sum(predicted_n) / wall
+      aggregate prompt t/s = sum(prompt_n) / wall
+      per-stream latency  = client request wall: mean and max
+
+    summary.tsv row:
+      kind  = "server"
+      shape = np<N>-kvu<0|1>-cr<CACHE_REUSE>-<prefix>-ctx<N>-pp<N>-tg<N>
+      value = mean over reps of aggregate decode t/s
+      sd    = sample stdev over reps of aggregate decode t/s (round spread);
+              0.00 with one rep
+      note  = aggregate prompt t/s, flags (kvu, cache-reuse, cache-prompt,
+              prefix), env and server log path
+
+    Not for: TTFT (add a streaming endpoint if that is the question) or quality;
+    it measures serving throughput, not numerics.
+    """
+    if args.np < 1:
+        die("--np must be >= 1")
+    if args.reps < 1:
+        die("--reps must be >= 1")
+    check_busy()
+    d = run_dir(args.tag)
+    shape = (
+        f"np{args.np}-kvu{int(args.kvu)}-cr{args.cache_reuse}-{args.prefix}"
+        f"-ctx{args.ctx}-pp{args.pp}-tg{args.tg}"
+    )
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    log_path = os.path.join(d, f"server-{shape}-{stamp}.log")
+    jsonl_path = os.path.join(d, f"server-{shape}-{stamp}.jsonl")
+    port = free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    runtime = runtime_of(args)
+    extra_env = list(args.env or [])
+    argv = [
+        args.bin,
+        "-m",
+        args.model,
+        "-c",
+        str(args.ctx),
+        "-fa",
+        "on",
+        "-ngl",
+        "999",
+        "-t",
+        "7",
+        "-lm",
+        "mmap",
+        "-lzm",
+        "on",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "-ctk",
+        args.kv,
+        "-ctv",
+        args.kv,
+        "--device",
+        args.dev,
+        "-np",
+        str(args.np),
+    ]
+    if args.kvu:
+        argv.append("--kv-unified")
+    if args.cache_reuse > 0:
+        argv += ["--cache-reuse", str(args.cache_reuse)]
+    argv += ["--host", "127.0.0.1", "--port", str(port)]
+
+    n_chars = max(64, int(args.pp * SERVER_CPT))
+    prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
+
+    sampler = ClockSampler()
+    sampler.start()
+    proc: subprocess.Popen | None = None
+    round_dec: list[float] = []
+    round_prompt: list[float] = []
+    round_lat: list[float] = []
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(log_path, "w") as logf:
+            proc = subprocess.Popen(
+                wrap_argv(argv, runtime, extra_env),
+                stdout=logf,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        if not wait_health(proc, base_url, SERVER_HEALTH_TIMEOUT):
+            rc = proc.poll()
+            tail = Path(log_path).read_text(errors="ignore").splitlines()[-30:]
+            print("--- server failed to become healthy; log tail:", file=sys.stderr)
+            print("\n".join(tail), file=sys.stderr)
+            die(f"llama-server health timeout/exit (rc={rc}), see {log_path}")
+
+        def one(stream: int, barrier: threading.Barrier) -> dict:
+            barrier.wait(timeout=120)
+            t0 = time.perf_counter()
+            req = urllib.request.Request(
+                base_url + "/completion",
+                data=json.dumps(
+                    {
+                        "prompt": prompts[stream],
+                        "n_predict": args.tg,
+                        "temperature": 0,
+                        "top_k": 1,
+                        "seed": 1,
+                        "cache_prompt": args.cache_prompt,
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=7200) as r:
+                body = json.loads(r.read())
+            wall = time.perf_counter() - t0
+            t = body.get("timings") or {}
+            row = {
+                "stream": stream,
+                "wall_s": round(wall, 4),
+                "prompt_n": t.get("prompt_n"),
+                "prompt_ms": t.get("prompt_ms"),
+                "prompt_per_second": t.get("prompt_per_second"),
+                "predicted_n": t.get("predicted_n"),
+                "predicted_ms": t.get("predicted_ms"),
+                "predicted_per_second": t.get("predicted_per_second"),
+            }
+            if "cache_n" in t:
+                row["cache_n"] = t.get("cache_n")
+            return row
+
+        with open(jsonl_path, "w") as jf:
+            for rep in range(1, args.reps + 1):
+                barrier = threading.Barrier(args.np)
+                t0 = time.perf_counter()
+                errors: list[str] = []
+                results: list[dict] = []
+                with concurrent.futures.ThreadPoolExecutor(max_workers=args.np) as ex:
+                    futs = [ex.submit(one, i, barrier) for i in range(args.np)]
+                    for f in futs:
+                        try:
+                            results.append(f.result())
+                        except Exception as e:
+                            errors.append(repr(e))
+                wall = time.perf_counter() - t0
+                if errors:
+                    die(f"server request failed in rep {rep}: {'; '.join(errors)}")
+                results.sort(key=lambda r: r["stream"])
+                sum_pred = sum(r["predicted_n"] or 0 for r in results)
+                sum_prompt = sum(r["prompt_n"] or 0 for r in results)
+                agg_dec = sum_pred / wall if wall > 0 else 0.0
+                agg_pp = sum_prompt / wall if wall > 0 else 0.0
+                lats = [r["wall_s"] for r in results]
+                lat_mean = statistics.mean(lats)
+                lat_max = max(lats)
+                cache_ns = [r.get("cache_n") for r in results if r.get("cache_n") is not None]
+                round_dec.append(agg_dec)
+                round_prompt.append(agg_pp)
+                round_lat.append(lat_max)
+                print(
+                    f"{args.tag} rep {rep}/{args.reps} wall={wall:.2f}s "
+                    f"dec={agg_dec:.2f} t/s prompt={agg_pp:.2f} t/s "
+                    f"lat mean={lat_mean:.2f}s max={lat_max:.2f}s"
+                    + (f" cache_n={sum(cache_ns)}" if cache_ns else ""),
+                    flush=True,
+                )
+                for r in results:
+                    r["rep"] = rep
+                    r["round_wall_s"] = round(wall, 4)
+                    r["round_agg_decode_tps"] = round(agg_dec, 3)
+                    r["round_agg_prompt_tps"] = round(agg_pp, 3)
+                    r["round_latency_mean_s"] = round(lat_mean, 4)
+                    r["round_latency_max_s"] = round(lat_max, 4)
+                    jf.write(json.dumps(r) + "\n")
+                jf.flush()
+    finally:
+        if proc is not None:
+            stop_server(proc)
+            leftovers = kill_leftover_server(port, args.bin)
+            if leftovers:
+                print(f"killed leftover llama-server pids: {leftovers}", file=sys.stderr)
+        sampler.stop_flag.set()
+        sampler.join(timeout=2)
+
+    mean_dec = statistics.mean(round_dec)
+    sd_dec = statistics.stdev(round_dec) if len(round_dec) > 1 else 0.0
+    mean_pp = statistics.mean(round_prompt)
+    print(
+        f"{args.tag} server {shape} {args.dev} reps={args.reps} {sampler.result()} -> "
+        f"decode {mean_dec:.2f} ± {sd_dec:.2f} t/s  prompt {mean_pp:.2f} t/s  "
+        f"max stream latency {max(round_lat):.2f}s  jsonl={jsonl_path}"
+    )
+    flags = (
+        f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
+        f"cache_prompt={int(args.cache_prompt)} prefix={args.prefix} "
+        f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
+    )
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="server",
+        shape=shape,
+        device=args.dev,
+        reps=args.reps,
+        value=f"{mean_dec:.2f}",
+        sd=f"{sd_dec:.2f}",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk=sampler.result(),
+        note=f"prompt_tps={mean_pp:.2f} {flags}" + (f" {args.note}" if args.note else ""),
+    )
+
+
 def cmd_bundle(args) -> None:
     """Assemble a self-contained ROCm user-mode runtime (checklist 0a).
 
@@ -1122,6 +1539,36 @@ def main() -> None:
     pp.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
     pp.add_argument("--bundle", action="store_true", help="force the bundle")
 
+    sv = sub.add_parser("server", help="multi-stream llama-server throughput (np slots)")
+    sv.add_argument("tag")
+    sv.add_argument("bin")
+    sv.add_argument("--np", type=int, default=4, help="server slots (-np N)")
+    sv.add_argument("--kvu", action="store_true", help="enable unified KV (--kv-unified)")
+    sv.add_argument("--cache-reuse", type=int, default=0, help="server --cache-reuse N (0 = omit)")
+    sv.add_argument("--ctx", type=int, default=16384, help="context size (-c N)")
+    sv.add_argument("--pp", type=int, default=512, help="prompt tokens per request (~)")
+    sv.add_argument("--tg", type=int, default=128, help="decode tokens per request")
+    sv.add_argument("--reps", type=int, default=3)
+    sv.add_argument("--dev", default=DEV)
+    sv.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    sv.add_argument("--env", action="append", metavar="K=V")
+    sv.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+    sv.add_argument(
+        "--prefix",
+        choices=("distinct", "shared"),
+        default="distinct",
+        help="distinct prompts or one identical prompt across streams",
+    )
+    sv.add_argument(
+        "--cache-prompt",
+        action="store_true",
+        help="send cache_prompt=true in each request (default false)",
+    )
+    sv.add_argument("--host", action="store_true", help="no ROCm: run the binary directly")
+    sv.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
+    sv.add_argument("--bundle", action="store_true", help="force the bundle")
+    sv.add_argument("--note", default="")
+
     bu = sub.add_parser("bundle", help="self-contained ROCm runtime next to a HIP build")
     bu.add_argument("out")
     bu.add_argument("bins", nargs="?", default=os.path.join(ROOT, "src/llama-igpu/build/bin"))
@@ -1146,6 +1593,8 @@ def main() -> None:
         cmd_kld(a)
     elif a.cmd == "ppl":
         cmd_ppl(a)
+    elif a.cmd == "server":
+        cmd_server(a)
     elif a.cmd == "bundle":
         cmd_bundle(a)
 

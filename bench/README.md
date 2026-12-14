@@ -33,7 +33,19 @@ bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --t
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-shaped PPL
+bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
+                                    # multi-stream server: N concurrent requests per rep
 ```
+
+`server` runs a private `llama-server` on a free loopback port (`-np N`,
+optional `--kv-unified`, `--cache-reuse N`), sends `--np` concurrent
+`/completion` requests per rep (prompt ~`--pp` tokens, `n_predict --tg`,
+`temperature 0`, `cache_prompt` from `--cache-prompt`, default off), and writes
+`server-<shape>-<stamp>.jsonl` (full per-request timings and client wall) plus a
+`summary.tsv` row: `value` = mean aggregate decode t/s (`sum(predicted_n)/round
+wall`), `sd` = spread of that value across reps, and the note carries aggregate
+prompt t/s (`sum(prompt_n)/wall`), flags and the server log. Per-stream latency
+is the client request wall (mean/max per rep, in the log/jsonl).
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
@@ -91,7 +103,8 @@ ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
   shape dies instead of taking the session with it.
 - `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`.
 - `llama-bench`: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7 -lm mmap
-  -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0 --device DEV`.
+  -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0 --device DEV`
+  (`-r` defaults to 3 for `b`, 5 for `suite`).
 - Refuses to start while another `llama-bench` / `llama-perplexity` /
   `llama-server` is running (one GPU owner). The check looks at `argv[0]`, not at
   the whole command line, so a shell that merely mentions the name is ignored.
@@ -122,6 +135,7 @@ a row. `results/logs/` is legacy and should not grow.
 | `benv.py` | `.env` loader for machine paths |
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
+| `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |

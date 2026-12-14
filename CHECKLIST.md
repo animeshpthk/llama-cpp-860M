@@ -213,11 +213,13 @@ around N = 8 (the `n=8` op case is 1.19 TF).
 
 ## 7. Harness and tooling
 
-- [ ] **Server-mode entry** (`-np`, `--cache-reuse`, `-kvu`): the prerequisite for
-      §6.
-- [ ] **Vision entry** (`mmproj.py`): import `run.py`'s `package_busy()`/PACKAGE_HOGS
-      so the one-owner rule is enforced in code, not by instruction — the ad-hoc
-      `llama-mtmd-cli` path bypasses it (a real overlap happened on 2026-12-14).
+- [x] **Server-mode entry** (`-np`, `--cache-reuse`, `-kvu`): `run.py server` — a
+      private `llama-server`, N barrier-synchronised `/completion` requests per rep,
+      aggregate decode/prompt t/s + per-stream latency in jsonl + summary row. DONE
+      2026-12-15; prerequisite for §6.
+- [x] **Vision entry** (`mmproj.py`): DONE 2026-12-15 — wraps `llama-mtmd-cli`,
+      imports `run.py`'s `package_busy()`/`PACKAGE_HOGS`/`gpu_busy()` and runs via
+      `run.execute`; parses image encode/decode + perf timings, summary row.
 - [ ] **Perplexity tool: stream the log-softmax per batch instead of buffering the
       window.** Upstream `tools/perplexity/perplexity.cpp` accumulates f32 logits for
       the last half of the window whenever `num_batches > 1` (`n_ctx > n_batch`):
@@ -227,9 +229,11 @@ around N = 8 (the `n=8` op case is 1.19 TF).
       full-vocab context cap — the same "streaming/per-batch tool patch" the AGENTS
       KLD note already asks for to make a 16K full-vocab gate possible. Tool-only,
       ~50-80 lines, must leave PPL bit-identical; upstreamable.
-- [ ] `run.py p` on models without an indexer exits 0 with a header-only trace;
-      fail loudly or fall back to gap binning.
-- [ ] `-r` default of 5 for suite arms (3 for `b`, 5 for `suite`).
+- [x] `run.py p` no-indexer fix DONE 2026-12-15: `trace_bins.py` failure is checked,
+      the header-only `.txt` is not written, no summary row, exits nonzero with the
+      CSV path + cause (fail loudly; gap binning not invented).
+- [x] `-r` default check DONE 2026-12-15: `b` 3, `suite` 5 (already correct; README
+      split made explicit).
 
 ## 8. Upstreamables — one `pr/<name>` branch each
 
