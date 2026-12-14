@@ -9,18 +9,20 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
 
 ## Where we are
 
-- **Series: 8 patches** in `patches/series` — the seven carried HIP/Vulkan ones
-  plus **patch 9 `hip-fa-sparse-quant-kv`** (A1, shipped 2026-12-14). Head on the
-  old base: `fork-dual` at `6f7fab1cc` (on `fb7c8e979`). The Vulkan
-  dequant+transpose patch merged upstream (`51071835c`, `UPSTREAMED.md`) and is
-  no longer carried.
-- **Rebase in flight**: `upstream/master` has moved to `330962f16d`, which brings
-  the upstream FA refactor (`6b6061a68`, #34513: ~840 lines moved out of
-  `fattn-common.cuh` into `fattn.cu` and `fattn-vec-quant.cuh`) **and** the dense
-  tile-quant commit (`fe1563f36`). `hip-sparse-tile-rdna` conflicts in
-  `fattn-common.cuh` (7 hunks / +66/−45 on moved code) and A1 must be reduced to
-  its sparse-only delta. The implementer is resolving it; the old branch is kept
-  as `fork-dual-old`.
+- **Series: 8 patches**, **rebased onto upstream `330962f16d`** (2026-12-14):
+  `fork-dual` at `bb24a6211` (16 commits). Patch files regenerated and verified
+  with `SKIP_BUILD=1 bench/igpu_update.sh` against upstream/master `4897f07624`
+  (3 commits later, none in ggml-cuda). Backups: `fork-dual-old` (`fb7c8e979`),
+  `fork-dual-p9` (`6f7fab1cc`). The Vulkan dequant+transpose patch merged
+  upstream (`51071835c`, `UPSTREAMED.md`) and is no longer carried.
+  - `hip-sparse-tile-rdna` conflicted with upstream #34513 (moved
+    `flash_attn_combine_results` from `fattn-common.cuh` to `fattn.cu`): 4 of 9
+    commits re-applied at the new home; same 27 hunks, +335/−224.
+  - **A1 = patch 9 `hip-fa-sparse-quant-kv` is now sparse-only** (the dense tile
+    quant is upstream): 5 files, +169/−18, down from 13 files/+380/−34.
+  - Rebased build: rc=0, `FLASH_ATTN_EXT` 4546/4546 both gate arms (was 4537; +9
+    upstream cases), `CONCAT` 253/253, sparse q8_0 launch still fires with the
+    conversion gone.
 - **A1 result** (verdict `bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md`):
   +1.9–2.5 % at 8K, +1.1–1.4 % at 16K, +1.2–1.4 % at 64K (2 pairings × 3
   reversed rounds, `_fq` control +8.1–9.4 %), bit-exact (`ppl --ub 1` identical),
