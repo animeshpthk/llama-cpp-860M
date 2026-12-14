@@ -7,10 +7,11 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-15: series rebased onto upstream `330962f16d`; iter15 (prefill)
-step-1 gates built (`GGML_CUDA_MMQ_RDNA35_CAP_J16` + wide-row macro) and in
-review; then op-level test, e2e only if ≥1.8×. Zest/NPU assessment is closed to
-a reference doc (§11, `NPU-ZEST-REFERENCE-2026-12-15.md`)._
+_State 2026-12-15: **iter15 closed — prefill is at `-ub 512`** (step 1 cap gate
+won op-level 2.6x/2.4x but failed the 2-order e2e accept; step 3 coalesced
+loader was 1.78x slower; `TUNING-EVIDENCE-iter15.md`). Next: harness §7, then
+the final bench refresh (§5) on ours + upstream at `330962f16d` incl. 128K
+decode; then upstreamability assessment. Zest/NPU is reference-only (§11)._
 
 ## Overnight order (owner, 2026-12-14) — do these in order, then stop
 
@@ -105,7 +106,7 @@ ms/token. So `-ub 512` is best *today because of that row*, not because of the
 hardware. Real ceilings are `-b` (default 2048, so `-ub` cannot exceed it) and
 memory (compute buffer 510 MiB at 512 → 2039 at 4096).
 
-- [ ] **Step 1 (10 min, op-level, no model load): the `J = 32` config row.**
+- [x] **CLOSED 2026-12-15 — Step 1 `J = 32` config row** (cap gate won 2.6x/2.4x op-level, wide row 1.06x dropped; step 2 e2e failed the both-orders accept: ub1024 g1 +5.45 %/-8.56 % at 16K. Not carried). Original text:
       `MUL_MAT_ID` at ncols 16/32/64 with the 256-thread/I=128 row substituted for
       IQ4_XS. **Target ≥1.8× at ncols 32, no loss at 16; below 1.5× do not carry.**
       Evidence: `results/UBATCH-PENALTY-2026-12-14.md` — 3120 calls at 3.12 ms
@@ -131,7 +132,7 @@ memory (compute buffer 510 MiB at 512 → 2039 at 4096).
 
 ## 3. Kernel layout and instruction work (math-neutral, no model change)
 
-- [ ] **(a) Expert-tile access pattern** — 16-row expert tile loaded in one
+- [x] **CLOSED 2026-12-15 — (a) Expert-tile access pattern**: coalesced staging loader built + reviewer-accepted; op pre-gate 1.78x SLOWER (3.58 vs 2.01 ms, gate-0 VGPR 176->232). Rejected; prefill remains at `-ub 512`. Original:
       coalesced sweep (vector loads + LDS staging) instead of strided per-row
       walks. Pure code, bit-identical, so throughput and equality are the gates.
       **This is iter15's second step** (see §2).

@@ -165,3 +165,65 @@ u512g1 −0.04 % / +0.60 %. Same-order cap effect u1024g1/u1024g0:
   default remains `-ub 512`. Working tree reverted to `bb24a6211` (diff saved at
   `/tmp/opencode/iter15-step1-gates.patch`). Candidate A was dropped in step 1.
   Fallback: step 3 expert-tile access pattern at `-ub 512`.
+
+
+# Step 3 — IQ4_XS coalesced expert-tile loader (`GGML_CUDA_MMQ_IQ4XS_ACCESS`)
+
+2026-12-15 02:3x. Single binary `build/bin`, worktree `bb24a6211` + 4-file
+step-3 patch, `libggml-hip.so.1.2.0` sha256
+`659ae497dd45d2d75f1ed0797998e3784da29897b86bf94d9ba33d8f344374c5`
+(hardened after review: RDNA3.5/RDNA4_M 128-thread MMA unfused routed MoE only,
+src0 8-byte aligned, `ggml_cuda_syncwarp`). `tuned-adm active = gpu-first`, no
+busy jobs. Logs under `$BENCH_ROOT/results/runs/iter15-s3-*`.
+
+## Pre-gate perf (`run.py op`, `MUL_MAT_ID` ncols 16, us/run)
+
+Case `type_a=iq4_xs,type_b=f32,n_mats=32,n_used=4,b=0,m=1792,n=128,k=2048,...`,
+3 rotated rounds:
+
+| arm | r1 | r2 | r3 | median | min/max |
+|---|---:|---:|---:|---:|---:|
+| ctl (`ACCESS=0`) | 2006.41 | 2014.57 | 2023.24 | 2014.57 | 2006.41 / 2023.24 |
+| acc (`ACCESS=1`) | 3581.75 | 3598.96 | 3534.37 | 3581.75 | 3534.37 / 3598.96 |
+
+`acc/ctl` = 1.78× (gate 1 is **slower**, per-round 1.785 / 1.787 / 1.747).
+
+Guards (single pair): ncols 32 4139.85 vs 4140.79 (1.0002); ncols 64 5397.10
+vs 5239.98 (0.971, single-run noise); dense `MUL_MAT` IQ4_XS
+(`m=4096,n=1,k=14336`; note `m=2048,n=1,k=2048` has no perf row) 336.86 vs
+332.02 (0.986). The planned `m=2048,n=1,k=2048` perf filter fails with
+"no test case matches the filters" (eval-list only) — runner error recorded.
+
+Correctness: `MUL_MAT_ID --test` 1561/1561 both gates; dense
+`MUL_MAT --test --case type_a=iq4_xs` 72/72 gate 1. PPL
+(`--ctx 2048 --chunks 1 --ub 512`, q8_0): gate 0 and gate 1 both `7.1085`
+(chunk `[1]7.1085`) — digit-identical.
+
+## Traces (`run.py p`, `16384 --pp 2048 --ub 512`)
+
+| trace | gate | kernel `mul_mat_q<23,16,false,...,ggml_type,bool>` calls | VGPR | Scratch | WG | Grid | total ms | per-call ms |
+|---|---|---:|---:|---:|---|---|---:|---:|
+| `iter15-s3-tr-512-g0` | 0 | 3120 | **232** | 0 | 32/4/1 | 256/2048/1 | 12137.685 | 3.8903 |
+| `iter15-s3-tr-512-g1` | 1 | 3120 | **232** | 0 | 32/4/1 | 256/2048/1 | 19455.953 | 6.2359 |
+
+Kernel call counts identical between gates (120,250 calls / 84 names both;
+no `IQ4_XS,32/64/128` kernel at ub 512). LDS_Block_Size is 0 in the CSV
+(dynamic LDS; computed 22,080 B off / 30,784 B on).
+
+## Step-3 verdict: REJECTED — prefill closed at `-ub 512`
+
+- Pre-gate required ≥1.5× at ncols 16; measured **0.56× (1.78× slower)**.
+  Traces confirm: same call count/grid, per-call 3.89 → 6.24 ms (+60 %).
+- Additionally, the runtime `if (iq4xs_access)` branch + extra bool kernel arg
+  raised the **gate-0** kernel's VGPR from **176 → 232** (step-1
+  `iter15-tr-512-g0` vs `iter15-s3-tr-512-g0`), and gate-0 op time went
+  1670–1733 µs (step-1 control) → 2014 µs here: the "gate-off path is
+  byte-identical" assumption failed at codegen/register level. A future gate
+  must be `if constexpr`/separate kernel instantiation, not a runtime branch.
+- Correctness, PPL and guards were fine: the mechanism's *math* is right, its
+  *performance* (LDS staging + unpack cost, occupancy/register pressure) is
+  not; the access pattern is not the binding cost of the expert block.
+- Per plan: no e2e, no model-file repack (b)/(c), patch reverted (`/tmp/
+  opencode/iter15-step3-access.patch`). **Iter15 closes with prefill at
+  `-ub 512`**; no remaining ≥2 % single prefill item in the ledger. Next:
+  harness work (§7), then the final bench refresh (§5).

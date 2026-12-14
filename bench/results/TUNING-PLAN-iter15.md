@@ -1,5 +1,11 @@
 # TUNING-PLAN iter15 — prefill: the IQ4_XS `J = 32` row, then the expert-tile access pattern
 
+Status: CLOSED 2026-12-15 — step 1 candidate B won op-level (2.6x/2.4x) but
+step 2 e2e failed the 2-order accept (ub1024 gate1 +5.45 % f / -8.56 % r at
+16K; +5.28 % / +1.30 % at 64K); step 3 coalesced loader was 1.78x SLOWER in
+the op pre-gate (and gate-0 VGPR 176->232). Prefill closes at `-ub 512`.
+Evidence: `TUNING-EVIDENCE-iter15.md`. Original plan text below.
+
 Status: plan only. No code, no build, no GPU. Worktree
 `/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual`, `fork-dual` at
 `bb24a6211` (8-patch series, upstream `330962f16d`). Target: Qwen4-35B-A3B
