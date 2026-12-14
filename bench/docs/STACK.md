@@ -14,7 +14,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | # | patch | backend | source / author | env gate | effect (measured) | numerics | upstream |
 |---:|---|---|---|---|---|---|---|
 | 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **PR #34371** (ours, open) |
-| 2 | `sparse-prefill` | Vulkan | **animeshpthk**, gist on issue #33836 (`c0353ffc9`, carried as `63dea6ee9`) | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K | exact path | **no PR** (issue #33836, author pending) |
+| 2 | `sparse-prefill` | Vulkan | **f0ld**, gist on issue #33836 (carried by us as `63dea6ee9`); we added the gfx1152 validation | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K; issue table +13.7 % @64k | exact path | **no PR** (f0ld checking direction) |
 | 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR** (model family) |
 | 4 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
 | 5 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
@@ -33,24 +33,34 @@ kernel-shape work; two (5, 6) are algorithmic.
 - **Status**: open upstream PR, needs two maintainer approvals plus workflow approval. **Do not push or comment.**
 - **If merged**: delete from `patches/series` + manifest on the next rebase.
 
-## 2. `sparse-prefill` — animeshpthk's gist on issue #33836
+## 2. `sparse-prefill` — f0ld's gist on issue #33836, validated by us
 
 - **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `tests/test-backend-ops.cpp`.
-- **Source**: **not ours.** It is a gist attached to issue #33836 by
-  `animeshpthk` (commit `c0353ffc9`), carried here as `63dea6ee9` via
-  `format-patch`; the manifest records the provenance.
+- **Source**: the patch is **f0ld's**, published as a gist
+  (`gist.github.com/f0ld/58f26e85f63f32e26327a22406d0b47e`) attached to issue
+  #33836, which f0ld opened. The local commit (`63dea6ee9`, `From:
+  animeshpthk`) is only the rebase that carries it; the local `From:` line must
+  not be read as authorship.
+- **Our contribution is the validation on this part**, posted in the issue:
+  q8_0 KV at `-ub 512` gives +0.5 / +5.6 / +6.1 / +13.7 % at 8k/16k/32k/64k, and
+  a forced-sparse break-even sweep puts the crossover at **~12.5k KV** — which is
+  exactly where the default gate (`6 × n_kv_max = 6 × 2048 = 12288`) sits, so on
+  gfx1152 the default is break-even at the threshold and profitable above it.
+  The KLD control is identical to its logits (mean −0.000000, max 4.3e-5,
+  top-p 100 %).
 - **Mechanism**: a host-side decision, not a kernel: with the sparse FA mask
   hint, a large batch also takes the GQA layout (one token's heads per
   workgroup), so each token gathers only its own ≤ `n_kv_max` positions instead
   of the dense kernel scanning all KV for every row tile. The sparse kernel
-  already existed; upstream simply never selected it for prefill here.
-- **Effect**: +14.8 % @64K, +21.3 % @128K on this box; the author's own numbers on
-  an 890M are +27–56 %.
-- **Gate**: `GGML_VK_FA_SPARSE_PREFILL_DISABLE` (disables).
-- **Upstreamability**: high and cheap — a few lines of host logic — but it is the
-  issue author's code and no PR exists yet; the author is waiting on the issue.
-  Our correct move is to report our 64K/128K numbers on the issue *with
-  approval*, not to open a PR over someone else's gist.
+  already existed; upstream simply never selected it for prefill.
+- **Effect here**: `BENCHMARKS.md` carries +14.8 % @64K and +21.3 % @128K from our
+  own suite runs (different session than the issue table above; both are ours).
+- **Gate**: `GGML_VK_FA_SPARSE_PREFILL_DISABLE` (disables); a ratio override
+  (`GGML_VK_FA_SPARSE_PREFILL_RATIO`) was added by the author for testing.
+- **Upstreamability**: high and cheap, but it is f0ld's code and there is no PR —
+  f0ld is checking the direction with the maintainers, and the PR would add
+  `test-backend-ops` cases at prompt shapes. Report numbers on the issue with
+  approval; never open a PR over the gist.
 
 ## 3. `hip-iter6-dsv4-hc-post` — local, model family
 
