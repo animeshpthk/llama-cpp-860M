@@ -233,3 +233,82 @@ Both depths, same set unless noted:
 ## Raw console log
 
 `bench/results/tuning-evidence-iter14-step0.log` (full stdout/stderr incl. per-bin listing).
+
+---
+
+## 128K probe (decode memory-flatness, r=1)
+
+Purpose: decode t/s vs depth (16K/64K/128K) at q8_0 KV, one sample per point plus a
+repeat of the 128K point. Not the benchmark suite, not iter14's arms. Raw rows only.
+
+### Preconditions (recorded at session start, 2026-12-14 ~17:54)
+
+- `bench/run.py` busy guard: no `ninja/cc1plus/hipcc/llama-quantize/xz` and no
+  `llama-bench/llama-perplexity/llama-server` process. (The naive `pgrep -af` matches its
+  own `bash -c` wrapper whose argv contains the pattern text — same artifact noted in the
+  step0 evidence; an executable-basename scan identical to `run.py`'s
+  `package_busy()/gpu_busy()` returned `idle` before every arm.)
+- `tuned-adm active` → `Current active profile: gpu-first`; `systemctl is-active tuned` → `active`;
+  `/sys/firmware/acpi/platform_profile` → `performance`.
+- Binary dir: `/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin`
+  `llama-bench` mtime `2026-12-14T15:50:35`, sha256
+  `6b6a075b246160447b02084d4f197e3043ff771c5221ea37c610079bfcf261ca`.
+- Worktree `git status --short` at session start (uncommitted):
+  `M ggml/src/ggml-cuda/fattn-tile.cu`, `M .../fattn-tile.cuh`, `M .../fattn.cu`,
+  `M .../template-instances/generate_cu_files.py`, plus untracked
+  `fattn-tile-instance-q8_0-q8_0-*.cu`; `HEAD` `fb7c8e9798f4`.
+  `run.py` printed `sha=fb7c8e9798f4+dirty` (dirty = the tracked-file edits).
+  **Note:** the modified sources are mtime 17:52–17:53, *after* the 15:50 binary, so the
+  uncommitted env-gated change is not in the measured binary. `--env
+  GGML_CUDA_FA_SPARSE_QUANT_KV=0` was passed on every arm anyway, as instructed.
+- Command shape per arm (default `--pp 2048`, then `--tg 128`):
+  `python3 bench/run.py b abs <TAG> $BIN/llama-bench <depth> --tg 128 --reps 1 --dev ROCm0
+   --kv q8_0 --env GGML_CUDA_FA_SPARSE_QUANT_KV=0`
+
+Note on the harness summary field: `run.py`'s `parse_lb` takes the **first** matching row in
+the log, which is `pp2048` (it runs before `tg128`), so `summary.tsv`'s `value` is the prefill
+rate. Both rows are quoted verbatim below from each raw log.
+
+### Rows (raw, verbatim from each `abs-*.log`; value ± sd as printed)
+
+| tag | depth | shape row | t/s ± sd | run.py summary `value` | sclk |
+|---|---|---|---|---|---|
+| `i14-probe-16k` | 16384 | `pp2048 @ d16384` | 297.69 ± 0.00 | 297.69 (pp row) | sclk 2473/3000MHz |
+| `i14-probe-16k` | 16384 | `tg128 @ d16384` | 19.92 ± 0.00 | — | (same run) |
+| `i14-probe-64k` | 65536 | `pp2048 @ d65536` | 267.10 ± 0.00 | 267.10 (pp row) | sclk 2834/3000MHz |
+| `i14-probe-64k` | 65536 | `tg128 @ d65536` | 17.21 ± 0.00 | — | (same run) |
+| `i14-probe-128k` | 131072 | `pp2048 @ d131072` | 233.97 ± 0.00 | 233.97 (pp row) | sclk 2904/3000MHz |
+| `i14-probe-128k` | 131072 | `tg128 @ d131072` | 15.65 ± 0.00 | — | (same run) |
+| `i14-probe-128k-r2` | 131072 | `pp2048 @ d131072` | 235.76 ± 0.00 | 235.76 (pp row) | sclk 2901/3000MHz |
+| `i14-probe-128k-r2` | 131072 | `tg128 @ d131072` | 16.27 ± 0.00 | — | (same run) |
+
+Exit status: all four arms `rc=0` (console logs below). No failure/OOM/guard refusal at 128K.
+Busy scan `idle` before each arm and after the last; `tuned-adm active` = `gpu-first` and
+`/sys/firmware/acpi/platform_profile` = `performance` before and after.
+
+### Raw log paths
+
+- `/var/home/fine/llama-swap/bench/direct/results/runs/i14-probe-16k/abs-pp2048-tg128@d16384-1.log`
+- `/var/home/fine/llama-swap/bench/direct/results/runs/i14-probe-64k/abs-pp2048-tg128@d65536-1.log`
+- `/var/home/fine/llama-swap/bench/direct/results/runs/i14-probe-128k/abs-pp2048-tg128@d131072-1.log`
+- `/var/home/fine/llama-swap/bench/direct/results/runs/i14-probe-128k-r2/abs-pp2048-tg128@d131072-1.log`
+- Harness console (scratch): `/tmp/opencode/i14-128k/arm16k.console.log`, `arm64k.console.log`,
+  `arm128k.console.log`, `arm128k-r2.console.log`
+
+### Worktree drift during the probe (recorded, not acted on)
+
+- At session start the worktree `git status --short` listed 4 modified tracked files
+  (`fattn-tile.cu`, `fattn-tile.cuh`, `fattn.cu`, `generate_cu_files.py`) + 8 untracked
+  `fattn-tile-instance-q8_0-q8_0-*.cu`.
+- After the last arm the same status additionally lists `M tests/test-backend-ops.cpp`
+  (not present at start; not touched by the tester, no build run). `HEAD` unchanged
+  `fb7c8e9798f4`.
+- Measured binary unchanged throughout: `build/bin/llama-bench` mtime
+  `2026-12-14T15:50:35`, sha256
+  `6b6a075b246160447b02084d4f197e3043ff771c5221ea37c610079bfcf261ca`; `run.py` printed
+  `sha=fb7c8e9798f4+dirty` on all four rows. The added `test-backend-ops.cpp` edit was
+  never compiled into it.
+- Bench repo (`/var/home/fine/gitclones/llama-cpp-860M`) `HEAD` advanced to `e47907cbc`
+  (AGENTS.md commit by another session) during the probe; tester made **no commits**. The
+  only tester change is this append to
+  `bench/results/TUNING-EVIDENCE-iter14-step0.md`.
