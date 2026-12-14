@@ -1,8 +1,9 @@
 # UPSTREAMED — what of ours is in upstream llama.cpp
 
-**The record of contributions that landed**, not a plan. One entry per merged PR
-or accepted non-code contribution, with the merge commit, who merged it, our role,
-what it was worth, and what changed in this tree because of it.
+**The record of contributions that landed**, not a plan. One entry per **merged
+PR** that carries our patch — no issue comments, no validation-only notes — with
+the merge commit, who merged it, our role, what it was worth, and what changed in
+this tree because of it.
 
 Why it exists: a merged patch must never linger as a carried file, and a number we
 quote must not silently mean "ours vs an upstream that now contains ours". When an
@@ -38,16 +39,6 @@ work see `CHECKLIST.md`.
   `BENCHMARKS.md` (`+32.6 %` at 64K, `+46.9 %` at 128K versus upstream) were partly
   *this patch*. After the next rebase upstream contains it, so those deltas shrink
   **by construction**. A smaller delta there is not a regression.
-
-## Accepted non-code contributions
-
-| # | where | what | when |
-|---:|---|---|---|
-| 1 | [issue #33836](https://github.com/ggml-org/llama.cpp/issues/33836) | gfx1152 (Radeon 860M) measurement table validating f0ld's sparse-prefill gate: q8_0 ub2048 **+0.5 / +5.6 / +6.1 / +13.7 %** at 8K/16K/32K/64K, break-even ≈12.5K KV, KLD identical | 2026-12-10 |
-
-That one is the model for the rest: the patch is f0ld's, our contribution is the
-device data that lets a maintainer judge it. We do not open a PR over someone
-else's gist, and we do not comment on in-flight PRs without asking.
 
 ## Adding an entry
 
