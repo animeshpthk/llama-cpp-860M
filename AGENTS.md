@@ -42,6 +42,7 @@ must never be parked "somewhere so we do not lose it".
 | `bench/docs/TUNING-ROLES.md` | planner/implementer/reviewer/tester contract | state |
 | `bench/docs/RELEASE-igpu.md` | release policy, tag contract, rebase rules | numbers |
 | `bench/docs/HISTORY.md` | append-only record of what happened | anything live |
+| `bench/docs/UPSTREAMED.md` | what of ours has landed upstream: merged PRs, merge commits, our role, and the numbers a merge invalidates | plans, state, per-patch mechanism (STACK) |
 | `bench/docs/STACK.md` | what this fork changes vs upstream: per patch source, mechanism, env gate, measured effect, numeric status, upstream PR/status | full tables (BENCHMARKS), plans, state |
 | `bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md` | device and method references | state, plans |
 | `bench/results/*.md` | one question = one file, with evidence and a verdict | cross-cutting plans, "current iteration" indexes |
