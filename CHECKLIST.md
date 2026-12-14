@@ -79,19 +79,11 @@ invent:
       `concat_non_cont` on the same ubatch, the copy was not the cost (cache
       interference instead) — stop and re-rank.
 
-## 3. Model experiments (orthogonal to the kernels, multiply with them)
+## 3. Kernel layout and instruction work (math-neutral, no model change)
 
-- [ ] **Dense re-quant to ~4.5 bpw**, experts and engram untouched. Decode time is
-      linear in bpw (measured: 79 µs per bit-per-weight, R² 0.998), and the dense
-      set is ~2.7 GiB/token, so ~**+20–25 % decode**. Grade KLD against the
-      shipped file's logits with the repo anchors: 0 (`-0.000009` control),
-      0.0114 (re-batching), 0.030 (q8→q4 KV). `llama-quantize` with tensor
-      overrides; needs its own window (it is CPU-heavy and now blocked by the
-      package guard during measurements).
-- [ ] **Engram**: 20.27 GiB, `[128 × 160 M]`, file-backed via mmap (not RAM),
-      ~8.8 KB/token demand ⇒ its ~4.3 % decode cost is random-access latency, not
-      bandwidth. Q4_K (~10.7 GiB) or **bf16 (~38 GiB, affordable in bandwidth)** is
-      a disk-footprint / page-cache decision only. Do it last; no speed argument.
+These reorder or re-address the same values; the output stays bit-identical, so
+throughput and an equality check are the gates, not KLD.
+
 - [ ] **Expert-tile layout — three different things, all math-neutral** (the same
       values, reordered; the output stays bit-identical, so KLD is not the gate,
       throughput is):
@@ -106,7 +98,20 @@ invent:
         (b) show the layout is the binding constraint. This is the only one that
         touches the model file, and the only one that cannot go upstream as-is.
 
-## 4. Harness and tooling
+## 4. Model experiments (they change the file, and they multiply with the kernels)
+
+- [ ] **Dense re-quant to ~4.5 bpw**, experts and engram untouched. Decode time is
+      linear in bpw (measured: 79 µs per bit-per-weight, R² 0.998), and the dense
+      set is ~2.7 GiB/token, so ~**+20–25 % decode**. Grade KLD against the
+      shipped file's logits with the repo anchors: 0 (`-0.000009` control),
+      0.0114 (re-batching), 0.030 (q8→q4 KV). `llama-quantize` with tensor
+      overrides; needs its own window (it is CPU-heavy and now blocked by the
+      package guard during measurements).
+- [ ] **Engram**: 20.27 GiB, `[128 × 160 M]`, file-backed via mmap (not RAM),
+      ~8.8 KB/token demand ⇒ its ~4.3 % decode cost is random-access latency, not
+      bandwidth. Q4_K (~10.7 GiB) or **bf16 (~38 GiB, affordable in bandwidth)** is
+      a disk-footprint / page-cache decision only. Do it last; no speed argument.
+## 5. Harness and tooling
 
 - [ ] `run.py p` on models without an indexer exits 0 and writes a header-only
       trace (`trace_bins.py` cannot cut bins; hit on gemma4/qwen35moe). Make it
@@ -116,7 +121,7 @@ invent:
 - [ ] Consider a `-r` default of 5 for the suite arms (currently 3 for `b`,
       5 for `suite`), so single arms stop needing the flag.
 
-## 5. Upstreamables — one `pr/<name>` branch each
+## 6. Upstreamables — one `pr/<name>` branch each
 
 | patch | class | action |
 |---|---|---|
@@ -128,7 +133,7 @@ invent:
 | `hip-mmvq-fq-rdna35` (new) | RDNA3.5 | local port of strix's `_fq`; propose only after it ships and gates here. |
 | native q8_0/q4_0 in the **tile** FA kernel | CUDA/HIP-generic | the tile kernel being f16-only is a general gap; candidate after §1. |
 
-## 6. Closed this session — do not re-propose without new evidence
+## 7. Closed this session — do not re-propose without new evidence
 
 - **MTP speculative decode**: cheap in memory (draft context is the MTP block
   alone, ~9 MB at 16K; head is 8.7 MB), but the draft context reserves its own
@@ -145,7 +150,7 @@ invent:
 - **`-ub` as a free win**: 512 is the best of 512/1024/2048 today; §2 is the
   reason, not a preference.
 
-## 7. Benchmarks — deferred (bottom on purpose)
+## 8. Benchmarks — deferred (bottom on purpose)
 
 - [ ] **Do not re-run the suite yet.** It takes hours and upstream moved today;
       refresh at a good stopping point, then update `BENCHMARKS.md` rows, the
