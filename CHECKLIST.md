@@ -42,6 +42,15 @@ is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
 - [ ] **Norm into the matvec prologue** (strix `mmvq_kq_group_rms_norm_ok`):
       0.4 ms/token of norm + ~100 launches. ~+1.3 %.
 - [ ] **rope/cpy/`k_bin_bcast` into consumers**: ~+1–2 %.
+- [ ] **A1b — the indexer's K gather is F32-only by construction.** Two
+      `ggml_get_rows` per attention layer on the q8_0 indexer K cache
+      (`llama-memory-hybrid-idx.cpp:587-610`, `qwen4exp.cpp:925-961`); only the
+      pooled half scales with depth (`n_pool = ceil(n_kv/kpool)`), 1.07 ms/token
+      at 16K → ~4.3 at 64K. `ggml_get_rows` is F32-only by design
+      (`ggml.c:4084-4088`), so the fix is a type-preserving block-copy gather
+      (34 B/row vs 34 read + 512 write) or a row-index list in
+      `lightning_indexer` — core `ggml`, own CPU reference. The depth-scaling
+      item on the decode side.
 - [ ] **Multi-slot throughput is untested, and it is a different question.** All
       numbers above are single-stream latency. With `llama-server -np N`, one
       decode step reads the weights once for N tokens, so *aggregate* throughput

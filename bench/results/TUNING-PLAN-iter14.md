@@ -129,6 +129,41 @@ So the real per-dispatch cost is ≈1 %, not 9 %, and **fusion is not a lever** 
 which also means decode's remaining time is kernel time, and the only way down is
 fewer bytes or fewer kernels *in the same proportion*.
 
+## Premise correction (2026-12-15, from the implementation)
+
+**"#31234 is already in our base" is wrong.** `fork-dual`'s merge-base with
+`upstream/master` is `d6affb538` (2026-12-13); `fe1563f36` ("CUDA: use q4_0 and
+q8_0 K/V in the tile kernel", 2026-12-14) is **not an ancestor of `fb7c8e979`**.
+The base has no `ggml_cuda_fattn_kv_dtype`, no `can_use_quant`/`shall_use_quant`
+and no quantized tile instances. So A1 is **not** "wire the sparse branch into an
+existing loader" — it also ports the minimal subset of `fe1563f36` (block-reading
+loader, the dtype case, the head-size-32 instance set) and then adds the sparse
+branch upstream does not have.
+
+Consequences:
+
+- The diff is 5 files (+248/−31) plus 8 generated `fattn-tile-instance-q8_0-q8_0-*.cu`
+  TUs, not the ~100 lines the plan projected. Rebase burden (R7) is therefore
+  real: this sits on top of `fe1563f36`'s territory as well as #32741's.
+- **A confound to check in review**: if the new `can_use_quant` can select the
+  tile for *dense* attention layers (where the base currently uses the vec
+  kernel, which already reads q8_0), then the A/B measures two changes at once.
+  The arm must only alter the sparse path.
+- A1's expected gain is unchanged (the sparse conversion is still 1.077 ms/token,
+  flat), but the port is bigger than planned and the estimate is now for a
+  larger change.
+
+Also from this session (A1b, for the next iteration — **not** part of A1): the 20
+`k_get_rows<32,…dequantize_q8_0>` calls are **two gathers per attention layer on
+the q8_0 indexer K cache**, issued by the QSA k-pool helpers
+(`llama-memory-hybrid-idx.cpp:587-610`, `qwen4exp.cpp:925-961`), and only the
+pooled half scales with depth (`n_pool = ceil(n_kv/kpool)`). A1b is **not** a type
+propagation: `ggml_get_rows` is F32-only by construction
+(`ggml.c:4084-4088`, "TODO: implement non F32 return"), so removing it needs a
+type-preserving block-copy gather (34 B/row instead of 34 B read + 512 B write,
+a 15× write amplification) or a row-index list in `lightning_indexer` — core
+`ggml` work with its own CPU reference, not a fork patch.
+
 ## Prior art
 
 Checked at planning time, 2026-12-15. **Three of the four mechanisms are merged
