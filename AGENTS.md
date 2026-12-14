@@ -198,6 +198,13 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      231 t/s at 64K; IMbackK's open PR #32741 got 245 t/s and was numerically
      exact where ours was not. Two days of our implementation were discarded
      because the prior-art check ran after the implementation, not before.
+   - **"Already merged" is a claim to verify, not a fact** (2026-12-15, iter14):
+     a plan asserted that #31234's q4_0/q8_0 tile loader was in our base, so the
+     change would be ~100 lines; `git merge-base --is-ancestor fe1563f36
+     fb7c8e979` says it is **not** (base `d6affb538` is one day older), and the
+     diff became 5 files +248/−31 plus 8 generated TUs. Before citing a merged
+     commit as present, run that check **in the worktree you will patch**; a
+     document, a `CMakeCache` list or an upstream `git log` is not evidence.
 9. **Benchmarks are part of the deliverable.** After any accepted change or tag,
    update `BENCHMARKS.md` and the headline table in `README.md` in the same
    session: number, date, tag/base, flags. A stale row is a bug, not a TODO.
