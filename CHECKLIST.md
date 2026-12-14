@@ -7,7 +7,7 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-15: iter14 (decode A1) **measured** — +2.1 % at 8K, +1.2 % at 16K
+_State 2026-12-14: iter14 (decode A1) **measured** — +2.1 % at 8K, +1.2 % at 16K
 and 64K, 18/18 estimates non-negative; accepted on consistency + work removed +
 memory (AGENTS rule 11), with the trace/numerics/GTT chain still running. **Decode
 is capping out**; next is **prefill (iter15)**, then multi-stream serving.
@@ -113,8 +113,8 @@ memory (compute buffer 510 MiB at 512 → 2039 at 4096).
 
 ## 4. Vision / mmproj
 
-Measured 2026-12-15; composition, per-lever sizes and the CPU/GPU comparison are in
-`results/MMPROJ-PROBE-2026-12-15.md`. Two facts to carry: the encoder runs at
+Measured 2026-12-14; composition, per-lever sizes and the CPU/GPU comparison are in
+`results/MMPROJ-PROBE-2026-12-14.md`. Two facts to carry: the encoder runs at
 **12 % of its own roofline** (~233 ms floor against 1962 ms measured), and **image-
 token prefill costs 4.78 ms/token against 3.38 for text** (209 vs 296 t/s) — bigger
 than the entire ViT attention, and it is our FA code.
@@ -132,7 +132,7 @@ than the entire ViT attention, and it is our FA code.
 
 ## 5. Model experiments
 
-- [ ] **Dense re-quant to ~4.5 bpw: BLOCKED by owner decision (2026-12-15).**
+- [ ] **Dense re-quant to ~4.5 bpw: BLOCKED by owner decision (2026-12-14).**
       A lower bpw changes every weight, so no equivalence proof exists — and
       "prove mathematical equivalence" is the stated bar. Re-open only as a
       *separate* GGUF with a documented trade, never as a tuning patch. The only
@@ -182,7 +182,7 @@ around N = 8 (the `n=8` op case is 1.19 TF).
       §6.
 - [ ] **Vision entry** (`mmproj.py`): import `run.py`'s `package_busy()`/PACKAGE_HOGS
       so the one-owner rule is enforced in code, not by instruction — the ad-hoc
-      `llama-mtmd-cli` path bypasses it (a real overlap happened on 2026-12-15).
+      `llama-mtmd-cli` path bypasses it (a real overlap happened on 2026-12-14).
 - [ ] `run.py p` on models without an indexer exits 0 with a header-only trace;
       fail loudly or fall back to gap binning.
 - [ ] `-r` default of 5 for suite arms (3 for `b`, 5 for `suite`).

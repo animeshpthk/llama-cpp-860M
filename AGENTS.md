@@ -152,7 +152,7 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      231 t/s at 64K; IMbackK's open PR #32741 got 245 t/s and was numerically
      exact where ours was not. Two days of our implementation were discarded
      because the prior-art check ran after the implementation, not before.
-   - **"Already merged" is a claim to verify, not a fact** (2026-12-15, iter14):
+   - **"Already merged" is a claim to verify, not a fact** (2026-12-14, iter14):
      a plan asserted that #31234's q4_0/q8_0 tile loader was in our base, so the
      change would be ~100 lines; `git merge-base --is-ancestor fe1563f36
      fb7c8e979` says it is **not** (base `d6affb538` is one day older), and the

@@ -55,8 +55,7 @@ Caveat: the ms split is structure from one trace; a per-call cost can be genuine
 bandwidth rather than launch overhead. The plans must check bytes/call against
 the 89 GB/s ceiling before promising a win.
 
-Plans that cite this: `TUNING-PLAN-iter12.md` (decode matvec wall),
-`TUNING-PLAN-iter11.md` (prefill norm + scalar folding).
+Outcomes of the work this fed: `HISTORY.md` iter11 and iter12 entries.
 
 ## Correction after E1/E2/E4 (2026-12-14, same day)
 

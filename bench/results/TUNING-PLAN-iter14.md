@@ -34,7 +34,7 @@ documents**:
 
 | document | owner of `k_get_rows` 20 calls + `dequantize_block_q8_0_f16` 20 calls (1.93 ms/token) |
 |---|---|
-| `TUNING-PLAN-iter12.md` §"Next if it fails" | the q8_0→f16 **K/V** conversion |
+| the iter12 record (`HISTORY.md`) | the q8_0→f16 **K/V** conversion |
 | `DECODE-BUDGET-2026-12-14.md` §engram | the **PLE engram** gather |
 | `CHECKLIST.md` §1 | the **K/V** conversion (1.07 ms) |
 
@@ -79,7 +79,7 @@ The table is the ranking. It must settle four questions with numbers:
   16K** (which they do not today, see below) to be built.
 - A4 is already dead (see below).
 
-## Step 0 result (2026-12-15) — the gate passes, the target splits, and the "4.2 ms gap" dies
+## Step 0 result (2026-12-14) — the gate passes, the target splits, and the "4.2 ms gap" dies
 
 Shipped binary `fb7c8e979`, clean, `tg128` at 8192 and 16384, 128 token-bins each,
 no profiler on the e2e arms (`results/TUNING-EVIDENCE-iter14-step0.md`).
@@ -129,7 +129,7 @@ So the real per-dispatch cost is ≈1 %, not 9 %, and **fusion is not a lever** 
 which also means decode's remaining time is kernel time, and the only way down is
 fewer bytes or fewer kernels *in the same proportion*.
 
-## Premise correction (2026-12-15, from the implementation)
+## Premise correction (2026-12-14, from the implementation)
 
 **"#31234 is already in our base" is wrong.** `fork-dual`'s merge-base with
 `upstream/master` is `d6affb538` (2026-12-13); `fe1563f36` ("CUDA: use q4_0 and
@@ -166,7 +166,7 @@ a 15× write amplification) or a row-index list in `lightning_indexer` — core
 
 ## Prior art
 
-Checked at planning time, 2026-12-15. **Three of the four mechanisms are merged
+Checked at planning time, 2026-12-14. **Three of the four mechanisms are merged
 upstream, and two of them are already in our base.** The plan adopts them and
 says where the remaining gap is.
 
@@ -306,7 +306,7 @@ Not in either number, and not claimable: the 37.1 ms of matvec time itself is at
 ~4.2 ms residual dispatch gap needs kernel-count reduction (A3's territory), not
 these two arms.
 
-## Review outcome (2026-12-15) — revise, with the mechanism confirmed
+## Review outcome (2026-12-14) — revise, with the mechanism confirmed
 
 The reviewer re-derived the loader by hand against `convert.cu:87` and confirmed,
 independently of the implementer: **bit-exactness PASS** (same operands, same
@@ -347,7 +347,7 @@ attention layers × (K,V) at 2 KV heads. The *loader* saving is depth-flat
 64K delta materially above ~2.4 % is the scratch, not a leak, and must be read
 that way rather than re-attributed to the kernel.
 
-## Execution note (2026-12-15): A2 was never implemented
+## Execution note (2026-12-14): A2 was never implemented
 
 The matrix was dispatched assuming A2 exists as `GGML_CUDA_MMVQ_FQ=4`, but
 `mmvq-fq.cu` is clean at `fb7c8e979` and clamps `v >= 1 && v <= 3 ? v : 0`, so
@@ -471,7 +471,7 @@ including load and reps) ≈ 2.5 h, plus 2 traces (~10 min), 3 ppl (~25 min),
 | A2 | `ppl --ub 1 --ctx 12288` (matvec path is `n_tokens == 1`) | again `-c 512`, which runs the MMQ path at 512 columns |
 | q4_0 KV | the two `k` sides both at `-ctk/-ctv q4_0`, `-c 512 --chunks 4` | a q4_0-vs-q8_0 comparison, which measures the KV type, not our code |
 
-## Depth weighting (owner decision, 2026-12-15)
+## Depth weighting (owner decision, 2026-12-14)
 
 **64K is co-primary for A1, not a direction check.** Decode at 8K is 44.46 ms and
 at 16K 44.88 ms — the two shallow points differ by 1 %, so a decision written only
@@ -487,7 +487,7 @@ one-sample **128K pair** after the matrix, and decide on the depth curve rather
 than on the 16K row alone. A rejection at 16K that turns into a real gain at 64K+
 is not a rejection; a flat 1.5 % everywhere is.
 
-**Retraction pending measurement (2026-12-15).** The "≈0.9 serving slots" figure
+**Retraction pending measurement (2026-12-14).** The "≈0.9 serving slots" figure
 below assumed all 20 FA nodes' f16 scratch buffers are resident at once. They are
 appended to each node's own `dst` allocation (`fattn.cu:1027` returns
 `f16_extra.end - dst->data`), and ggml's allocator reuses buffers across nodes with
@@ -497,7 +497,7 @@ The 128K off/on pair now samples `mem_info_gtt_used` at 1 Hz; ~200 MB of delta
 means one buffer reused, ~4 GB means all resident. **Treat the capacity claim as
 unverified until that lands, and do not use "0.9 slots" in the record.**
 
-### Amended accept criteria (2026-12-15, owner decision)
+### Amended accept criteria (2026-12-14, owner decision)
 
 The original 2 % bar is a **speed** bar. A1 is judged on three things, in this
 order:

@@ -1,9 +1,9 @@
 <!-- Raw evidence for the mmproj probe. No verdict, no recommendations. -->
 # MMPROJ probe — image projector path (raw evidence)
 
-File name requested as `MMPROJ-PROBE-2026-12-15.md`; the session date is **Mon Dec 14 2026** (all timestamps
+File name requested as `MMPROJ-PROBE-2026-12-14.md`; the session date is **Mon Dec 14 2026** (all timestamps
 below are 2026-12-14 +05:30). No analysis beyond arithmetic on printed values. Raw per-arm logs are embedded
-verbatim (ANSI stripped) in `mmproj-probe-2026-12-15.log`.
+verbatim (ANSI stripped) in `mmproj-probe-2026-12-14.log`.
 
 ## Preconditions and clash protocol
 
@@ -353,5 +353,5 @@ CSV timestamps; no counters, no roofline, no verdict.
 - Per-arm raw logs (scratch): `/tmp/opencode/vision/logs/<TAG>.log` for every TAG in the table, plus
   `trace-a.log`, `trace-b-arm2.log`, `mm-a-default-noverbose-probe.log`.
 - In-repo consolidated log (all of the above, ANSI stripped, verbatim otherwise):
-  `bench/results/mmproj-probe-2026-12-15.log`.
+  `bench/results/mmproj-probe-2026-12-14.log`.
 - Runner scripts (scratch): `/tmp/opencode/vision/arm.sh`, `/tmp/opencode/vision/trace.sh`.

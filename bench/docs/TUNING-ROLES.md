@@ -52,7 +52,7 @@ The loop is a state machine, not a one-way chain:
 Never skip a state to save time: testing an unaccepted diff wastes the one GPU
 owner, and implementing a plan the reviewer would reject wastes the next round.
 
-## What counts as an accept (2026-12-15)
+## What counts as an accept (2026-12-14)
 
 The numeric bars in a plan ("≥2 % e2e") are **speed bars**, and they exist to stop
 us carrying risk for noise. They are the wrong currency for a patch that does not
@@ -68,7 +68,7 @@ following hold, and the reason is written down in the plan and the evidence:
 
 Why: once speed is capped the remaining levers are capacity and launches, and a
 neutral patch that returns memory is a free win carried at the cost of one gate and
-one rebase. The A1 case (2026-12-15) is the worked example: ~1.5 % speed, but it
+one rebase. The A1 case (2026-12-14) is the worked example: ~1.5 % speed, but it
 stops reserving a whole-cache f16 K/V scratch that is **~0.9 serving slots at any
 depth** (336 MB at 16K vs 360 MB/slot; 1.34 GB at 64K vs 1.44 GB/slot).
 

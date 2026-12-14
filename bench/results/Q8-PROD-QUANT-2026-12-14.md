@@ -3,7 +3,7 @@
 **Question.** Fold the activation quantization of a matmul's `src1` into the op
 that produces it (upstream #34122: `RMS_NORM → MUL` writes the q8_1 rows for the
 MMVQ matmuls that read them), so the activation is not re-read from DRAM once per
-consumer. Target: `CHECKLIST.md` §2c / `TUNING-PLAN-iter10.md` stage A.
+consumer. Target: `CHECKLIST.md` §2c; outcome in `HISTORY.md` (iter10 entry).
 
 **Short answer.** On **Qwen4 it is a no-op**: the model has no eligible
 `RMS_NORM → MUL → matmul` edge, so the emitter never launches and the measured

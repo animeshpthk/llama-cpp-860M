@@ -1,7 +1,7 @@
 # TUNING-EVIDENCE iter13 — concat tile (PR #28303 port), raw measurement record
 
 Tester session 2026-12-14, 14:50:29 → 15:40:00 +0530 (49 min 31 s). Matrix as given by
-`bench/results/TUNING-PLAN-iter13.md` §Test matrix and the tester brief. Raw evidence
+`bench/results/CONCAT-TILE-2026-12-14.md` (the verdict) and `HISTORY.md`. Raw evidence
 only: no verdict, no recommendation, no interpretation beyond arithmetic on the printed rows.
 
 ## Session parameters

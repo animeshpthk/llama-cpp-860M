@@ -76,7 +76,7 @@ Adjacent-band marginal (the only monotone-clean statistic):
 
 ## Decision rule applied
 
-The rule in `iter9-PLAN-INPUT.md` was: *flat 2K→16K then falling at 32K/64K →
+The rule in `TUNING-VERDICT-iter9.md` was: *flat 2K→16K then falling at 32K/64K →
 capacity (locality); falling from 2K → per-iteration latency.* The measured shape
 is neither: the marginal cost **rises early and then plateaus**. Since the
 plateau is what the 64K target sits on, the tail is per-iteration cost, and a
