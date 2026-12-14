@@ -515,6 +515,29 @@ satisfied is an **accept**; a flat 1.5 % with any depth regression, or with the
 conversion still in the trace, is a reject. See `TUNING-ROLES.md` "What counts as
 an accept".
 
+### Accept unit: A1 alone, or the conversion pair (owner, 2026-12-14)
+
+A1 removes the sparse layers' whole-cache f16 K/V conversion (1.08 ms/token,
+`dequantize_block_q8_0_f16<true,true>` 2560 -> 0 in the trace). The **dense**
+layers still convert the same way (`<false,false>`, 640 calls, **0.74 ms/token**,
+feeding `flash_attn_ext_f16`), and that path is a **selector** decision
+(`fast_convert`), not a port of A1's loader.
+
+So the two halves are complementary and additive — roughly 1.8 ms/token gross, and
+one more FA-node set's worth of f16 scratch:
+
+- PPL not bit-identical -> a defect in the loader; fix before anything else.
+- GTT >= 100 MB and PPL exact -> A1 ships alone (AGENTS rule 11).
+- **GTT < 100 MB and PPL exact -> HOLD A1**: keep it on the worktree branch, do not
+  add it to `patches/series`, build the dense selector patch, and judge the **pair**
+  on one binary and one matrix. A gate-off patch in the series is dead code in every
+  measured build and would be rebased for no evidence.
+
+Caveat to test, not assume: if the allocator already reuses a single scratch buffer,
+the dense half shares it and the pair's *memory* saving is no larger than either
+half alone, while the *speed* saving still compounds. The 128K GTT sample measures
+the resident set, so it decides which of those two worlds we are in.
+
 ## Accept criteria
 
 1. **A1: ≥ 2 % paired e2e decode at 16K**, median of 3 order-reversed rounds,
