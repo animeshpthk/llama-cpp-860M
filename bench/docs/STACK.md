@@ -1,0 +1,117 @@
+# STACK — what this fork changes, and where each change comes from
+
+One page per question: **what exactly do we run on top of upstream?** For each
+patch: what it does mechanically, where it came from, its env gate, its measured
+effect, its numeric status, and whether it can go upstream.
+
+Authority for the list is `patches/series` + `patches/manifest.tsv`. Replay with
+`bench/igpu_update.sh` (`git am --3way`); a patch is retired when it merges
+upstream. Numbers here are the measurements of record; the published matrix lives
+in `BENCHMARKS.md` and the evidence in `bench/results/`.
+
+## Overview
+
+| # | patch | backend | source / author | env gate | effect (measured) | numerics | upstream |
+|---:|---|---|---|---|---|---|---|
+| 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **PR #34371** (ours, open) |
+| 2 | `sparse-prefill` | Vulkan | **animeshpthk**, gist on issue #33836 (`c0353ffc9`, carried as `63dea6ee9`) | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K | exact path | **no PR** (issue #33836, author pending) |
+| 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR** (model family) |
+| 4 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
+| 5 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
+| 6 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
+| 7 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
+| 8 | `_fq` (measured, uncommitted) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
+
+Backend split: Vulkan carries 2, HIP carries 6. Six of the eight are device or
+kernel-shape work; two (5, 6) are algorithmic.
+
+## 1. `vulkan-fa-kv-dequant-transpose` — PR #34371 (ours, open)
+
+- **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `vulkan-shaders/dequant_transpose.comp`, `dequant_q4_0.comp`, `dequant_q8_0.comp`, `vulkan-shaders-gen.cpp`.
+- **Mechanism**: the FA path needs K/V transposed for `v_trans`; upstream dequantized and transposed in two passes. This replaces them with one shared `dequant_transpose.comp` that dequantizes **and** writes transposed, plus an f16 clamp, covering Q5_1/Q5_0/Q4_1/IQ4_NL.
+- **Effect**: +64–72 % at 64K; `test-backend-ops` 6155/6155; PPL identical.
+- **Status**: open upstream PR, needs two maintainer approvals plus workflow approval. **Do not push or comment.**
+- **If merged**: delete from `patches/series` + manifest on the next rebase.
+
+## 2. `sparse-prefill` — animeshpthk's gist on issue #33836
+
+- **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `tests/test-backend-ops.cpp`.
+- **Source**: **not ours.** It is a gist attached to issue #33836 by
+  `animeshpthk` (commit `c0353ffc9`), carried here as `63dea6ee9` via
+  `format-patch`; the manifest records the provenance.
+- **Mechanism**: a host-side decision, not a kernel: with the sparse FA mask
+  hint, a large batch also takes the GQA layout (one token's heads per
+  workgroup), so each token gathers only its own ≤ `n_kv_max` positions instead
+  of the dense kernel scanning all KV for every row tile. The sparse kernel
+  already existed; upstream simply never selected it for prefill here.
+- **Effect**: +14.8 % @64K, +21.3 % @128K on this box; the author's own numbers on
+  an 890M are +27–56 %.
+- **Gate**: `GGML_VK_FA_SPARSE_PREFILL_DISABLE` (disables).
+- **Upstreamability**: high and cheap — a few lines of host logic — but it is the
+  issue author's code and no PR exists yet; the author is waiting on the issue.
+  Our correct move is to report our 64K/128K numbers on the issue *with
+  approval*, not to open a PR over someone else's gist.
+
+## 3. `hip-iter6-dsv4-hc-post` — local, model family
+
+- **Files**: `ggml/src/ggml-cuda/dsv4-hc.cu`, `tests/test-backend-ops.cpp`.
+- **Mechanism**: the DeepSeek-V4-style hyper-connection *post* op is rewritten as one thread per `(i0, token)` with a warp reduction, instead of the generic elementwise form. Pure kernel-shape work on an op that exists only in this model family.
+- **Effect**: +2.13 % @16K, measured jointly with #4 (they interact in the same graph region).
+- **Upstreamability**: none today — the op family is not upstream. If the arch lands upstream, this becomes a normal kernel PR.
+
+## 4. `hip-iter7-gdn-nofuse` — local HIP regression fix
+
+- **Files**: `ggml/src/ggml-cuda/fusion.cu`, `tests/test-backend-ops.cpp`.
+- **Mechanism**: **removes** a fusion. The GDN prologue fusion is skipped for multi-token non-replay HIP launches, because there it cost more than it saved (the fused conv had no LDS staging and re-read `x` once per tap).
+- **Effect**: +2.13 % @16K, +1.72 % @8K, +0.24 % decode, bit-exact; group 1.29×.
+- **Upstreamability**: plausible, but it is an AMD-specific regression in an upstream fusion, so it needs reproduction on a second AMD part (gfx1100/gfx1201) before it can be argued. No PR.
+
+## 5. `hip-sparse-tile-rdna` — PR #32741 (Carl Philipp Klemm, carried)
+
+- **Files**: `fattn-common.cuh`, `fattn-tile.cuh`, `fattn.cu`, `fattn-mma-f16.cuh` (9 commits as authored).
+- **Mechanism**: sparse tile flash-attention for prefill on RDNA2/3/4, plus a masking-kernel rewrite. Instead of every query attending the full dense KV, the kernel scores and keeps a bounded row set (`n_kv_max`) and masks the rest.
+- **Effect**: 64K `pp512` 152 → 245 t/s (+61 %); exact — 4K KLD max 4e-6, 8K PPL equal to dense, `d0` unchanged. This is what produces our +71 %/+137 % prefill rows at 64K/128K versus stock.
+- **Status**: carried from the open upstream PR; it superseded our own MMA enablement (231 t/s, 8K PPL 1.8386) and that was discarded. Tracked as PR #32741; do not modify without the author.
+
+## 6. `hip-gdn-chunk-rdna35` — port of strix, no PR
+
+- **Files**: `gated-delta-net-chunk.cu`, `gated-delta-net-chunk.cuh`, `gated_delta_net.cu`, `tests/test-backend-ops.cpp`.
+- **Mechanism**: the GDN (linear-attention) prefill recurrence is replaced by a chunked form using the WY representation and WMMA: the per-token sequential scan becomes chunk-parallel matmuls.
+- **Source**: `halo-box/strix-llama.cpp` (`gfx1152-retune`), adapted to our tree; not our design.
+- **Effect**: the op itself 3.3× faster (3925 → 1176 µs at 512 tokens); `pp2048` +4.8 % @16K and +4.0 % @64K; KLD at the floor (mean −9e-6, max 1e-6, top-p 100 %).
+- **Gate**: `GGML_GDN_CHUNK=0` disables.
+- **Upstreamability**: PR-able, but upstream's chunked MMA path is gated at ≥ 2048 tokens and skips `n_head == 4`, which is why this exists as a separate patch. A PR would have to reconcile the two gates.
+
+## 7. `hip-fa-decode-tile-rdna35` — local heuristic patch
+
+- **Files**: `ggml/src/ggml-cuda/fattn.cu` (a few lines).
+- **Mechanism**: #32741 gates the sparse tile for quantized K/V behind a GQA ratio ≥ 12, tuned on gfx1100/gfx1201. This model is GQA 8, so quantized decode fell back to the dense *vector* kernel and collapsed with depth. The patch extends the heuristic on RDNA3.5 to `GQA ≥ 8` at `n_kv ≥ 8192`.
+- **Effect**: `tg128` 18.3 → 20.3 (8K), 15.8 → 20.2 (16K), 8.5 → 18.2 (64K, +115 %); prefill unchanged; 12K decode-shaped PPL 4.7780 → 4.7672.
+- **Gate**: `GGML_CUDA_FA_TILE_DECODE` sets the threshold (A/B).
+- **Upstreamability**: small and generic in form, but it changes another author's heuristic — ask the #32741 author before proposing.
+
+## 8. `_fq` — port of strix, accepted, not yet committed
+
+- **Files**: `ggml/src/ggml-cuda/mmvq-fq.cu` (new), `mmvq-fq.cuh` (new), `mmvq.cu` (+7: include + hook), `tests/test-backend-ops.cpp` (+8).
+- **Mechanism**: every quantized matvec quantized its activation to q8_1 in a separate kernel first (453 launches/token). The fused kernel quantizes the single activation row into LDS **inside** the matvec block, then runs the same `vec_dot` loop, so the q8_1 global write + re-read disappears and the launch is gone. One wave per row, `nwarps` 16/8/4 by `nsm`; the K-quant wide variant replays HIP's DPP reduction order (strix's CUDA order would not have been bit-exact here).
+- **Effect**: decode +9.9 % (8K), +10.6 % (16K), +8.0 % (64K); `quantize_q8_1` 57 946 → 20 595 launches, kernels/token 2204 → 1912, matvec mean 75.9 → 68.2 µs/call. Bit-exact: `ppl --ub 1 --ctx 12288` reads 6.3359 ± 0.10017 on both arms with identical per-chunk values.
+- **Gate**: `GGML_CUDA_MMVQ_FQ` — 0 off (default), 1 Q8_0+Q6_K, 2 +Q4_K/Q5_K wide (the shipping stage), 3 +IQ types.
+- **Upstreamability**: a new RDNA3.5-gated kernel, so it needs its own PR after it ships and gates here; credit strix for the original.
+
+## Rules this stack follows
+
+- One rule per patch, one env gate each, **off path identical to today**; a patch
+  that cannot be disabled is not accepted.
+- Every patch has a `patches/manifest.tsv` row with an upstream ref (or `no-pr`
+  and a one-line justification) and a `HISTORY.md` entry.
+- **Every carried patch names its author** and which of three it is: ours, a
+  port from `halo-box/strix-llama.cpp`, or someone else's PR/gist. Do not open a
+  PR over a gist or another author's patch; report numbers and ask first.
+- Numeric status is stated per patch: bit-exact, KLD at the control floor, or PPL
+  identical. A stack is at most the sum of its parts, so each part is measured.
+- Quality gates compare **the same configuration on both sides**, including the KV
+  type (AGENTS rule 1).
+- No model, layer, expert or shape hardcoding; device gates only
+  (`RDNA3_5`, `__GFX11__`) and configuration heuristics.
+- When an upstream PR merges, the patch and its manifest row are deleted on the
+  next rebase — `bench/sync_upstream.sh` reports merged/changed/missing.
