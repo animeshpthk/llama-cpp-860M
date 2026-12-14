@@ -4,117 +4,87 @@ Updated **2026-12-14**. Entry point after a context compaction. Read this, then
 `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
 (loop contract), and `bench/docs/HISTORY.md` (append-only history).
 
-## Compaction state (2026-12-14, final)
+## Compaction state (2026-12-14, end of session)
 
-**Start here.** `CHECKLIST.md` is the scratchpad. **§2a (GDN chunk-prefill
-fusion) was attempted and rejected on performance**, and **§2c stage A
-(producer-side q8_1, #34122) was measured and reverted: Qwen4 has no eligible
-graph edge**. §2c for Qwen4 is stage B only (`dsv4_hc_pre`, ~1.1-1.4 % ceiling,
-head-of-chain risk); the next candidate to plan is **§2b (norm + scalar
-folding)**, re-ranked after iter10. §3 decode tuning is open but no longer
-urgent. Work runs through the project-local loop agents in `.opencode/agents`
-(planner -> implementer -> reviewer -> tester), not improvised: the tester is
-the only GPU owner.
+**Start here.** `CHECKLIST.md` holds open work: §1 decode stack, §2 prefill
+ubatch/iter13, §3 layout work, §4 model experiments, §8 benchmarks (deferred).
+Durable facts: `bench/docs/STACK.md` (what we run and where each patch came
+from), `BENCHMARKS.md`, `AGENTS.md`, `HISTORY.md`.
 
-*Bench standard*: the `gpu-first` TuneD profile - 65 W package ceiling, CPU boost
-capped at 3.5 GHz - mapped onto PPD `balanced`; `bench/host/` holds the profile
-and install/revert. +9-15 % prefill over `balanced`. Every published row is
-`-r 5` (the median of 3 sits in the clock ramp), and `suite` alternates the arm
-order per depth block so drift cancels.
+*Series*: **8 patches**, head `fb7c8e979`, replays on `upstream/master
+467be7e230` (`SKIP_BUILD=1 bench/igpu_update.sh`). The 8th is `_fq` (decode).
 
-*Harness*: `bench/run.py` is the only measurement entry point - `b abs|pair`,
-`suite --plan`, `p`, `op`, `k`, `ppl`, `logits`, `bundle`. HIP runs use the
-bundle runtime with no container (bundle == container to 0.4 %). Release gates
-are Python: `tools/kld_gate.py`, `tools/igpu_release.py`; remaining shell:
-`build_igpu.sh`, `igpu_update.sh`, `sync_upstream.sh`.
+*Bench standard*: `gpu-first` TuneD profile (65 W package, CPU boost capped at
+3.5 GHz) behind PPD `balanced`. Published rows are `-r 5`; `suite` alternates the
+arm order per depth block. **The one-owner rule covers the whole package**: no
+build, `llama-quantize` or compressor beside a measurement (AGENTS rule 4);
+`run.py` refuses when it sees one.
 
-*Project setup* (2026-12-14): the session is rooted here, with `.opencode/`:
-`opencode.json` (push/PR commands ask), skills `llama-bench-workflow`,
-`vk-tuning-loop`, `vk-pr-gate` (project-local; the global copies were deleted),
-and agents `planner` / `implementer` / `reviewer` / `tester` (planner and
-reviewer read-only, tester owns the GPU). `planner` is smoke-tested.
+*Harness*: `bench/run.py` is the only entry point — `b abs|pair`, `suite`, `p`,
+`op` (with `--test` for op correctness), `k`, `ppl`, `logits`, `bundle`; `--ub`
+on `b` and `p`.
 
-*Published matrix* (`cfg1214r5`, base `d6affb538`): ours = `src/llama-fork-dual`
-(series head `fb7c8e979`, **8 patches**; prefill/VK rows were measured on the
-7-patch head `14c8f565c` and are unchanged by the 8th, HIP decode re-measured),
-reference = `src/llama-upstream-dual` (no patches), both dual-backend, same day.
+*Published* (`cfg1214r5`, base `d6affb538`): prefill/VK rows are the 7-patch
+build and are unchanged by the 8th (it declines prefill). HIP decode is the
+8-patch build, measured 2026-12-14.
 
-| `pp2048` | ours HIP | upstream HIP | ours VK | upstream VK |
+| `pp2048` HIP | 0 | 16K | 64K | 128K |
 |---|---:|---:|---:|---:|
-| 0 | 401.1 | 356.0 | 360.9 | 357.3 |
-| 16K | 295.7 | 271.9 | 281.0 | 275.8 |
-| 64K | 265.7 | 154.9 | 248.8 | 187.6 |
-| 128K | 234.3 | 98.8 | 226.1 | 153.9 |
+| ours | 401.1 | 295.7 | 265.7 | 234.3 |
+| upstream | 356.0 | 271.9 | 154.9 | 98.8 |
 
-KLD vs upstream is at the control floor on both backends (HIP -9e-6 max 1e-6,
-Vulkan -0 max 5.5e-5, top-p 100 %); the 0.0236 HIP-vs-Vulkan and ~0.030 q8->q4
-rows are identical in the unpatched build. Tables in `BENCHMARKS.md`.
+| `tg128` HIP | 8K | 16K | 64K |
+|---|---:|---:|---:|
+| ours (8 patches) | **22.49** | **22.28** | **20.20** |
+| ours (7 patches) | 20.33 | 20.03 | 18.32 |
+| upstream | 18.05 | 15.85 | 8.55 |
+| Vulkan | 21.28 | 20.92 | 19.18 |
 
-*Decode: +10 % from `_fq`* (8th patch, `fb7c8e979`). The per-matvec q8_1
-activation quantization was a separate launch (453/token); it now happens inside
-the matvec block in LDS. `tg128` **22.49 / 22.28 / 20.20** at 8K/16K/64K against
-20.38 / 20.12 / 18.68 before (+9.9 / +10.6 / +8.0 %, three order-reversed
-rounds), which puts HIP ahead of Vulkan (21.28 / 20.92 / 19.18) at every depth.
-`quantize_q8_1` 57 946 -> 20 595 launches, kernels/token 2204 -> 1912, bit-exact
-(`ppl --ub 1` = 6.3359 both arms), prefill unchanged. Gate
-`GGML_CUDA_MMVQ_FQ=2`; ported from strix, with the integer block sum and HIP's
-DPP order fixed. Evidence `results/TUNING-PLAN-iter12.md`.
+HIP decode now leads Vulkan at every depth. Quality: KLD at the control floor on
+both backends; `_fq` is bit-exact (`ppl --ub 1 --ctx 12288` = 6.3359 both arms,
+identical per-chunk values).
 
-*Decode, earlier fix* (7th patch). HIP decode collapsed with depth because a q8_0 KV
-cache kept the **dense vector** FA kernel: the sparse tile is gated off for
-quantized K/V below GQA 12 (#32741, tuned on gfx1100/gfx1201) and this model is
-GQA 8. The trace showed `flash_attn_ext_vec` at 767/1492 us/call at 8K/16K,
-linear in KV, while f16 KV switched to `flash_attn_tile` at 68.5 us. Lowering
-the threshold for RDNA3.5 at `n_kv >= 8192` gives `tg128` **20.33 / 20.03 /
-18.32 t/s** at 8K/16K/64K (control 18.22 / 15.78 / 8.58), against Vulkan's
-21.28 / 20.92 / 19.18. Prefill unchanged; 12K decode-shaped PPL 4.7780 ->
-4.7672. Env `GGML_CUDA_FA_TILE_DECODE` is the A/B. Evidence
-`results/DECODE-FA-GATE-2026-12-13.md`.
+*Decode, two fixes.* (7th patch) q8_0 KV at GQA 8 took the dense vector FA
+kernel; lowering #32741's GQA threshold for RDNA3.5 at `n_kv >= 8192` gives
+20.33/20.03/18.32. (8th, `_fq`) the per-matvec q8_1 quantization is folded into
+the matvec block: 453 launches/token gone, `quantize_q8_1` 57 946 → 20 595,
+kernels/token 2204 → 1912, +9.9/+10.6/+8.0 %. Ported from strix with two
+corrections (integer block sum, HIP DPP reduce order). Gate
+`GGML_CUDA_MMVQ_FQ`; ship stage 2 (stage 1 = no gain, stage 3 = no extra).
 
-*2a rejected* (2026-12-14). Folding the GDN conv + SiLU + q/k L2 norm + gate/beta
-into `gdn_chunk_prep_kernel` is numerically transparent (chunk-vs-sequential
-0.0119 mean KLD, fused-vs-chunk 0.0117, fused-vs-sequential 0.0086 at ctx 512 /
-chunks 1 / ub 512) but slower: **pp2048 16K -1.6 %** (two orders), **64K +0.6 %**.
-Cause: the fused conv has no LDS staging and re-reads `x` from global once per
-tap (4x bytes) on the prep kernel's critical path. Prior art checked late:
-upstream #33868 already folds the prologue into the sequential kernel, excludes
-the chunk path, and matches `rms_norm_f32`'s sum order; strix has the chunk
-version via an override map plus the output norm. Evidence and the next attempt's
-shape: `results/GDN-CHUNK-FUSION-2026-12-14.md`. The work was reverted; the
-worktree is clean at `14c8f565c`.
+*Prefill leads (next implementation, iter13)*: `pp2048@16K` is 304.7/294.7 at
+`-ub 512`, 227.4 at 1024, 241.5 at 2048. The traces localise it: `concat_non_cont`
+40.7 → 510.9 ms/ub (12.5× for 2× rows) and `mul_mat_q<IQ4_XS,16>` → `,32` 236 →
+923 ms/ub, while the dense MoE tile *improves* −25 %/token. Plan: port upstream
+**PR #28303** (Casten-Wang, RDNA3.5 tiled transpose for F32 concat, +144/−1)
+behind `GGML_CUDA_CONCAT_TILE`; measured +5.54/+7.79/+9.92 % there, expected
++2.3 % here at `-ub 512`. IQ4_XS `J=32` is a config experiment only (`J=16` is
+stock; strix's table is byte-identical).
 
-*§2c stage A rejected* (2026-12-14). Ported upstream #34122 (norm·w writes the
-q8_1 rows for the MMVQ matmuls, gate `GGML_CUDA_CONVERT_SCRATCH`, 7 files,
-+333/−19, applies cleanly). Measured on Qwen4: `tg128` 8K −0.2 %, 64K −0.8 %,
-16K null-check −0.2 %, `ppl --ub 1` identical to 4 dp. The trace showed the
-emitter **never launches**: hyper-connection and PLE norms merge `n_embd × hc`
-into one row (matcher needs equal `ne0`, 2048 vs 8192: n_embd=2048, hc=4) and the GDN gated norm
-has a `SIGMOID` between norm and mul, so adjacency fails; kernel counts are
-identical and `quantize_q8_1` is 58 509 in both arms. Re-screened on the
-qualifying topologies: `gemma4` and `qwen35moe` do launch it (2281 / 2029 calls)
-and cut MMVQ quantize launches per token 236→90 / 311→120, with `tg128@8K`
-+2.7/+1.1 % and +6.1/+0.7 % over two order-reversed rounds. Not carried: a no-op
-on the published model costs rebase burden; #34122 is tracked upstream. Evidence
-`results/Q8-PROD-QUANT-2026-12-14.md`.
+*Closed, do not re-propose*: §2a GDN chunk fusion (−1.6 % @16K); §2b norm+scalar
+folding (+1.4 % ceiling, `TUNING-PLAN-iter11`); #34122 producer-side q8_1 (no
+eligible edge on Qwen4 — real on gemma4/qwen35moe, tracked upstream); MTP
+(draft KV is cheap, but it reserves `n_ctx`, acceptance dies at depth, creative
+text can lose t/s); `GGML_HIP_NO_MMQ_WMMA` (wash); `-ub` as a free win.
 
-*KLD shape per path*. Standard gate `-c 512 --chunks 4`. A path gated on
-`n_tokens >= 256` is invisible to it (`-b/-c` packs 4 sequences of 128): use
-`--chunks 1 --ub 512` and compare against the chunk path's own ~0.012, not zero.
-Decode-only changes: `bench/run.py ppl --ub 1 --ctx 12288`. Keep perplexity at
-`-ub 512`.
+*Quality gates*: same configuration on both sides **including the KV type**
+(`q4_0` vs `q4_0`); the q8→q4 row is context, not a gate. KLD shape per path:
+standard `-c 512 --chunks 4`; chunked GDN `--chunks 1 --ub 512`; decode-only
+`run.py ppl --ub 1 --ctx 12288`; tiled-concat work needs `--chunks 1 --ub 512`
+plus `op --test CONCAT`.
 
-*Shipped tag*: `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + 5 patches +
-CI) predates the GDN and decode-tile patches; the series is 7 and ships in the
-next tag. Its rows were measured under `balanced` with `-r 3`, history only.
+*Shipped tag*: `igpu-20261213` (`dc63455b8`) predates patches 6-8; the next tag
+ships all 8 (see `bench/docs/RELEASE-igpu.md`).
 
-*Gotchas*: perplexity stays at `-ub 512` - the 20.7 GiB per-layer embedding is
-an anonymous CPU buffer and `-ub 2048` with the packed 4-sequence batch caused a
-global OOM on 2026-12-14 (sway killed; the amdgpu errors were consequences, not
-a GPU hang). `run0` cannot exec a script under `/var/home` (rc=203) - use an
-absolute path with `sh -c`, or install the TuneD profile in
-`/etc/tuned/profiles/`; tuned-ppd caches `ppd.conf` at start. `run.py` refuses to
-start while another bench runs. Traces are capped at 16384. A bundle must not
-contain `libggml*` (LD_LIBRARY_PATH beats RPATH).
+*Benchmarks are deferred* (CHECKLIST §8): the suite takes hours and upstream
+moved on 2026-12-14. The published matrix above is current for what it covers;
+the HIP decode column is the 8-patch build.
+
+*Gotchas*: perplexity stays at `-ub 512`; the engram (`per_layer_token_embd`,
+20.27 GiB Q8_0) is **file-backed via mmap, not anonymous RAM** — `AGENTS.md`'s
+"anonymous CPU buffer" wording predates that and needs one RSS check before it
+stays; `run0` cannot exec scripts under `/var/home`; a bundle must not contain
+`libggml*`; traces cap at 16384.
 
 Facts that are easy to re-derive wrongly:
 
