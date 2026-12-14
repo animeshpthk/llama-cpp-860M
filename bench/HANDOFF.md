@@ -188,32 +188,28 @@ Facts that are easy to re-derive wrongly:
 
 ## Current state
 
-**Series** (`patches/series`, applied in order by `bench/igpu_update.sh`): 6
-patches - Vulkan dequant+transpose (#34371), Vulkan sparse-prefill gate, HIP
-iter6 (dsv4 hc post), HIP iter7 (GDN no-fuse), HIP sparse tile FA (#32741), HIP
-chunked GDN prefill (RDNA3.5). Last tag `igpu-20261213` (`dc63455b8` = upstream
-`5fc99e8f5` + the first 5 + CI); the GDN port ships in the next tag.
+**Series** (`patches/series`, applied in order by `bench/igpu_update.sh`): **8
+patches** — Vulkan dequant+transpose (#34371), Vulkan sparse-prefill gate (f0ld's
+gist on issue #33836), HIP iter6 (dsv4 hc post), HIP iter7 (GDN no-fuse), HIP
+sparse tile FA (#32741), HIP chunked GDN prefill (RDNA3.5), HIP FA decode tile
+(GQA 8), HIP `_fq` fused-quantize matvec. Head `fb7c8e979`; each patch's source,
+gate, effect and upstream path is in `bench/docs/STACK.md`.
 
-**GDN chunked prefill** (newest): op 3925 -> 1176 us, pp2048 16K 267.9 -> 280.8
-(+4.8 %), 64K 241.2 -> 250.8 (+4.0 %), KLD at floor. Env `GGML_GDN_CHUNK=0`.
-Evidence `bench/results/GDN-CHUNK-PORT-2026-12-13.md`.
+Last tag `igpu-20261213` (`dc63455b8` = upstream `5fc99e8f5` + the first 5 + CI)
+predates patches 6–8; they ship in the next tag.
 
 **Open PR #34371** (`vulkan-fa-kv-dequant-transpose`): open, mergeable, no
-conflicts. Reviewed and APPROVED by jeffbolznv, who is a **contributor** - the
+conflicts. Reviewed and APPROVED by jeffbolznv, who is a **contributor** — the
 ruleset wants 2 approvals from write-access maintainers, so it is still
 `REVIEW_REQUIRED`. `ggerganov` is the requested reviewer and every CI workflow is
 `action_required` (first-time-contributor gate) until a maintainer approves the
 run. Do not push or comment unless asked.
 
-**Numbers to trust** (`BENCHMARKS.md`, suite `cfg1214r5`, `-r 5`, `gpu-first`
-profile, base `d6affb538`): ours vs upstream master at `pp2048` is +12.6 % / +8.8
-% / +71.5 % / +137 % on HIP at 0/16K/64K/128K, and +1.0 / +1.9 / +32.6 / +46.9 %
-on Vulkan; depth loss 16K->64K is 10.1 % (HIP) and 11.5 % (Vulkan) against
-upstream's 43 % / 44 %. KLD vs upstream is at the control floor on both backends
-(HIP -9e-6 max 1e-6, Vulkan -0 max 5.5e-5, top-p 100 %). Decode: HIP 20.3 / 20.0 /
-18.3 t/s at 8K/16K/64K against Vulkan 21.3 / 20.9 / 19.2 (7th patch; the old
-15.4 -> 8.6 collapse was the q8_0 dense-vec fallback). Upstream HIP still
-collapses, so the fix is ours.
+**Numbers** live in `BENCHMARKS.md` and in the compaction block above; do not
+duplicate them here. Shape: prefill `pp2048` is +8.8 % at 16K, +71.5 % at 64K and
++137 % at 128K versus upstream HIP; decode is 22.49 / 22.28 / 20.20 t/s at
+8K/16K/64K (8-patch build) against upstream's 18.05 / 15.85 / 8.55 and Vulkan's
+21.28 / 20.92 / 19.18. Quality is at the control floor on both backends.
 
 ## Branch model
 
