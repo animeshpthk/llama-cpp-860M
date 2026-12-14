@@ -95,6 +95,14 @@ the only question is whether our q4_0 path is worse than upstream's q4_0. The
 same principle applies to any other config axis (flash-attn on, KV unified,
 sparse ratio): hold it fixed, or the comparison measures the config.
 
+**Cross-backend comparisons (owner, 2026-12-15).** The 0.000000 / top-p 100 %
+"same-binary control" gate above is for patches within one backend/binary.
+Backend changes inherently shift numerics — Vulkan vs HIP has nonzero KLD at the
+same config, and so will an out-of-tree NPU backend. Compare a backend change
+against the same-config baseline of the *other* backend, report mean/median/
+99.9/max KLD and top-p, and read it next to the known cross-backend drift; do
+not demand bit-identity across backends. The KV quant rule still holds.
+
 The sparse gate is `KV >= max(4096, ratio*n_kv_max)`. Qwen4 needs 12,306 at the
 default ratio 6, so 512/4K/8K never fire it. The production 16K sparse path is
 covered by 16K PPL equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced

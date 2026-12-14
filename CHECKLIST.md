@@ -7,11 +7,10 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-14: iter14 (decode A1) **shipped as patch 9** — +1.1–2.5 % decode,
-bit-exact, memory not demonstrated (`FA-SPARSE-QUANT-KV-2026-12-14.md`). Rebase
-onto the new upstream is in flight (§Overnight). **Decode is capping out**; next is
-**prefill (iter15)**, then multi-stream serving (out of tonight's scope). Benchmarks
-deferred (§10)._
+_State 2026-12-15: series rebased onto upstream `330962f16d`; iter15 (prefill)
+step-1 gates built (`GGML_CUDA_MMQ_RDNA35_CAP_J16` + wide-row macro) and in
+review; then op-level test, e2e only if ≥1.8×. Zest/NPU assessment is closed to
+a reference doc (§11, `NPU-ZEST-REFERENCE-2026-12-15.md`)._
 
 ## Overnight order (owner, 2026-12-14) — do these in order, then stop
 
@@ -268,55 +267,30 @@ around N = 8 (the `n=8` op case is 1.19 TF).
       (probe exists: 15.65/16.27 t/s r=1), prefill at 0/16K/64K/128K, and — once
       §6 exists — one `-np` aggregate row.
 
-## 11. NPU offload (XDNA) — separate track, reference only, after the overnight run
+## 11. NPU offload (XDNA) — reference only, queued after the overnight run
 
-**Direction (owner, 2026-12-14):** Zest is a *reference implementation* for tying
-the XDNA NPU into our pipeline, **not** something we adopt as-is — its plugin is
-pinned to llama.cpp b12109 and plumbed through Vulkan buffers, so it is unusable
-with our builds. The NPU is also far more power-efficient than the GPU, so it is
-not a package-power contention concern in the 65 W budget (only the add-on's CPU
-orchestration threads are; keep that in mind when measuring).
+Full assessment, numbers, format notes (BFP16 vs BF16/INT8), zero-copy options
+and probe plan: `results/NPU-ZEST-REFERENCE-2026-12-15.md`. Short version:
 
-What of it is worth reading / reusing (all permissively licensed):
-- `kernels/bfp16_gemm/` (Apache-2.0 + LLVM exceptions): one program serves every
-  matrix size; `prebuilt/{bfp16,bfpq}_gemm.xclbin`, design and `aie2p` ker.
-- `src/npu/{bfp16_insts,bfpq_insts,bfp16_pack,qtile_pack}.cpp`: instruction-stream
-  generation per shape, BFP16 packing, Q4_K-on-NPU kernel (`bfpq`) — about half
-  the weight-copy memory but slower.
-- `src/ggml-zest.cpp` + `specs/xdna-backend/spec.md`: backend policy (`supports_op`
-  whole policy, blocks/norm/rope claiming, row split, memory budget, failure
-  hand-back to GPU), and the dispatch/scheduling lessons.
-- `src/npu/{xrt_load.cpp,xdna-npu.cpp}` + `vendor/xrt`: XRT load shim and the
-  locked-memory / driver checks. Host has the NPU (`/dev/accel0`, `amdxdna` on
-  7.3.8; `c3:00.1 Strix/Krackan NPU rev 20`), but **XRT is not installed** and
-  `ulimit -l` is 8 MB (needs `memlock unlimited`). Krackan Point is untested by
-  the author.
-- `tools/bench.py` / `linux-npu-check.sh`: paired measurement shapes.
-
-Why not as-is / what our own integration must solve:
-- **In-tree backend or HIP-side integration** instead of an out-of-tree plugin
-  pinned to b12109; our measured path is HIP (`ROCm0`), not Vulkan. Buffer
-  sharing on APU is the first design question (how the NPU reads/writes our HIP
-  tensors without copies: shared host-visible memory vs explicit staging; Zest's
-  answer was Vulkan buffer type + async tensor get/set).
-- **MoE:** Zest has no `MUL_MAT_ID`, so Qwen4's expert step (14 % of the
-  `pp2048@16K` ledger, 0.48 ms/token at `-ub 512`) stays on GPU; the claimable
-  dense non-expert matmuls are 32 % (attention 25 %, GDN 7 % stay too). A real
-  Qwen4 gain needs either dense-only offload measured first, or an NPU
-  grouped-GEMM/`MUL_MAT_ID` path of our own.
-- **Numerics:** NPU math is BFP16/quant blocks; Zest measured mean KLD ~0.001–0.010
-  dense, 0.005–0.037 MoE vs GPU — fails our routine gate (mean KLD 0.000000 /
-  top-p 100 %, resolution 0.0114 / 2.5 %) and is a larger numeric change than the
-  requant the owner blocked → opt-in profile with explicit owner sign-off only.
-- **Memory:** BFP16 weight copies ~9 bits/weight (~1.1 GB per B params) on top of
-  the 19.1 GiB model on a 30 GiB / 22.35 GiB GTT box; budget = free − 4 GB;
-  `quant` only helps Q4_K (Qwen4 is IQ4_XS). Need to quantify fit.
-- **Batch gate:** claims only ≥ 1024-token chunks, so `-ub 2048` (we ship 512).
-
-Queued probe after the overnight order (not during it): first check whether the
-NPU can be brought up at all on this host (XRT install on Fedora/secureblue +
-memlock), then an op-level `MUL_MAT`/`MUL_MAT_ID` feasibility and a paired
-Vulkan/HIP prefill measurement vs GPU alone, recording layers/weights that fit,
-claimed-op share, and KLD drift. Kill criteria: XRT/plugin can't come up, 0
-layers fit or OOM, < 2 % prefill gain, or the owner rejects the drift. Do not
-wire it into the harness or series before that probe is positive.
+- **Direction:** Zest is a *reference implementation* for tying XDNA into our
+  pipeline, **not** adoptable as-is (pinned llama.cpp b12109, Vulkan-only buffer
+  plumbing, no `MUL_MAT_ID`, ≥1024-token batch gate). Our IP: the NPU is much
+  more power-efficient, so no package-power contention concern (only the add-on's
+  CPU orchestration threads are).
+- **Host:** NPU present (`/dev/accel0`, `amdxdna` on 7.3.8, Strix/Krackan NPU
+  rev 20); **XRT not installed**; `ulimit -l` 8 MB; Krackan untested by author.
+- **Expected Qwen4 gain:** dense non-expert matmuls are 32 % of the `pp2048@16K`
+  ledger (experts 14 % have no `MUL_MAT_ID`; attention 25 %, GDN 7 % stay GPU):
+  Amdahl ceiling ~+31–47 % prefill, ~0 for decode; their MoE rows were 0.88–0.96×
+  on 40-CU Halo, up to 1.31× on 16-CU Strix Point.
+- **Quality:** owner 2026-12-15 — KLD drift is unavoidable across backends (even
+  Vulkan vs HIP has it); a new backend is judged cross-backend against the
+  same-config baseline, not against the 0.000000 same-binary gate. Report drift.
+- **Memory:** weight copies (9 bits/weight BFP16, ~half for compact Q4_K only)
+  don't fit alongside 19.1 GiB on 30 GiB; shared userptr/import + on-NPU unpack
+  is the route to investigate (XRT `xrtBOAllocUserPtr` / `xrtBOExport/Import`
+  exist in headers; amdxdna support unverified).
+- **Probe after overnight:** XRT bring-up → build plugin vs our headers (or pin
+  b12109) → paired Vulkan+NPU prefill vs Vulkan on Qwen4 (`-ub 2048`,
+  `ZEST_MAX_COPY_GB` 1/2/4, `ZEST_TRACE=1`) → KLD drift. Kill: XRT/plugin won't
+  come up, 0 layers fit/OOM, <2 % gain.
