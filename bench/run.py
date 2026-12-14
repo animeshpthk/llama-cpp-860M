@@ -254,8 +254,13 @@ def execute(
     return rc
 
 
-def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int, kv: str = "q8_0") -> list[str]:
-    return [
+def lb_flags(
+    depth: int, pp: int, tg: int, dev: str, reps: int, kv: str = "q8_0", ub: int = 0
+) -> list[str]:
+    """llama-bench flags. `ub` > 0 overrides the compute ubatch (`-ub`); 0 keeps
+    the binary default (512). Raises the rows per weight read, so it is the knob
+    that tests whether a matmul-bound shape is limited by weight reuse."""
+    flags = [
         "-p",
         str(pp),
         "-n",
@@ -283,6 +288,9 @@ def lb_flags(depth: int, pp: int, tg: int, dev: str, reps: int, kv: str = "q8_0"
         "--device",
         dev,
     ]
+    if ub:
+        flags += ["-ub", str(ub)]
+    return flags
 
 
 def parse_lb(log_path: str) -> tuple[float, float]:
@@ -312,7 +320,7 @@ def cmd_bench(args) -> None:
                 binary,
                 "-m",
                 MODEL,
-                *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv),
+                *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv, args.ub),
             ],
             runtime=runtime,
             extra_env=extra,
@@ -567,7 +575,9 @@ def cmd_profile(args) -> None:
             args.bin,
             "-m",
             MODEL,
-            *lb_flags(args.depth, 0 if args.tg else args.pp, args.tg, args.dev, 1, args.kv),
+            *lb_flags(
+                args.depth, 0 if args.tg else args.pp, args.tg, args.dev, 1, args.kv, args.ub
+            ),
         ],
         runtime=RUNTIME_CONTAINER,
         extra_env=list(args.env or []),
@@ -932,6 +942,12 @@ def main() -> None:
         )
         p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
         p.add_argument("--env", action="append", metavar="K=V")
+        p.add_argument(
+            "--ub",
+            type=int,
+            default=0,
+            help="compute ubatch (-ub); 0 = binary default (512). Tests weight reuse",
+        )
         p.add_argument("--note", default="")
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")

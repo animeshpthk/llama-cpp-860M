@@ -173,7 +173,7 @@ carries over, with `k_block = i0/256` and the column stride `ne1`.
 row, so `warp_reduce_max` / `warp_reduce_sum` give that q8_1 block's `d` and
 `sum` with no extra traffic — the same shape #34122 used for norm. Gate:
 `n_embd % QK8_1 == 0` and no warp straddles a row (`n_embd % 32 == 0`).
-`rms_norm_f32` at `block_size=512` covers a 5120-wide row with 8 lanes per
+`rms_norm_f32` at `block_size=512` covers a 2048-wide row with 8 lanes per
 q8_1 block, exactly as #34122's `static_assert(do_vec && block_size % 8 == 0)`.
 
 ### Numerics: must be bit-identical
@@ -398,8 +398,9 @@ Carried into stage B (from the implementer's read, not yet acted on):
   q8_1 stores serialise in the producer, arm 8 shows the growth exceeding the
   saving — same stop rule as R1.
 - **R6 — scratch memory (corrected by the reviewer).** Stage A reserves
-  `MMVQ_MAX_BATCH_SIZE (8) × padded_row_blocks × sizeof(block_q8_1)` — 92 KB for
-  a 10 240-wide row, not the 47 MB the first draft estimated (that figure was the
+  `MMVQ_MAX_BATCH_SIZE (8) × padded_row_blocks × sizeof(block_q8_1)` — 18 KB for
+  a 2048-wide row (74 KB for the merged 8192-wide hyper-connection row), not the
+  47 MB the first draft estimated (that figure was the
   stage-B `hc_down` source at ub 2048). There is **no** 64 MiB cap and **no**
   `nrows > 2048` decline to add: the producer already declines above 8 rows and
   the scratch sizing follows from that. The only memory question for the tester

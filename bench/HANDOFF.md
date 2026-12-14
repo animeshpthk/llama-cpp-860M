@@ -77,7 +77,7 @@ q8_1 rows for the MMVQ matmuls, gate `GGML_CUDA_CONVERT_SCRATCH`, 7 files,
 +333/−19, applies cleanly). Measured on Qwen4: `tg128` 8K −0.2 %, 64K −0.8 %,
 16K null-check −0.2 %, `ppl --ub 1` identical to 4 dp. The trace showed the
 emitter **never launches**: hyper-connection and PLE norms merge `n_embd × hc`
-into one row (matcher needs equal `ne0`, 5120 vs 20480) and the GDN gated norm
+into one row (matcher needs equal `ne0`, 2048 vs 8192: n_embd=2048, hc=4) and the GDN gated norm
 has a `SIGMOID` between norm and mul, so adjacency fails; kernel counts are
 identical and `quantize_q8_1` is 58 509 in both arms. Re-screened on the
 qualifying topologies: `gemma4` and `qwen35moe` do launch it (2281 / 2029 calls)
