@@ -30,7 +30,9 @@ the 102 measured**, non-matvec 8.1 ms. Every matvec is depth-flat (ratio 1.00
 - [x] **A1 — q8_0 K/V read in the sparse tile** (`GGML_CUDA_FA_SPARSE_QUANT_KV`).
       Matrix done: 36 arms, 3 order-reversed rounds, 2 pairings → **+2.1 % at 8K,
       +1.2 % at 16K and 64K**, 18/18 estimates non-negative, `_fq` control
-      +8.5…9.6 % every round (the session certificate). Accepted on consistency +
+      +8.5…9.6 % every round (the session certificate). Trace accounting per token:
+      **−1.086 ms** of conversion, **+0.404 ms** of in-tile dequantisation → the
+      0.68 ms net is why it is 1.5 % and not the predicted 2.4 %. Accepted on consistency +
       work removed + memory (AGENTS rule 11). Owed: trace pair
       (`dequantize_block_q8_0_f16` **absent**), `ppl --ub 1` in full digits, and
       the 128K GTT sample. Tables: `results/TUNING-EVIDENCE-iter14.md`.

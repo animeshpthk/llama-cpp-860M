@@ -515,28 +515,31 @@ satisfied is an **accept**; a flat 1.5 % with any depth regression, or with the
 conversion still in the trace, is a reject. See `TUNING-ROLES.md` "What counts as
 an accept".
 
-### Accept unit: A1 alone, or the conversion pair (owner, 2026-12-14)
+### Accept unit: A1 alone (corrected 2026-12-14)
 
-A1 removes the sparse layers' whole-cache f16 K/V conversion (1.08 ms/token,
-`dequantize_block_q8_0_f16<true,true>` 2560 -> 0 in the trace). The **dense**
-layers still convert the same way (`<false,false>`, 640 calls, **0.74 ms/token**,
-feeding `flash_attn_ext_f16`), and that path is a **selector** decision
-(`fast_convert`), not a port of A1's loader.
+An earlier version of this block proposed pairing A1 with a "dense half", on the
+reading that Qwen4 has 10 sparse and 10 dense attention layers. **That is wrong.**
+Qwen4 is **10 QSA + 30 GDN + 1 MTP**; there is no dense-attention set, and the
+`dequantize_block_q8_0_f16<false,false>` + `flash_attn_ext` calls in a decode
+trace are **prefill-only** (the depth-fill section): 640 calls over 32 ubatches =
+20 per ubatch (10 layers x K,V), ~3 ms per ubatch, ~0.006 ms/token.
 
-So the two halves are complementary and additive — roughly 1.8 ms/token gross, and
-one more FA-node set's worth of f16 scratch:
+Decode-only bins (last 128 tokens, 16K), per token:
 
-- PPL not bit-identical -> a defect in the loader; fix before anything else.
-- GTT >= 100 MB and PPL exact -> A1 ships alone (AGENTS rule 11).
-- **GTT < 100 MB and PPL exact -> HOLD A1**: keep it on the worktree branch, do not
-  add it to `patches/series`, build the dense selector patch, and judge the **pair**
-  on one binary and one matrix. A gate-off patch in the series is dead code in every
-  measured build and would be rebased for no evidence.
+| | off | on |
+|---|---:|---:|
+| `dequantize_block_q8_0_f16<true,true>` (20 calls) | 1.086 ms | **0** |
+| `flash_attn_tile` (10 calls) | 0.707 ms | **1.111 ms** |
+| `gdn` (30) / `lightning_indexer` (10) | 1.383 / 0.353 | 1.422 / 0.345 |
 
-Caveat to test, not assume: if the allocator already reuses a single scratch buffer,
-the dense half shares it and the pair's *memory* saving is no larger than either
-half alone, while the *speed* saving still compounds. The 128K GTT sample measures
-the resident set, so it decides which of those two worlds we are in.
+So A1 is **minus 1.086 ms of conversion plus 0.404 ms of in-tile dequantisation =
+0.68 ms/token = 1.5 %**, which is what the matrix measured. The reason it is not
+the predicted 2.4 % is the in-tile cost, not a missing second half.
+
+Consequence: A1 is accepted or rejected **alone**. There is no paired patch to wait
+for on the decode side, and the prefill-side conversion is a 0.006 ms/token
+non-target. The one thing that would still change the verdict is numerics
+(`ppl --ub 1`), which is a loader defect to fix, not a sizing question.
 
 ## Accept criteria
 
