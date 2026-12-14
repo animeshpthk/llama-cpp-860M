@@ -8,6 +8,26 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 `bench/docs/METHOD.md`. Current state: `HANDOFF.md`. Full plan history:
 `bench/docs/HISTORY.md`.
 
+## 0. Decisive measurements — before writing any new matmul kernel
+
+Prefill is at 43 % of DRAM *and* ~40-72 % of ALU peak; decode is at 42 % of DRAM
+and ~5 % of ALU (`results/DECODE-BUDGET-2026-12-14.md`). The two phases are
+limited by different things and nothing else needs measuring until this is
+resolved:
+
+- [ ] E1 ubatch sweep, `pp2048` at `--ub 512/1024/2048` (`run.py b abs … --ub`)
+      and `tg128` at 16K with the same. **Flat per-token time = ALU/dequant
+      bound; time falling with rows = weight-reuse/DRAM bound.** This is the
+      single discriminator; `--ub` already exists in `run.py`.
+- [ ] E2 op-level `MUL_MAT`/`MUL_MAT_ID` microbench per weight type (IQ4_XS,
+      Q4_K, Q5_K, Q8_0, F16) at n = 1/16/32/128/512 via `run.py op`: effective
+      GB/s and ms/call, no model needed (so no memory wall).
+- [ ] E3 read the actual MMQ tile for the MoE shape: `ncols_dst=16` in the trace
+      is 512×8/256 experts; confirm whether the config is forced by routing or
+      chosen by the heuristic, and what `J`/tile the IQ4_XS case takes.
+- [ ] Only then: split-K (decode latency) vs multi-ubatch weight residency or
+      dequant-path work (prefill).
+
 ## 2. Fusion as a technique, everywhere (prefill)
 
 Map: `bench/results/FUSION-INVENTORY-2026-12-13.md`. One rule per patch, env
