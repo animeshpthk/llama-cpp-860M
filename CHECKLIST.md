@@ -25,6 +25,13 @@ resolved:
 - [ ] E3 read the actual MMQ tile for the MoE shape: `ncols_dst=16` in the trace
       is 512×8/256 experts; confirm whether the config is forced by routing or
       chosen by the heuristic, and what `J`/tile the IQ4_XS case takes.
+- [ ] E4 **is WMMA good on gfx1152?** It is definitely *compiled in*:
+      `__GFX11__` is defined for gfx1152, so `vendors/hip.h:222` sets `RDNA3` →
+      `AMD_WMMA_256B_AVAILABLE` → `AMD_WMMA_AVAILABLE`. "Good" is untested.
+      A/B with the new `GGML_HIP_NO_MMQ_WMMA` knob (mirrors the CDNA
+      `GGML_HIP_NO_MMQ_MFMA`): same series, only the define differs, `pp2048`
+      at 16K/64K plus `tg128`. If the int8-dot fallback wins, that is a general
+      RDNA3.5 finding and an upstream candidate.
 - [ ] Only then: split-K (decode latency) vs multi-ubatch weight residency or
       dequant-path work (prefill).
 
