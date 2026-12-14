@@ -8,32 +8,31 @@ Rules of the game: `AGENTS.md`. Canonical runners and measurement traps:
 `bench/docs/METHOD.md`. Current state: `HANDOFF.md`. Full plan history:
 `bench/docs/HISTORY.md`.
 
-## 0. Decisive measurements — before writing any new matmul kernel
+## 0. Matmul bottleneck: measured, and what is left
 
-Prefill is at 43 % of DRAM *and* ~40-72 % of ALU peak; decode is at 42 % of DRAM
-and ~5 % of ALU (`results/DECODE-BUDGET-2026-12-14.md`). The two phases are
-limited by different things and nothing else needs measuring until this is
-resolved:
+E1/E2/E4 ran 2026-12-14 (`results/DECODE-BUDGET-2026-12-14.md` has the tables):
 
-- [ ] E1 ubatch sweep, `pp2048` at `--ub 512/1024/2048` (`run.py b abs … --ub`)
-      and `tg128` at 16K with the same. **Flat per-token time = ALU/dequant
-      bound; time falling with rows = weight-reuse/DRAM bound.** This is the
-      single discriminator; `--ub` already exists in `run.py`.
-- [ ] E2 op-level `MUL_MAT`/`MUL_MAT_ID` microbench per weight type (IQ4_XS,
-      Q4_K, Q5_K, Q8_0, F16) at n = 1/16/32/128/512 via `run.py op`: effective
-      GB/s and ms/call, no model needed (so no memory wall).
-- [ ] E3 read the actual MMQ tile for the MoE shape: `ncols_dst=16` in the trace
-      is 512×8/256 experts; confirm whether the config is forced by routing or
-      chosen by the heuristic, and what `J`/tile the IQ4_XS case takes.
-- [ ] E4 **is WMMA good on gfx1152?** It is definitely *compiled in*:
-      `__GFX11__` is defined for gfx1152, so `vendors/hip.h:222` sets `RDNA3` →
-      `AMD_WMMA_256B_AVAILABLE` → `AMD_WMMA_AVAILABLE`. "Good" is untested.
-      A/B with the new `GGML_HIP_NO_MMQ_WMMA` knob (mirrors the CDNA
-      `GGML_HIP_NO_MMQ_MFMA`): same series, only the define differs, `pp2048`
-      at 16K/64K plus `tg128`. If the int8-dot fallback wins, that is a general
-      RDNA3.5 finding and an upstream candidate.
-- [ ] Only then: split-K (decode latency) vs multi-ubatch weight residency or
-      dequant-path work (prefill).
+- **Decode matvec is at the DRAM ceiling.** Op-level `MUL_MAT` n=1, m=4096,
+  k=14336: iq4_xs 330 µs ≈ 100 GB/s, q5_K 91, q6_K 94, q8_0 88, f16 81 GB/s
+  against the 102 GB/s measured ceiling. No bandwidth left; only the launch gap
+  (iter12 `_fq`) and KV/attention remain.
+- **Prefill is small-tile bound, not reuse bound.** Same kernel at n=8 = 1.19
+  TFLOPS (42 GB/s), at n=512 = 5.77 TFLOPS (2.3× fp32 peak, WMMA is fine).
+  Qwen4's MoE gives 512×8/256 = 16 rows per expert, i.e. the n=8–16 regime.
+- **Raising ub does not help: it hurts.** `pp2048@16K`: 304.7 / 294.7 (controls)
+  at `-ub 512`, 227.4 at `-ub 1024`, 241.5 at `-ub 2048`. Reuse hypothesis
+  refuted.
+- **WMMA on/off is a wash**: 64K 266.96/265.41 vs 275.38/266.42, `tg128`
+  20.29/20.91 vs 20.25/20.36. Do not disable; the MMA choice is not the lever.
+
+- [ ] **Next measurement: why does ub 1024 lose 25 %?** Per-kernel trace at
+      `-ub 512` vs `-ub 1024` (pp2048 @16K, `run.py p`), bucketed by ubatch:
+      which family grows, and does the MoE matmul (`ncols_dst=16` → 32) improve
+      while attention/GDN/compute-buffer cost grows faster? That decides whether
+      the prefill lever is the MoE tile regime or something ub-sensitive outside
+      it.
+- [ ] Then: fallback levers, in order — `_fq` (decode, iter12, planned),
+      KV-conversion narrowing (3.9 % ceiling at 64K), nothing else above 3 %.
 
 ## 2. Fusion as a technique, everywhere (prefill)
 

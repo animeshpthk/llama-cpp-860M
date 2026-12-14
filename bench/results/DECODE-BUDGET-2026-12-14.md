@@ -57,3 +57,45 @@ the 89 GB/s ceiling before promising a win.
 
 Plans that cite this: `TUNING-PLAN-iter12.md` (decode matvec wall),
 `TUNING-PLAN-iter11.md` (prefill norm + scalar folding).
+
+## Correction after E1/E2/E4 (2026-12-14, same day)
+
+The "42 % of DRAM / latency-bound" reading above was derived from a
+bytes-per-token estimate (3B active at 4.5 bpw). Op-level measurement refutes
+it, and the plan that follows from the corrected numbers is different.
+
+**E2 — `test-backend-ops perf -o MUL_MAT`, ROCm0, m=4096 k=14336** (shape chosen
+because the enumerator has no m=2048/k=2048 case; `run.py op` for every row):
+
+| type_a | n=1 | implied GB/s | n=8 | n=512 |
+|---|---:|---:|---:|---:|
+| iq4_xs | 330.25 µs | **~100** | 790.20 µs / 1.19 TFLOPS | 10 422.85 µs / **5.77 TFLOPS** |
+| q4_K | 366.9 / 361.7 µs (two rows, cannot select) | ~92 | 588.6 / 567.3 µs | — |
+| q5_K | 444.40 µs | 91 | 665.72 µs / 1.41 TFLOPS | — |
+| q6_K | 509.21 µs | 94 | 783.72 µs / 1.20 TFLOPS | — |
+| q8_0 | 670.55 µs | 88 | 778.98 µs / 1.21 TFLOPS | — |
+| f16 | 1448.81 µs | 81 | 1312.43 µs / 0.72 TFLOPS | — |
+
+So **the decode matvec is already at the memory ceiling** (88–100 of 102 GB/s
+measured, 128 theoretical). Decode cannot be won with bandwidth; the remaining
+items are the launch gap (`_fq`, 1.7 ms/token ≈ 3.5 %) and KV/attention
+(~10 % at 64K). The earlier "latency-bound at 42 %" claim is withdrawn.
+
+**The prefill gap is tile size, not reuse.** The same kernel goes from 1.19
+TFLOPS at n=8 to 5.77 TFLOPS at n=512, and Qwen4's MoE (`512 × top-8 / 256`
+experts) sits at **16 rows per expert**, i.e. the n=8–16 regime. Note 5.77
+TFLOPS is 2.3× the fp32 ALU peak, so the WMMA path is doing its job.
+
+**E1 — ubatch sweep, `pp2048@d16384`, `-r 5`:** 304.73 and 294.72 (two `-ub 512`
+controls, 3.3 % drift), **227.43 at `-ub 1024`**, **241.54 at `-ub 2048`**;
+decode 20.03 at 512 vs 20.15 at 2048. More rows per weight read is **21–25 %
+worse**, so the weight-reuse hypothesis is dead and something ub-sensitive
+dominates above 512.
+
+**E4 — WMMA on vs off** (`GGML_HIP_NO_MMQ_WMMA`, same source): 64K `pp2048`
+266.96 / 265.41 (on) vs 275.38 / 266.42 (off); `tg128@16K` 20.29 / 20.91 vs
+20.25 / 20.36. A wash. Do not disable. The 16K rounds are discarded: a container
+restart killed one arm and clocks fell to 2068 MHz (sd 22.76 t/s on the off arm).
+
+Next discriminator: a per-kernel trace at `-ub 512` vs `-ub 1024` to see what
+eats the MoE tile gain. See CHECKLIST §0.
