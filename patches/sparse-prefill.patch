@@ -1,4 +1,4 @@
-From 63dea6ee9d829a68e73903e75a2ec4a3ddced202 Mon Sep 17 00:00:00 2001
+From 287038be82781139e360b47cb0f165fb8e4d5930 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 09:57:06 +0530
 Subject: [PATCH] vulkan: sparse prefill in the GQA layout for large batches
@@ -18,10 +18,10 @@ row-list path is actually taken.
  2 files changed, 23 insertions(+), 1 deletion(-)
 
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index ff6886e25..93c586914 100644
+index f425f7b0e..43ca49d4b 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -9768,7 +9768,23 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
+@@ -9676,7 +9676,23 @@ void ggml_vk_flash_attn(ggml_backend_vk_context * ctx, vk_context& subctx, const
          }
      }
  
@@ -47,10 +47,10 @@ index ff6886e25..93c586914 100644
          tuning_params = get_fa_tuning_params(ctx->device, HSK, HSV, gqa_group, KV, nek2, k_type_eff, v_type_eff, f32acc, qk_ratio, use_kv_rows);
          // Retuning can shrink the tile to fit in shared memory.
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 6fa84f80d..f568a4eac 100644
+index 34f922a18..74fe71155 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -16111,6 +16111,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -16393,6 +16393,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 17, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
      test_cases.emplace_back(new test_flash_attn_ext(65, 67, 4, {1, 1}, 113, 75, false, false, 0, 1.0f, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 0, 3));
  

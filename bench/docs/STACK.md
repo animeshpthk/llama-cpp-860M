@@ -83,6 +83,7 @@ kernel-shape work; two (5, 6) are algorithmic.
 - **Mechanism**: sparse tile flash-attention for prefill on RDNA2/3/4, plus a masking-kernel rewrite. Instead of every query attending the full dense KV, the kernel scores and keeps a bounded row set (`n_kv_max`) and masks the rest.
 - **Effect**: 64K `pp512` 152 → 245 t/s (+61 %); exact — 4K KLD max 4e-6, 8K PPL equal to dense, `d0` unchanged. This is what produces our +71 %/+137 % prefill rows at 64K/128K versus stock.
 - **Status**: carried from the open upstream PR; it superseded our own MMA enablement (231 t/s, 8K PPL 1.8386) and that was discarded. Tracked as PR #32741; do not modify without the author.
+- **Rebase note (2026-12-14)**: upstream moved `flash_attn_combine_results` out of `fattn-common.cuh` into `fattn.cu` (#34513), so 4 of the 9 commits' combine-results hunks were re-applied at the new home. Same 9 commits, same 27 hunks, same +335/-224.
 
 ## 6. `hip-gdn-chunk-rdna35` — port of strix, no PR
 
@@ -111,7 +112,7 @@ kernel-shape work; two (5, 6) are algorithmic.
 
 ## 9. `hip-fa-sparse-quant-kv` — ours, patch 9 (decode)
 
-- **Files**: `ggml/src/ggml-cuda/fattn-tile.cu`, `fattn-tile.cuh`, `fattn.cu` (+4: alloc size), the tile-instance generator, `tests/test-backend-ops.cpp`, plus 8 generated `fattn-tile-instance-q8_0_q8_0-*.cu`.
+- **Files** (rebased 2026-12-14 onto the merged dense tile-quant): `fattn-common.cuh` (the `use_sparse` template parameter and sparse read in upstream's `flash_attn_load_tile_dequant`, two `use_sparse=true` specializations, `vpe` asserts), `fattn-tile.cuh` (`may_use_sparse` for q8_0, `need_f16_K/V` at the sparse launch), `fattn-tile.cu` (the gate predicate + `ncols2` mirror, dispatch OR), `fattn.cu` (`get_alloc_size` OR), `tests/test-backend-ops.cpp` (5 cases). 5 files, +169/-18 — the dense subset is upstream now.
 - **Mechanism**: at decode (`Q->ne[1] <= 2`) with a q8_0 K/V cache, the sparse tile loader reads the `block_q8_0` rows where the sparse indices point instead of running `k_get_rows` + `dequantize_block_q8_0_f16` into an f16 scratch first. Bit-exact: same `__hmul2` operands and rounding as the row converter.
 - **Effect**: decode +1.93 / +1.14 / +1.40 % at 8K / 16K / 64K (shipped-config pairing, 3 order-reversed rounds), +2.50 / +1.44 / +1.20 % on the `_fq`-off pairing. Accounting: -1.086 ms/token of conversion, +0.404 ms of in-tile dequantisation, net 0.68 ms.
 - **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).

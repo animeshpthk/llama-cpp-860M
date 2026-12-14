@@ -1,99 +1,163 @@
-From 6f7fab1cca4914931ed31172df610a0552dee3cb Mon Sep 17 00:00:00 2001
+From bb24a6211c9bf93116402220cf887898975d3fac Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
-Date: Mon, 14 Dec 2026 22:57:50 +0530
+Date: Mon, 14 Dec 2026 23:07:28 +0530
 Subject: [PATCH] HIP: read q8_0 K/V in the sparse tile on RDNA3.5 (decode)
 
-The sparse flash_attn_tile loader now reads the K/V rows the index list
-points at directly as block_q8_0 and dequantizes them into the shared
-tile. That deletes the whole-cache FP16 conversion that used to feed it
-(20 dequantize_block_q8_0_f16 launches per token, ~1.08 ms/token on
-Qwen4 q8_0 decode), and the f16 scratch is no longer allocated for the
-node.
+The sparse flash_attn_tile loader can now read the K/V rows the index list
+points at directly as block_q8_0 and dequantize them into the shared tile,
+which deletes the whole-cache FP16 conversion in front of the sparse tile
+on q8_0 decode (20 conversions per token on Qwen4). The loader produces
+the same half2 values as the FP16 row converter (same __hmul2 operands and
+rounding), so the result is bit-exact, and the f16 scratch is no longer
+reserved for the node.
 
-The arithmetic is unchanged. The loader calls dequantize_V_q8_0<half, 8>,
-the same __hmul2 operands and the same single rounding as the FP16 row
-converter, so the result is bit-exact with the old path. The sparse
-gather reads the same rows as the FP16 sparse loader (the last valid
-index for tail rows, a zero tile when the out-of-bounds check is set) and
-nothing about the index compaction moved.
+The blocked tile loader and the dense q4_0/q8_0 selection are upstream; this
+adds the sparse branch upstream does not have (sparse attention there is
+FP16 only): flash_attn_load_tile_dequant takes use_sparse and reads the
+index list like the FP16 sparse loader (tail rows reuse the last valid
+entry, the out-of-bounds check zeroes them), with sparse instantiations for
+block_q8_0 half2 and float, and ggml_cuda_flash_attn_ext_tile_may_use_sparse
+accepts the q8_0 pair using the same config lookup (FP16 fallback) as the
+launch. The sparse launch passes need_f16_K/V instead of hardcoded true.
 
 Gate: GGML_CUDA_FA_SPARSE_QUANT_KV, read once and cached. 0 (default,
 shipped) converts K/V to f16 as before, 1 reads the q8_0 blocks in the
-sparse loader. The predicate mirrors the sparse launch exactly: gate,
-Q->ne[1] <= 2 (decode only), q8_0/q8_0 with the type pair compiled, a
-compiled head size, no indexed bias, the same ncols2 choice and
-may_use_sparse/shall_use_sparse tests as the launch. Prefill
-(Q->ne[1] > 2) and every dense layer keep the f16 conversion in both
-arms. test-backend-ops FLASH_ATTN_EXT: 4537/4537 on ROCm0 with the gate
-at 0 and at 1, and the conversion kernels are gone from the sparse
-decode trace when it is on.
+sparse decode loader. The new predicate mirrors the sparse launch exactly:
+gate, Q->ne[1] <= 2 (decode only), q8_0/q8_0 with the type pair compiled,
+block-aligned head size, no indexed bias, the launch's ncols2 choice,
+may_use_sparse and shall_use_sparse. Prefill (Q->ne[1] > 2) and every dense
+tile keep the upstream path in both arms; the dense tile selection function
+is unchanged.
 
 Measured on Qwen4-35B-A3B IQ4_XS, q8_0 KV, gfx1152: +1.1-2.5 % decode,
-bit-exact. The in-tile dequantization costs ~0.4 ms/token against the
-~1.08 ms removed, the rest is the gain.
-
-Port note: the blocked tile loader is a minimal subset of the merged
-dense tile-quantization work (the blocked loader helper, the block_q8_0
-dtype case, the q8_0 tile instances) plus the sparse branch upstream does
-not have, as spare attention there is FP16 only. Only q8_0 is
-instantiated; q4_0 stays for a follow-up.
-
-Two flags for the reader:
-- The blocked loader also has a float sibling for builds without fast
-  FP16, where the tile is held in f32 and the dequantization rounds
-  differently; it is not instantiated on gfx1152.
-- The in-tile dequantization cost (~0.4 ms/token) is why this is one
-  pass removed and not a general dense-tile quant selection.
+bit-exact; test-backend-ops FLASH_ATTN_EXT passes on ROCm0 at gate 0 and gate 1
+(4537/4537 pre-rebase, 4546/4546 on this base), and of the two removed
+passes the in-tile dequantization costs ~0.4 ms/token against ~1.08 ms
+removed.
 ---
- ggml/src/ggml-cuda/fattn-tile.cu              | 148 +++++++++++++++-
- ggml/src/ggml-cuda/fattn-tile.cuh             | 164 ++++++++++++++++--
- ggml/src/ggml-cuda/fattn.cu                   |   4 +
- ...tn-tile-instance-q8_0-q8_0-dkq128-dv128.cu |   5 +
- ...tn-tile-instance-q8_0-q8_0-dkq192-dv128.cu |   5 +
- ...tn-tile-instance-q8_0-q8_0-dkq256-dv256.cu |   5 +
- ...tn-tile-instance-q8_0-q8_0-dkq320-dv256.cu |   5 +
- ...tn-tile-instance-q8_0-q8_0-dkq512-dv512.cu |   5 +
- ...tn-tile-instance-q8_0-q8_0-dkq576-dv512.cu |   5 +
- ...attn-tile-instance-q8_0-q8_0-dkq64-dv64.cu |   5 +
- ...attn-tile-instance-q8_0-q8_0-dkq96-dv96.cu |   5 +
- .../template-instances/generate_cu_files.py   |  24 +--
- tests/test-backend-ops.cpp                    |  31 ++++
- 13 files changed, 380 insertions(+), 31 deletions(-)
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq128-dv128.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq192-dv128.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq256-dv256.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq320-dv256.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq512-dv512.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq576-dv512.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq64-dv64.cu
- create mode 100644 ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq96-dv96.cu
+ ggml/src/ggml-cuda/fattn-common.cuh | 38 ++++++++---
+ ggml/src/ggml-cuda/fattn-tile.cu    | 98 ++++++++++++++++++++++++++++-
+ ggml/src/ggml-cuda/fattn-tile.cuh   | 19 ++++--
+ ggml/src/ggml-cuda/fattn.cu         |  4 +-
+ tests/test-backend-ops.cpp          | 27 ++++++++
+ 5 files changed, 169 insertions(+), 17 deletions(-)
 
+diff --git a/ggml/src/ggml-cuda/fattn-common.cuh b/ggml/src/ggml-cuda/fattn-common.cuh
+index 54c82bb13..105ee1a57 100644
+--- a/ggml/src/ggml-cuda/fattn-common.cuh
++++ b/ggml/src/ggml-cuda/fattn-common.cuh
+@@ -423,8 +423,9 @@ static __device__ __forceinline__ void dequantize_V_q8_0(const void * GGML_CUDA_
+ 
+ // Quantized K/V data is dequantized while it is loaded, the tile has the same layout as for FP16 data.
+ // KV points to the first block of a row, stride_KV is the number of blocks per row and j_0 is the first value to load.
+-// dequantize_KV writes ne values per call.
+-template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection,
++// dequantize_KV writes ne values per call. For a half2 tile it produces the same values as the FP16 row converters
++// (dequantize_block_q8_0_f16), a float tile multiplies in f32 and therefore rounds differently.
++template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection,
+           typename T_src, typename T_dst, int ne, dequantize_V_t dequantize_KV>
+ struct flash_attn_load_tile_dequant {
+     static __device__ __forceinline__ void load(
+@@ -433,9 +434,12 @@ struct flash_attn_load_tile_dequant {
+         constexpr int cpy_nb = 16;
+         constexpr int cpy_ne = cpy_nb / 4;
+         constexpr int cpy_nv = std::is_same_v<T_dst, half2> ? 2*cpy_ne : cpy_ne; // values per copy
++        constexpr int vpe    = cpy_nv / cpy_ne;                                  // values per element of T_dst
+ 
++        static_assert(!use_sparse || KV_indirection, "use_sparse requires KV_indirection");
+         static_assert(J % 8 == 0, "bad J");
+-        static_assert(cpy_nv % ne == 0, "bad ne");
++        static_assert(cpy_nv % ne == 0, "bad ne");  // whole dequantize_KV calls per copy
++        static_assert(ne % vpe == 0, "bad ne");     // no partial element of T_dst in a call
+         GGML_UNUSED(indices);
+ 
+         // K/V data is loaded with decreasing granularity for D for better memory bandwidth.
+@@ -464,7 +468,11 @@ struct flash_attn_load_tile_dequant {
+                 }
+ 
+                 int64_t i_KV = k_VKQ_0 + i;
+-                if constexpr (KV_indirection) {
++                if constexpr (use_sparse) {
++                    // the index is read like the FP16 sparse loader: the tail rows reuse the last valid entry.
++                    // The value load below is skipped for those rows when oob_check is set, they get zeros.
++                    i_KV = max(indices[k_VKQ_0 + min(i, i_sup - 1)], 0);
++                } else if constexpr (KV_indirection) {
+                     if ((!oob_check || i < i_sup) && indices) {
+                         i_KV = max(indices[k_VKQ_0 + i], 0);
+                     }
+@@ -478,7 +486,7 @@ struct flash_attn_load_tile_dequant {
+                     if (!oob_check || i < i_sup) {
+ #pragma unroll
+                         for (int l = 0; l < cpy_nv; l += ne) {
+-                            dequantize_KV(KV + i_KV*stride_KV, tmp + l*cpy_ne/cpy_nv, j_0 + k*cpy_nv + l);
++                            dequantize_KV(KV + i_KV*stride_KV, tmp + l/vpe, j_0 + k*cpy_nv + l);
+                         }
+                     }
+                     ggml_cuda_memcpy_1<cpy_nb>(tile_KV + i*stride_tile + k*cpy_ne, tmp);
+@@ -491,19 +499,29 @@ struct flash_attn_load_tile_dequant {
+ 
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q4_0, half2> :
+-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q4_0, half2, 4, dequantize_V_q4_0<half, 4>> {};
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q4_0, half2, 4, dequantize_V_q4_0<half, 4>> {};
+ 
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q8_0, half2> :
+-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
+ 
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q4_0, float> :
+-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q4_0, float, 4, dequantize_V_q4_0<float, 4>> {};
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q4_0, float, 4, dequantize_V_q4_0<float, 4>> {};
+ 
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
+ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, false, KV_indirection, false, block_q8_0, float> :
+-    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, false, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
++
++// Sparse decode reads the listed q8_0 rows in place (GGML_CUDA_FA_SPARSE_QUANT_KV, fattn-tile.cu). The float
++// sibling is for builds without fast FP16, where the tile is held in f32.
++template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
++struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, true, KV_indirection, false, block_q8_0, half2> :
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, true, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
++
++template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool KV_indirection>
++struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, true, KV_indirection, false, block_q8_0, float> :
++    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, true, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
+ 
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool use_cp_async, bool oob_check, bool use_sparse, bool KV_indirection, bool use_swizzle, typename T_src, typename T_dst>
+ static __device__ __forceinline__ void flash_attn_load_tile(
+@@ -518,6 +536,8 @@ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool use_cp_
+ static __device__ __forceinline__ void flash_attn_load_tile(
+         const T_src * const __restrict__ KV, T_dst * const __restrict__ tile_KV, const int D2, const int stride_KV,
+         const int k_VKQ_0, const int i_sup, const int32_t * const __restrict__ indices, const int j_0) {
++    // the FP16 loaders are addressed by pointer, their row offset is folded into KV
++    static_assert(!std::is_same_v<T_src, half2>, "j_0 is only used for blocked K/V data");
+     flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, use_cp_async, oob_check, use_sparse, KV_indirection, use_swizzle, T_src, T_dst>::load(
+         KV, tile_KV, D2, stride_KV, k_VKQ_0, i_sup, indices, j_0);
+ }
 diff --git a/ggml/src/ggml-cuda/fattn-tile.cu b/ggml/src/ggml-cuda/fattn-tile.cu
-index 42b488aca..dc79895dd 100644
+index 3f1794b4d..f94171eb9 100644
 --- a/ggml/src/ggml-cuda/fattn-tile.cu
 +++ b/ggml/src/ggml-cuda/fattn-tile.cu
-@@ -1,34 +1,158 @@
- #include "common.cuh"
- #include "fattn-tile.cuh"
+@@ -77,7 +77,8 @@ static void ggml_cuda_flash_attn_ext_tile_switch_head_size(ggml_backend_cuda_con
  
-+// Head sizes with a sparse tile instance for quantized K/V, see generate_cu_files.py.
-+static bool ggml_cuda_flash_attn_ext_tile_quant_compiled(const int DKQ, const int DV) {
-+    switch (DKQ) {
-+        case  64: return DV ==  64;
-+        case  96: return DV ==  96;
-+        case 128: return DV == 128;
-+        case 192: return DV == 128;
-+        case 256: return DV == 256;
-+        case 320: return DV == 256;
-+        case 512: return DV == 512;
-+        case 576: return DV == 512;
-+        default : return false;
-+    }
-+}
-+
+ // The kernel reads K and V as they are if it is compiled for their types and Q has few columns per KV head,
+ // otherwise they are converted to FP16 on the host.
+-// Quantized data is read in whole blocks. Sparse attention is only implemented for FP16 data.
++// Quantized data is read in whole blocks. This path is dense only, the sparse decode loader reads q8_0 blocks
++// behind GGML_CUDA_FA_SPARSE_QUANT_KV (ggml_cuda_flash_attn_ext_tile_sparse_quant below).
+ bool ggml_cuda_flash_attn_ext_tile_can_use_quant(const int cc, const ggml_tensor * dst) {
+     const ggml_tensor * K = dst->src[1];
+     const ggml_tensor * V = dst->src[2];
+@@ -134,11 +135,104 @@ bool ggml_cuda_flash_attn_ext_tile_shall_use_quant(const int cc, const ggml_tens
+     return (K->ne[0] == 64 && ncols == 4) || ((K->ne[0] == 128 || K->ne[0] == 256) && ncols >= 4 && ncols <= 32);
+ }
+ 
 +#ifdef GGML_USE_HIP
 +// Number of Q columns per KV head of the sparse tile launch, 0 if launch_fattn_tile_switch_ncols2 in
-+// fattn-tile.cuh would not reach a launch that supports sparse attention. The tile branch is the first one
++// fattn-tile.cuh would not reach a launch that supports sparse attention. The sparse branch is the first one
 +// there, so a non-zero value with sparse support means the sparse kernel is the one that runs.
 +// Keep in sync with that function: it picks ncols2 once and then launch_fattn_tile_switch_ncols1 launches it.
 +static int ggml_cuda_flash_attn_ext_tile_sparse_ncols2(const int cc, const ggml_tensor * dst, const int DKQ, const int DV) {
@@ -119,9 +183,9 @@ index 42b488aca..dc79895dd 100644
 +        return !use_gqa_opt ? 0 : gqa_ratio % 16 == 0 ? 16 : gqa_ratio % 4 == 0 ? 4 : 0;
 +    }
 +    if (DKQ == 192) {
-+        return !use_gqa_opt ? 0 : gqa_ratio % 16 == 0 ? 16 : gqa_ratio %  8 == 0 ?  8 : 0;
++        return !use_gqa_opt ? 0 : gqa_ratio % 16 == 0 ? 16 : gqa_ratio % 8 == 0 ? 8 : 0;
 +    }
-+    // Without the GQA optimization these launch with ncols2 == 1, which cannot be sparse.
++    // without the GQA optimization these launch with ncols2 == 1, which cannot be sparse
 +    if (!use_gqa_opt) {
 +        return 0;
 +    }
@@ -129,11 +193,11 @@ index 42b488aca..dc79895dd 100644
 +}
 +#endif // GGML_USE_HIP
 +
-+// The sparse loader dequantizes K/V blocks where the index list points, so there is no FP16 scratch to fill.
-+// Only decode-shaped batches (few Q columns) use it, prefill keeps the FP16 conversion.
-+// This mirrors the launch condition of the sparse tile exactly (launch_fattn_tile_switch_ncols1 in fattn-tile.cuh):
-+// no indexed bias, a compiled head size, ncols2 > 1 and the break-even of ggml_cuda_flash_attn_ext_tile_shall_use_sparse.
-+bool ggml_cuda_flash_attn_ext_tile_can_use_quant(const int cc, const ggml_tensor * dst) {
++// A decode-shaped sparse tile reads q8_0 K/V blocks where the index list points instead of converting the listed
++// rows to FP16 first. The loader produces the same half2 values as the FP16 row converter, so this is bit-exact.
++// Mirrors the launch condition of the sparse tile: no indexed bias, a compiled head size, ncols2 > 1 and the
++// tests of ggml_cuda_flash_attn_ext_tile_may_use_sparse and ggml_cuda_flash_attn_ext_tile_shall_use_sparse.
++bool ggml_cuda_flash_attn_ext_tile_sparse_quant(const int cc, const ggml_tensor * dst) {
 +    static const bool sparse_quant_kv = []() {
 +        const char * env = getenv("GGML_CUDA_FA_SPARSE_QUANT_KV");
 +        return env ? atoi(env) != 0 : false;
@@ -152,13 +216,12 @@ index 42b488aca..dc79895dd 100644
 +    if (!(GGML_CUDA_FA_Q8_0_Q8_0 && K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0)) {
 +        return false;
 +    }
-+    if (K->ne[0] % QK8_0 != 0 || V->ne[0] % QK8_0 != 0 ||
-+            !ggml_cuda_flash_attn_ext_tile_quant_compiled((int) K->ne[0], (int) V->ne[0])) {
++    if (K->ne[0] % QK8_0 != 0 || V->ne[0] % QK8_0 != 0) {
 +        return false;
 +    }
 +
 +#ifdef GGML_USE_HIP
-+    // the indexed bias takes a dense tile for head sizes 64 and 128 and disables the sparse branch for all
++    // the indexed bias disables the sparse branch and takes a dense tile for head sizes 64 and 128
 +    if (ggml_flash_attn_ext_bias_is_indexed(dst)) {
 +        return false;
 +    }
@@ -166,8 +229,8 @@ index 42b488aca..dc79895dd 100644
 +    const int DKQ = (int) K->ne[0];
 +    const int DV  = (int) V->ne[0];
 +
-+    // The sparse branch itself tests may_use_sparse(ncols2) and shall_use_sparse; answering true without mirroring
-+    // both would send a dense tile to the blocked loader.
++    // the sparse branch itself tests may_use_sparse and shall_use_sparse; answering true without both would
++    // send a dense tile to the blocked loader
 +    const int ncols2 = ggml_cuda_flash_attn_ext_tile_sparse_ncols2(cc, dst, DKQ, DV);
 +    if (ncols2 == 0) {
 +        return false;
@@ -176,7 +239,7 @@ index 42b488aca..dc79895dd 100644
 +    float logit_softcap = 0.0f;
 +    memcpy(&logit_softcap, (const float *) dst->op_params + 2, sizeof(float));
 +
-+    return ggml_cuda_flash_attn_ext_tile_may_use_sparse(DKQ, DV, ncols2, logit_softcap != 0.0f) &&
++    return ggml_cuda_flash_attn_ext_tile_may_use_sparse(GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, DKQ, DV, ncols2, logit_softcap != 0.0f) &&
 +        ggml_cuda_flash_attn_ext_tile_shall_use_sparse(cc, dst, DKQ, DV);
 +#else
 +    GGML_UNUSED(cc);
@@ -184,254 +247,44 @@ index 42b488aca..dc79895dd 100644
 +#endif // GGML_USE_HIP
 +}
 +
- template <ggml_type type_K, ggml_type type_V>
- static void ggml_cuda_flash_attn_ext_tile_switch_head_size(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      const ggml_tensor * K = dst->src[1];
      const ggml_tensor * V = dst->src[2];
-     switch (K->ne[0]) {
-         case  40: {
--            GGML_ASSERT(V->ne[0] == K->ne[0]);
--            ggml_cuda_flash_attn_ext_tile_case< 40,  40, type_K, type_V>(ctx, dst);
-+            if constexpr (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
-+                GGML_ASSERT(V->ne[0] == K->ne[0]);
-+                ggml_cuda_flash_attn_ext_tile_case< 40,  40, type_K, type_V>(ctx, dst);
-+            } else {
-+                GGML_ABORT("Unsupported head size");
-+            }
-         } break;
-         case  64: {
-             GGML_ASSERT(V->ne[0] == K->ne[0]);
-             ggml_cuda_flash_attn_ext_tile_case< 64,  64, type_K, type_V>(ctx, dst);
-         } break;
-         case  72: {
--            GGML_ASSERT(V->ne[0] == K->ne[0]);
--            ggml_cuda_flash_attn_ext_tile_case< 72,  72, type_K, type_V>(ctx, dst);
-+            if constexpr (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
-+                GGML_ASSERT(V->ne[0] == K->ne[0]);
-+                ggml_cuda_flash_attn_ext_tile_case< 72,  72, type_K, type_V>(ctx, dst);
-+            } else {
-+                GGML_ABORT("Unsupported head size");
-+            }
-         } break;
-         case  80: {
--            GGML_ASSERT(V->ne[0] == K->ne[0]);
--            ggml_cuda_flash_attn_ext_tile_case< 80,  80, type_K, type_V>(ctx, dst);
-+            if constexpr (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
-+                GGML_ASSERT(V->ne[0] == K->ne[0]);
-+                ggml_cuda_flash_attn_ext_tile_case< 80,  80, type_K, type_V>(ctx, dst);
-+            } else {
-+                GGML_ABORT("Unsupported head size");
-+            }
-         } break;
-         case  96: {
-             GGML_ASSERT(V->ne[0] == K->ne[0]);
-             ggml_cuda_flash_attn_ext_tile_case< 96,  96, type_K, type_V>(ctx, dst);
-         } break;
-         case 112: {
--            GGML_ASSERT(V->ne[0] == K->ne[0]);
--            ggml_cuda_flash_attn_ext_tile_case<112, 112, type_K, type_V>(ctx, dst);
-+            if constexpr (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
-+                GGML_ASSERT(V->ne[0] == K->ne[0]);
-+                ggml_cuda_flash_attn_ext_tile_case<112, 112, type_K, type_V>(ctx, dst);
-+            } else {
-+                GGML_ABORT("Unsupported head size");
-+            }
-         } break;
-         case 128: {
-             GGML_ASSERT(V->ne[0] == K->ne[0]);
-@@ -70,6 +194,14 @@ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor
-         }
-     }
  
-+    // The kernel reads quantized K/V data in place when the sparse decode loader is enabled (GGML_CUDA_FA_SPARSE_QUANT_KV).
-+    if constexpr (GGML_CUDA_FA_Q8_0_Q8_0) {
-+        if (ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[ggml_cuda_get_device()].cc, dst)) {
-+            ggml_cuda_flash_attn_ext_tile_switch_head_size<GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(ctx, dst);
-+            return;
-+        }
-+    }
-+
-     // Fallback: convert K and V to F16.
-     ggml_cuda_flash_attn_ext_tile_switch_head_size<GGML_TYPE_F16, GGML_TYPE_F16>(ctx, dst);
- }
+-    if (ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[ctx.device].cc, dst)) {
++    if (ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[ctx.device].cc, dst) ||
++            ggml_cuda_flash_attn_ext_tile_sparse_quant(ggml_cuda_info().devices[ctx.device].cc, dst)) {
+         if constexpr (GGML_CUDA_FA_Q4_0_Q4_0) {
+             if (K->type == GGML_TYPE_Q4_0 && V->type == GGML_TYPE_Q4_0) {
+                 ggml_cuda_flash_attn_ext_tile_switch_head_size<GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(ctx, dst);
 diff --git a/ggml/src/ggml-cuda/fattn-tile.cuh b/ggml/src/ggml-cuda/fattn-tile.cuh
-index f045920cf..0730c53be 100644
+index 73a35987c..eb3e812fc 100644
 --- a/ggml/src/ggml-cuda/fattn-tile.cuh
 +++ b/ggml/src/ggml-cuda/fattn-tile.cuh
-@@ -385,6 +385,119 @@ static constexpr bool ggml_cuda_flash_attn_ext_tile_may_use_sparse(
- bool ggml_cuda_flash_attn_ext_tile_shall_use_sparse(const int cc, const ggml_tensor * dst, const int DKQ, const int DV);
- #endif // GGML_USE_HIP
- 
-+// Helper function to get a C++ type for calculating pointer offsets from a ggml type.
-+// Same as ggml_cuda_fattn_kv_dtype in fattn-common.cuh plus the quantized types the tile kernel reads in blocks,
-+// the two are merged when the blocked K/V loaders move into fattn-common.cuh.
-+template <ggml_type type>
-+static __host__ __device__ auto ggml_cuda_fattn_tile_kv_dtype() {
-+    if constexpr (type == GGML_TYPE_F16) {
-+        return half2{};
-+    } else if constexpr (type == GGML_TYPE_Q8_0) {
-+        return block_q8_0{};
-+    } else {
-+        static_assert(type == -1, "bad type");
-+    }
-+}
-+
-+// Quantized K/V data is dequantized while it is loaded, the tile has the same layout as for FP16 data.
-+// KV points to the first block of a row, stride_KV is the number of blocks per row and j_0 is the first value to load.
-+// dequantize_KV writes ne values per call. For a half2 tile it produces the same values as the FP16 row converters
-+// (dequantize_block_q8_0_f16), a float tile multiplies in f32 and therefore rounds differently.
-+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection,
-+          typename T_src, typename T_dst, int ne, dequantize_V_t dequantize_KV>
-+struct flash_attn_load_tile_dequant {
-+    static __device__ __forceinline__ void load(
-+            const T_src * const __restrict__ KV, T_dst * const __restrict__ tile_KV, const int D2, const int stride_KV,
-+            const int k_VKQ_0, const int i_sup, const int32_t * const __restrict__ indices, const int j_0 = 0) {
-+        constexpr int cpy_nb = 16;
-+        constexpr int cpy_ne = cpy_nb / 4;
-+        constexpr int cpy_nv = std::is_same_v<T_dst, half2> ? 2*cpy_ne : cpy_ne; // values per copy
-+        constexpr int vpe    = cpy_nv / cpy_ne;                                  // values per element of T_dst
-+
-+        static_assert(!use_sparse || KV_indirection, "use_sparse requires KV_indirection");
-+        static_assert(J % 8 == 0, "bad J");
-+        static_assert(cpy_nv % ne == 0, "bad ne");  // whole dequantize_KV calls per copy
-+        static_assert(ne % vpe == 0, "bad ne");     // no partial element of T_dst in a call
-+        GGML_UNUSED(indices);
-+
-+        // K/V data is loaded with decreasing granularity for D for better memory bandwidth.
-+        const int chunks_per_row = 2*D2 / cpy_nv;
-+
-+        auto load_step = [&] __device__ (const int n) {
-+            const int stride_k = warp_size >> n;
-+            if (stride_k == 0) {
-+                return;
-+            }
-+
-+            const int k0_start = stride_k == warp_size ? 0 : chunks_per_row - chunks_per_row % (2*stride_k);
-+            const int k0_stop  =                             chunks_per_row - chunks_per_row % (1*stride_k);
-+            const int stride_i = warp_size / stride_k;
-+
-+            if (k0_start == k0_stop) {
-+                return;
-+            }
-+
-+#pragma unroll
-+            for (int i0 = 0; i0 < I; i0 += nwarps*stride_i) {
-+                const int i = i0 + threadIdx.y*stride_i + (stride_k == warp_size ? 0 : threadIdx.x / stride_k);
-+
-+                if (i0 + nwarps*stride_i > I && i >= I) {
-+                    break;
-+                }
-+
-+                int64_t i_KV = k_VKQ_0 + i;
-+                if constexpr (use_sparse) {
-+                    // the index is read like the FP16 sparse loader: the tail rows reuse the last valid entry.
-+                    // The value load below is skipped for those rows when oob_check is set, they get zeros.
-+                    i_KV = max(indices[k_VKQ_0 + min(i, i_sup - 1)], 0);
-+                } else if constexpr (KV_indirection) {
-+                    if ((!oob_check || i < i_sup) && indices) {
-+                        i_KV = max(indices[k_VKQ_0 + i], 0);
-+                    }
-+                }
-+
-+#pragma unroll
-+                for (int k0 = k0_start; k0 < k0_stop; k0 += stride_k) {
-+                    const int k = k0 + (stride_k == warp_size ? threadIdx.x : threadIdx.x % stride_k);
-+
-+                    __align__(16) T_dst tmp[cpy_ne] = {};
-+                    if (!oob_check || i < i_sup) {
-+#pragma unroll
-+                        for (int l = 0; l < cpy_nv; l += ne) {
-+                            // l value steps into a copy of cpy_nv values, vpe values fit in one element of T_dst
-+                            dequantize_KV(KV + i_KV*stride_KV, tmp + l/vpe, j_0 + k*cpy_nv + l);
-+                        }
-+                    }
-+                    ggml_cuda_memcpy_1<cpy_nb>(tile_KV + i*stride_tile + k*cpy_ne, tmp);
-+                }
-+            }
-+        };
-+        ggml_cuda_unroll<7>{}(load_step);
-+    }
-+};
-+
-+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection>
-+struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, use_sparse, KV_indirection, false, block_q8_0, half2> :
-+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, use_sparse, KV_indirection, block_q8_0, half2, 8, dequantize_V_q8_0<half, 8>> {};
-+
-+// Without fast FP16 the tile is held in float, one copy is then 4 values and the dequantization is not bit-exact
-+// with the FP16 row converters (a float product is not rounded to fp16).
-+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection>
-+struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, use_sparse, KV_indirection, false, block_q8_0, float> :
-+    flash_attn_load_tile_dequant<warp_size, nwarps, I, J, stride_tile, oob_check, use_sparse, KV_indirection, block_q8_0, float, 4, dequantize_V_q8_0<float, 4>> {};
-+
-+// Quantized data is addressed in blocks, so the first value to load is passed as j_0 instead of with the pointer.
-+template <int warp_size, int nwarps, int I, int J, int stride_tile, bool use_cp_async, bool oob_check, bool use_sparse, bool KV_indirection, bool use_swizzle, typename T_src, typename T_dst>
-+static __device__ __forceinline__ void flash_attn_load_tile(
-+        const T_src * const __restrict__ KV, T_dst * const __restrict__ tile_KV, const int D2, const int stride_KV,
-+        const int k_VKQ_0, const int i_sup, const int32_t * const __restrict__ indices, const int j_0) {
-+    // The FP16 loaders are addressed by pointer, their K/V row offset is folded into KV and j_0 is 0 by construction.
-+    // Reaching this overload with half2 means a block size that is not a whole number of half2, which does not exist.
-+    static_assert(!std::is_same_v<T_src, half2>, "j_0 is only used for blocked K/V data");
-+    flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, use_cp_async, oob_check, use_sparse, KV_indirection, use_swizzle, T_src, T_dst>::load(
-+        KV, tile_KV, D2, stride_KV, k_VKQ_0, i_sup, indices, j_0);
-+}
-+
- // Function that performs a single iteration in for the KQ matrix multiplication:
- template <int warp_size, int nwarps, int ncols1, int ncols2, int DKQ, int nbatch_fa, int nbatch_K,
-     bool use_logit_softcap, bool oob_check, bool bias_indexed, bool use_sparse, typename T_vec_dot, typename T_K>
-@@ -406,8 +519,16 @@ static __device__ __forceinline__ void flash_attn_tile_iter_KQ(
-     constexpr int np    = nwarps > ncols ? nwarps/ncols : 1; // number of parallel warps per Q column
- 
-     constexpr int stride_tile_K = std::is_same_v<T_vec_dot, half2> ? nbatch_K/2 + cpy_ne : nbatch_K + cpy_ne;
--    flash_attn_load_tile<warp_size, nwarps, nbatch_fa, nbatch_K, stride_tile_K, false, oob_check, use_sparse, bias_indexed || use_sparse, false, T_K, T_vec_dot>
--        (K_h2 + k_KQ_0/2, KV_tmp, nbatch_K/2, stride_K2, k_VKQ_0, k_VKQ_sup, rows);
-+    // Number of values per element of K, quantized data is addressed in blocks.
-+    constexpr int K_ne = std::is_same_v<T_K, block_q8_0> ? QK8_0 : 2;
-+    if constexpr (nbatch_K % K_ne == 0) {
-+        flash_attn_load_tile<warp_size, nwarps, nbatch_fa, nbatch_K, stride_tile_K, false, oob_check, use_sparse, bias_indexed || use_sparse, false, T_K, T_vec_dot>
-+            (K_h2 + k_KQ_0/K_ne, KV_tmp, nbatch_K/2, stride_K2, k_VKQ_0, k_VKQ_sup, rows);
-+    } else {
-+        // nbatch_K is not a whole number of blocks, the rest of the offset is passed as the first value to load.
-+        flash_attn_load_tile<warp_size, nwarps, nbatch_fa, nbatch_K, stride_tile_K, false, oob_check, use_sparse, bias_indexed || use_sparse, false, T_K, T_vec_dot>
-+            (K_h2 + k_KQ_0/K_ne, KV_tmp, nbatch_K/2, stride_K2, k_VKQ_0, k_VKQ_sup, rows, k_KQ_0 % K_ne);
-+    }
-     __syncthreads();
- 
- #ifdef FAST_FP16_AVAILABLE
-@@ -730,8 +851,8 @@ static __global__ void flash_attn_tile(
-                             const int32_t s31,  const int64_t s32,  const int64_t s33,
-         const fattn_bias_indexed bias) {
- #ifdef FLASH_ATTN_AVAILABLE
--    using T_K = decltype(ggml_cuda_fattn_kv_dtype<type_K>());
--    using T_V = decltype(ggml_cuda_fattn_kv_dtype<type_V>());
-+    using T_K = decltype(ggml_cuda_fattn_tile_kv_dtype<type_K>());
-+    using T_V = decltype(ggml_cuda_fattn_tile_kv_dtype<type_V>());
- 
-     const float2 * GGML_CUDA_RESTRICT Q        = Q_ptr;
-     const T_K    * GGML_CUDA_RESTRICT K        = (const T_K *) K_ptr;
-@@ -1090,8 +1211,8 @@ static __global__ void flash_attn_tile(
- 
- template <int DKQ, int DV, int ncols2, bool use_logit_softcap, ggml_type type_K, ggml_type type_V, bool bias_indexed, bool use_kv_rows>
- static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
--    using T_K = decltype(ggml_cuda_fattn_kv_dtype<type_K>());
--    using T_V = decltype(ggml_cuda_fattn_kv_dtype<type_V>());
-+    using T_K = decltype(ggml_cuda_fattn_tile_kv_dtype<type_K>());
-+    using T_V = decltype(ggml_cuda_fattn_tile_kv_dtype<type_V>());
- 
-     const ggml_tensor * Q = dst->src[0];
- 
-@@ -1099,6 +1220,10 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-     const int cc        = ggml_cuda_info().devices[id].cc;
-     const int warp_size = 32;
- 
-+    // Quantized K/V data is read directly by the kernel.
-+    constexpr bool need_f16_K = type_K == GGML_TYPE_F16;
-+    constexpr bool need_f16_V = type_V == GGML_TYPE_F16;
-+
-     constexpr size_t nbytes_shared = 0;
+@@ -428,12 +428,17 @@ static constexpr __device__ int ggml_cuda_fattn_tile_get_nbatch_K(
  
  #ifdef GGML_USE_HIP
-@@ -1108,7 +1233,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, ncols2, cc);
+ // The sparse launch pins ncols1 == 1, so the ncols2 parameter is the total number of Q columns per block.
+-// Sparse attention is only implemented for FP16 data.
++// The loader reads FP16 data, or q8_0 blocks where the index list points (GGML_CUDA_FA_SPARSE_QUANT_KV, fattn-tile.cu).
+ static constexpr bool ggml_cuda_flash_attn_ext_tile_may_use_sparse(
+         const ggml_type type_K, const ggml_type type_V, const int DKQ, const int DV, const int ncols2, const bool use_logit_softcap) {
+-    return type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16 && DKQ > 64 && ncols2 > 1 && !use_logit_softcap &&
+-           ggml_cuda_fattn_tile_get_config_amd_impl(type_K, type_V, DKQ, DV, ncols2) != 0 &&
+-           ggml_cuda_fattn_tile_get_config_amd_rdna_impl(type_K, type_V, DKQ, DV, ncols2) != 0;
++    const bool types = (type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) ||
++                       (type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0);
++    // a type pair without a config of its own runs with the FP16 config, as in ggml_cuda_fattn_tile_get_config
++    const bool config_amd  = ggml_cuda_fattn_tile_get_config_amd_impl(type_K, type_V, DKQ, DV, ncols2) != 0 ||
++                             ggml_cuda_fattn_tile_get_config_amd_impl(GGML_TYPE_F16, GGML_TYPE_F16, DKQ, DV, ncols2) != 0;
++    const bool config_rdna = ggml_cuda_fattn_tile_get_config_amd_rdna_impl(type_K, type_V, DKQ, DV, ncols2) != 0 ||
++                             ggml_cuda_fattn_tile_get_config_amd_rdna_impl(GGML_TYPE_F16, GGML_TYPE_F16, DKQ, DV, ncols2) != 0;
++    return types && DKQ > 64 && ncols2 > 1 && !use_logit_softcap && config_amd && config_rdna;
+ }
+ 
+ bool ggml_cuda_flash_attn_ext_tile_shall_use_sparse(const int cc, const ggml_tensor * dst, const int DKQ, const int DV);
+@@ -1197,7 +1202,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
+             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(type_K, type_V, DKQ, DV, ncols2, cc);
              fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, 1, ncols2, use_logit_softcap, false, type_K, type_V, false, true>;
              launch_fattn<DV, 1, ncols2, T_K, T_V>
 -                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, true, warp_size);
@@ -439,277 +292,70 @@ index f045920cf..0730c53be 100644
              return;
          }
      }
-@@ -1123,7 +1248,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-             launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-             return;
-         }
-     }
-@@ -1138,7 +1263,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-             launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-             return;
-         }
-     }
-@@ -1150,7 +1275,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-             launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-             return;
-         }
-     }
-@@ -1162,7 +1287,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-             launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-             return;
-         }
-     }
-@@ -1174,7 +1299,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-             const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-             fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-             launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-             return;
-         }
-     }
-@@ -1185,7 +1310,7 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_cuda_context & ctx, ggm
-         const int nbatch_fa = ggml_cuda_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
-         fattn_kernel_t fattn_kernel = flash_attn_tile<DKQ, DV, cols_per_block/ncols2, ncols2, use_logit_softcap, bias_indexed, type_K, type_V, use_kv_rows>;
-         launch_fattn<DV, cols_per_block/ncols2, ncols2, T_K, T_V>
--            (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, true, true, false, false, warp_size);
-+            (ctx, dst, fattn_kernel, nwarps, nbytes_shared, nbatch_fa, need_f16_K, need_f16_V, false, false, warp_size);
-         return;
-     }
+@@ -1400,6 +1405,10 @@ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor
+ // Whether the tile kernel reads the K/V data as it is, otherwise the data is converted to FP16 on the host.
+ bool ggml_cuda_flash_attn_ext_tile_can_use_quant(const int cc, const ggml_tensor * dst);
  
-@@ -1308,6 +1433,10 @@ void ggml_cuda_flash_attn_ext_tile_case(ggml_backend_cuda_context & ctx, ggml_te
- 
- void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
- 
-+// Whether the tile kernel reads quantized K/V data in place instead of converting it to FP16 on the host.
-+// Only the sparse loader for decode-shaped batches reads blocks, the dense tile keeps the FP16 conversion.
-+bool ggml_cuda_flash_attn_ext_tile_can_use_quant(const int cc, const ggml_tensor * dst);
++// Whether a decode-shaped sparse tile reads q8_0 K/V blocks in place instead of converting them to FP16
++// (GGML_CUDA_FA_SPARSE_QUANT_KV). Dense tiles use ggml_cuda_flash_attn_ext_tile_can_use_quant instead.
++bool ggml_cuda_flash_attn_ext_tile_sparse_quant(const int cc, const ggml_tensor * dst);
 +
- #define DECL_FATTN_TILE_CASE(DKQ, DV, type_K, type_V)                         \
-     template void ggml_cuda_flash_attn_ext_tile_case                          \
-     <DKQ, DV, type_K, type_V>(ggml_backend_cuda_context & ctx, ggml_tensor * dst) \
-@@ -1324,3 +1453,12 @@ extern DECL_FATTN_TILE_CASE(256, 256, GGML_TYPE_F16, GGML_TYPE_F16);
- extern DECL_FATTN_TILE_CASE(320, 256, GGML_TYPE_F16, GGML_TYPE_F16);
- extern DECL_FATTN_TILE_CASE(512, 512, GGML_TYPE_F16, GGML_TYPE_F16);
- extern DECL_FATTN_TILE_CASE(576, 512, GGML_TYPE_F16, GGML_TYPE_F16);
-+
-+extern DECL_FATTN_TILE_CASE( 64,  64, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE( 96,  96, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(128, 128, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(192, 128, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(256, 256, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(320, 256, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(512, 512, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-+extern DECL_FATTN_TILE_CASE(576, 512, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
+ // Whether the tile kernel for quantized K/V data is preferred over the other kernels.
+ bool ggml_cuda_flash_attn_ext_tile_shall_use_quant(const int cc, const ggml_tensor * dst);
+ 
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index a16002226..3c014b533 100644
+index 82f45d903..0f469dc35 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -1006,6 +1006,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -1187,7 +1187,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
  
      switch (kernel) {
          case BEST_FATTN_KERNEL_TILE:
-+            // The sparse decode loader reads quantized K/V data in place, no FP16 scratch is needed then.
-+            need_f16_K = !ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[device].cc, dst);
-+            need_f16_V = need_f16_K;
-+            break;
+-            need_f16_K = !ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[device].cc, dst);
++            // the sparse decode loader reads quantized K/V data in place, no FP16 scratch is needed then
++            need_f16_K = !(ggml_cuda_flash_attn_ext_tile_can_use_quant(ggml_cuda_info().devices[device].cc, dst) ||
++                           ggml_cuda_flash_attn_ext_tile_sparse_quant(ggml_cuda_info().devices[device].cc, dst));
+             need_f16_V = need_f16_K;
+             break;
          case BEST_FATTN_KERNEL_MMA_F16:
-             need_f16_K = true;
-             need_f16_V = true;
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq128-dv128.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq128-dv128.cu
-new file mode 100644
-index 000000000..9badd0ee6
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq128-dv128.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(128, 128, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq192-dv128.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq192-dv128.cu
-new file mode 100644
-index 000000000..247a09c05
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq192-dv128.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(192, 128, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq256-dv256.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq256-dv256.cu
-new file mode 100644
-index 000000000..cca1d69da
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq256-dv256.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(256, 256, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq320-dv256.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq320-dv256.cu
-new file mode 100644
-index 000000000..5c42d7552
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq320-dv256.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(320, 256, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq512-dv512.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq512-dv512.cu
-new file mode 100644
-index 000000000..6f92321cb
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq512-dv512.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(512, 512, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq576-dv512.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq576-dv512.cu
-new file mode 100644
-index 000000000..778096b73
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq576-dv512.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(576, 512, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq64-dv64.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq64-dv64.cu
-new file mode 100644
-index 000000000..a33040260
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq64-dv64.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(64, 64, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq96-dv96.cu b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq96-dv96.cu
-new file mode 100644
-index 000000000..e66159a58
---- /dev/null
-+++ b/ggml/src/ggml-cuda/template-instances/fattn-tile-instance-q8_0-q8_0-dkq96-dv96.cu
-@@ -0,0 +1,5 @@
-+// This file has been autogenerated by generate_cu_files.py, do not edit manually.
-+
-+#include "../fattn-tile.cuh"
-+
-+DECL_FATTN_TILE_CASE(96, 96, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0);
-diff --git a/ggml/src/ggml-cuda/template-instances/generate_cu_files.py b/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
-index eeabf4163..ad9a9df32 100755
---- a/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
-+++ b/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
-@@ -10,7 +10,10 @@ HEAD_SIZES_V_OVERRIDE = {576: 512, 320: 256, 192: 128}
- 
- TYPES_KV = ["GGML_TYPE_F16", "GGML_TYPE_Q4_0", "GGML_TYPE_Q4_1", "GGML_TYPE_Q5_0", "GGML_TYPE_Q5_1", "GGML_TYPE_Q8_0", "GGML_TYPE_BF16", "GGML_TYPE_F8_E4M3"]
- 
--TYPES_KV_TILE_MMA = ["GGML_TYPE_F16"]
-+TYPES_KV_MMA = ["GGML_TYPE_F16"]
-+
-+# The tile kernel reads quantized data in whole blocks of 32 values.
-+TYPES_KV_TILE = ["GGML_TYPE_F16", "GGML_TYPE_Q8_0"]
- 
- SOURCE_FATTN_TILE = """// This file has been autogenerated by generate_cu_files.py, do not edit manually.
- 
-@@ -73,21 +76,22 @@ def get_short_name(long_quant_name):
- for filename in glob("*.cu"):
-     os.remove(filename)
- 
--for type_k in TYPES_KV_TILE_MMA:
--    for type_v in TYPES_KV_TILE_MMA:
--        for head_size_kq in HEAD_SIZES_KQ:
--            head_size_v = HEAD_SIZES_V_OVERRIDE.get(head_size_kq, head_size_kq)
--            with open(f"fattn-tile-instance-{get_short_name(type_k)}-{get_short_name(type_v)}-dkq{head_size_kq}-dv{head_size_v}.cu", "w") as f:
--                f.write(SOURCE_FATTN_TILE.format(
--                    head_size_kq=head_size_kq, head_size_v=head_size_v, type_k=type_k, type_v=type_v))
-+for type_kv in TYPES_KV_TILE:
-+    for head_size_kq in HEAD_SIZES_KQ:
-+        head_size_v = HEAD_SIZES_V_OVERRIDE.get(head_size_kq, head_size_kq)
-+        if type_kv != "GGML_TYPE_F16" and (head_size_kq % 32 != 0 or head_size_v % 32 != 0):
-+            continue
-+        with open(f"fattn-tile-instance-{get_short_name(type_kv)}-{get_short_name(type_kv)}-dkq{head_size_kq}-dv{head_size_v}.cu", "w") as f:
-+            f.write(SOURCE_FATTN_TILE.format(
-+                head_size_kq=head_size_kq, head_size_v=head_size_v, type_k=type_kv, type_v=type_kv))
- 
- for type_k in TYPES_KV:
-     for type_v in TYPES_KV:
-         with open(f"fattn-vec-instance-{get_short_name(type_k)}-{get_short_name(type_v)}.cu", "w") as f:
-             f.write(SOURCE_FATTN_VEC.format(type_k=type_k, type_v=type_v))
- 
--for type_k in TYPES_KV_TILE_MMA:
--    for type_v in TYPES_KV_TILE_MMA:
-+for type_k in TYPES_KV_MMA:
-+    for type_v in TYPES_KV_MMA:
-         for ncols in [8, 16, 32, 64]:
-             for ncols2 in [1, 2, 4, 8, 16, 32]:
-                 if ncols2 > ncols:
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index dd8903313..88c83da4c 100644
+index 57fdca0f7..a3e8f579f 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -16199,6 +16199,22 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -16418,6 +16418,20 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      // row-list path is actually taken rather than silently falling back to dense.
      test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, 8192, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 1, 2, 3}, true, false, 512));
  
-+    // A1 (iter14): q8_0 K/V read in the sparse tile loader at the listed rows (GGML_CUDA_FA_SPARSE_QUANT_KV).
-+    // Qwen4 QSA shape: head 256, GQA 8, one query, index list of n_kv_max cells. n_kv_max = 2051 leaves a
-+    // partial last tile, 2048 tile-aligns it. kv_view = false because the RDNA3.5 decode gate requires
-+    // contiguously allocated K/V, an oversized cache view falls back to the dense path for q8_0.
-+    // kv = 5376 is below that gate: it must keep whatever kernel it takes today. The same shapes are in
-+    // make_test_cases_perf() so the tester can address one with `op perf --case`.
++    // sparse decode reads q8_0 K/V blocks at the listed rows instead of converting them to f16
++    // (GGML_CUDA_FA_SPARSE_QUANT_KV). Qwen4 QSA shape: head 256, GQA 8, one query, index list of n_kv_max cells.
++    // n_kv_max = 2051 leaves a partial last tile, 2048 tile-aligns it. kv_view = false because the RDNA3.5
++    // decode gate requires contiguously allocated K/V, an oversized cache view takes the dense path for q8_0.
++    // The same shapes are in make_test_cases_perf() so the tester can address one with `op perf --case`.
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1},  5376, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
 +    // the same shape with a K/V row list: sparse attention rejects kv_rows, so this covers the gate not leaking
 +    test_cases.emplace_back(new test_flash_attn_ext_kv_rows(256, 2, 8, 8192, 2304, 1, 4, GGML_TYPE_Q8_0));
 +    // dense control at the same head size and type: nb = 4 > 2 keeps the selector on the tile through
-+    // `Q->ne[1] > 2`, so the sparse branch is reachable but the gate must refuse it (decode only). This arm must
-+    // therefore read the F16 sparse tile with the conversion, identical to the gate-off run.
++    // `Q->ne[1] > 2`, so the sparse branch is reachable but the gate must refuse it (decode only)
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 4, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
 +
      // mixed quant and Q1_0 test cases
      test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0));
      test_cases.emplace_back(new test_flash_attn_ext(64, 64, 4, {1, 1}, 128, 2, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q4_0, GGML_TYPE_F16));
-@@ -17462,6 +17478,21 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
+@@ -17715,6 +17729,19 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
          test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {12, 1}, kv, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F8_E4M3, GGML_TYPE_F8_E4M3, {0, 1, 2, 3}, true, false, 0));
      }
  
-+    // A1 (iter14): the sparse tile reads q8_0 rows at the indices instead of converting the listed rows to
-+    // f16 first (GGML_CUDA_FA_SPARSE_QUANT_KV). Qwen4 QSA shape: head 256, GQA 8, one query per tile.
-+    // n_kv_max = 2051 leaves a partial last tile, 2048 tile-aligns it, and kv = 5376 is below the RDNA3.5
-+    // decode gate: that arm must keep its current kernel (the gate is decode-depth only, it must not leak).
-+    // kv_view = false: the decode gate requires contiguously allocated K/V (see ggml_cuda_get_best_fattn_kernel),
-+    // an oversized K/V view as in a real cache allocation does not take the sparse tile for q8_0.
++    // sparse decode reads q8_0 K/V blocks at the listed rows instead of converting them to f16
++    // (GGML_CUDA_FA_SPARSE_QUANT_KV). Qwen4 QSA shape: head 256, GQA 8, one query per tile.
++    // n_kv_max = 2051 leaves a partial last tile, 2048 tile-aligns it, kv = 5376 is below the RDNA3.5 decode
++    // gate: that arm keeps its current kernel. kv_view = false: the decode gate requires contiguously allocated
++    // K/V, an oversized view does not take the sparse tile for q8_0.
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1},  5376, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2048));
-+    // the dense twin of the first case: nb = 4 > 2, so the selector reaches TILE through `Q->ne[1] > 2` and the
-+    // decode gate must refuse the q8_0 loader: this must stay on the converted F16 sparse tile in both arms
++    // the dense twin: nb = 4 > 2 reaches TILE through `Q->ne[1] > 2`, the decode gate must refuse the q8_0 loader
 +    test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {8, 1}, 16384, 4, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 1, 2, 3}, false, false, 2051));
 +    // the same shape with a K/V row list: sparse attention rejects kv_rows, so this covers the gate not leaking
 +    test_cases.emplace_back(new test_flash_attn_ext_kv_rows(256, 2, 8, 8192, 2304, 1, 4, GGML_TYPE_Q8_0));

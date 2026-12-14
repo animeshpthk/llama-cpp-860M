@@ -1,4 +1,4 @@
-From fb7c8e9798f487e7e971331c1638ecfc018df886 Mon Sep 17 00:00:00 2001
+From 4897c2daf943c53e4260081db8b8ce8d94ae4c3b Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 13:46:41 +0530
 Subject: [PATCH] HIP: quantize the matvec activation in the kernel on RDNA3.5
@@ -24,21 +24,22 @@ reads 6.3359 +/- 0.10017 on both arms with identical per-chunk values. Prefill
 unchanged (the path declines at ncols_dst != 1; two order-reversed pairs at 16K
 and one at 64K are within drift).
 ---
- ggml/src/ggml-cuda/mmvq-fq.cu  | 890 +++++++++++++++++++++++++++++++++
- ggml/src/ggml-cuda/mmvq-fq.cuh |  25 +
+ ggml/src/ggml-cuda/mmvq-fq.cu  | 891 +++++++++++++++++++++++++++++++++
+ ggml/src/ggml-cuda/mmvq-fq.cuh |  26 +
  ggml/src/ggml-cuda/mmvq.cu     |   7 +
  tests/test-backend-ops.cpp     |   8 +
- 4 files changed, 930 insertions(+)
+ 4 files changed, 932 insertions(+)
  create mode 100644 ggml/src/ggml-cuda/mmvq-fq.cu
  create mode 100644 ggml/src/ggml-cuda/mmvq-fq.cuh
 
 diff --git a/ggml/src/ggml-cuda/mmvq-fq.cu b/ggml/src/ggml-cuda/mmvq-fq.cu
 new file mode 100644
-index 000000000..81856b0a7
+index 000000000..f9bb7fac0
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-fq.cu
-@@ -0,0 +1,890 @@
+@@ -0,0 +1,891 @@
 +#include "mmvq-fq.cuh"
++#include "quantize-types.cuh"
 +#include "unary.cuh"
 +#include "vecdotq.cuh"
 +
@@ -930,13 +931,14 @@ index 000000000..81856b0a7
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-fq.cuh b/ggml/src/ggml-cuda/mmvq-fq.cuh
 new file mode 100644
-index 000000000..b4cdea8bd
+index 000000000..17da3caec
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-fq.cuh
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +
 +#include "common.cuh"
++#include "mm.cuh"
 +
 +// RDNA3.5 fused-quantize MMVQ: the Q8_1 quantization of the activation that currently runs as its own kernel
 +// (quantize_row_q8_1_cuda) in front of every matvec is done inside the matvec kernel instead, into shared memory,
@@ -960,16 +962,17 @@ index 000000000..b4cdea8bd
 +bool ggml_cuda_mul_mat_vec_q_fq(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1,
 +    const ggml_tensor * ids, ggml_tensor * dst, const ggml_cuda_mm_fusion_args_host * fusion);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index b5ad3f5bb..be8308ddf 100644
+index 1b128aed8..7fa1248c6 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1,4 +1,5 @@
+@@ -1,5 +1,6 @@
  #include "mmvq.cuh"
+ #include "convert.cuh"
 +#include "mmvq-fq.cuh"
  #include "quantize.cuh"
+ #include "fusion.cuh"
  #include "unary.cuh"
- #include "vecdotq.cuh"
-@@ -1679,6 +1680,12 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1721,6 +1722,12 @@ void ggml_cuda_mul_mat_vec_q(
          }
      }
  
@@ -980,13 +983,13 @@ index b5ad3f5bb..be8308ddf 100644
 +    }
 +
      const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
-     ggml_cuda_pool_alloc<char> src1_q8_1(ctx.pool(), ne13*ne12 * ne11*ne10_padded * sizeof(block_q8_1)/QK8_1);
-     {
+     // [TAG_CONVERT_SCRATCH] the producer of src1 may have written the q8_1 rows already
+     const void * src1_q8_1_d = ggml_cuda_convert_lookup(ctx, src1, GGML_TYPE_Q8_1);
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index b557e436b..dd8903313 100644
+index 1eb007383..57fdca0f7 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -14726,6 +14726,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -14884,6 +14884,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
          }
      }
  

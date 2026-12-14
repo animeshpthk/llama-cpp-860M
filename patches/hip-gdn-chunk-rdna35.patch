@@ -1,4 +1,4 @@
-From 6eabaf15dec3f71a7feb8a2576dd56d439e4d1af Mon Sep 17 00:00:00 2001
+From 287ddbbf7cc5692a6a22b44f7467b65ee8bf1296 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:04:02 +0530
 Subject: [PATCH] hip: chunked gated delta net prefill for RDNA3.5
@@ -764,7 +764,7 @@ index 521834ff6..e2daf0684 100644
          ggml_cuda_gdn_mma_args args = ggml_cuda_gdn_mma_args_from_tensor(dst);
          args.state_out = state_d;
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 9e90a332f..640c6fde9 100644
+index 08a361291..1eb007383 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
 @@ -6229,6 +6229,13 @@ struct test_gated_delta_net : public test_case {
