@@ -169,6 +169,12 @@ traps below.
   ramp is a smaller share of the rep.
 ## Known measurement traps
 
+- **The package is shared: no CPU-heavy work during a measurement.** The CPU and
+  the CUs draw from one 65 W budget, so a build, `llama-quantize`, `xz`/`zstd` or
+  a large copy beside a run moves throughput by ~2–4 %. `run.py` now refuses to
+  start when it sees one (`BENCH_ALLOW_BUSY=1` overrides, deliberately only).
+  Measured 2026-12-14: a build inside the E4 window produced a 22.76 t/s sd on
+  one arm and 2068 MHz clocks; those rounds were discarded.
 - **The recorded mean sclk is diluted by the model load.** The sampler runs for
   the whole process, and the load phase sits at the idle clock, so a 16K run that
   spends 20 s loading then 70 s at 2.6 GHz reports a mean near 2.25 GHz. Compare

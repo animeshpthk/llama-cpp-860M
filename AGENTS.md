@@ -160,6 +160,13 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    over-reports the amortized rate; do not publish it as the headline.
 4. **Same-batch comparisons only.** Thermal drift is ±2–3%; A/Bs must be
    interleaved or run back-to-back, and include a same-binary control arm.
+   **The one-owner rule covers the whole power package, not just the GPU.** The
+   CPU cores and the CUs share a 65 W budget here, so no build, quantizer,
+   compressor or other CPU-heavy job may run while a measurement is active:
+   `bench/run.py` refuses to start if it sees `ninja`, `cc1plus`, `hipcc`,
+   `llama-quantize`, `xz`/`zstd` and friends (override `BENCH_ALLOW_BUSY=1` only
+   when the interference is intentional). Unexplained 2–4 % swings in the
+   2026-12-14 E4 session were exactly this: a build ran inside the window.
 5. **Every patch needs a manifest entry** in `patches/manifest.tsv` with an
    upstream PR/issue ref or `no-pr` plus a one-line justification in the note
    column; the full story goes to `bench/docs/HISTORY.md`.

@@ -57,6 +57,11 @@ report the snag, do not improvise a new direction.
   interleaved/reversed pairs for A/B.
 - One GPU owner; bounded runs; background anything over a few minutes and
   checkpoint the result (this session lost runs to restarts).
+- **One package owner.** The CPU and the CUs share a 65 W budget here, so no
+  build, `llama-quantize`, `xz`/`zstd` or other CPU-heavy job may run beside a
+  measurement. `run.py` refuses when it sees one (`BENCH_ALLOW_BUSY=1` overrides,
+  only deliberately). A build inside the 2026-12-14 E4 window cost ~2–4 % and
+  forced those rounds to be discarded.
 - Keep perplexity at **`-ub 512`**. The 20.7 GiB `per_layer_token_embd` is
   anonymous CPU memory; `-ub 2048` with the packed 4-sequence batch caused a
   **global OOM** (sway was the OOM victim; the amdgpu errors were consequences).

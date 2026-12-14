@@ -87,6 +87,41 @@ def die(msg: str) -> None:
 
 OWNERS = {"llama-bench", "llama-perplexity", "llama-server"}
 
+# The package (65 W under gpu-first) is shared by the CUs and the CPU cores, so a
+# build, a quantizer or a compressor running beside a measurement moves the
+# numbers by more than most of the effects being measured. Same one-owner rule,
+# broader scope: refuse unless BENCH_ALLOW_BUSY is set.
+PACKAGE_HOGS = {
+    "ninja",
+    "cc1plus",
+    "cc1",
+    "clang",
+    "clang++",
+    "hipcc",
+    "ld",
+    "llama-quantize",
+    "xz",
+    "zstd",
+    "pigz",
+    "rustc",
+    "cargo",
+}
+
+
+def package_busy() -> list[str]:
+    """PID list of CPU-heavy work that shares the power/thermal budget."""
+    busy = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            argv = (entry / "cmdline").read_bytes().decode(errors="ignore").split("\0")
+        except OSError:
+            continue
+        if argv and os.path.basename(argv[0]) in PACKAGE_HOGS:
+            busy.append(f"{entry.name}:{' '.join(argv[:2])}")
+    return busy
+
 
 def gpu_busy() -> list[str]:
     """PIDs whose *executable* is a llama tool. Matching the whole cmdline would
@@ -224,6 +259,13 @@ def execute(
     busy = gpu_busy()
     if busy:
         die("another benchmark is running (one GPU owner): " + "; ".join(busy))
+    if not os.environ.get("BENCH_ALLOW_BUSY"):
+        hogs = package_busy()
+        if hogs:
+            die(
+                "CPU-heavy work shares the power package with the GPU "
+                "(set BENCH_ALLOW_BUSY=1 to override): " + "; ".join(hogs)
+            )
     env = list(BASE_ENV)
     if runtime == RUNTIME_BUNDLE:
         env.append(f"LD_LIBRARY_PATH={bundle_dir() / 'lib'}")

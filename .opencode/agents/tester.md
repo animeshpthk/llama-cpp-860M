@@ -33,6 +33,9 @@ shape, env arms). Run exactly that; do not invent shapes, do not analyse.
 Before starting:
 
 - `pgrep -af "[l]lama-bench|[l]lama-perplexity|[r]ocprofv3"` must be empty.
+- No CPU-heavy work may run during the session (build, `llama-quantize`, xz):
+  the APU shares one 65 W budget between cores and CUs. `run.py` refuses when it
+  sees one; if it does, report it instead of setting `BENCH_ALLOW_BUSY`.
 - The `gpu-first` profile must be active (`tuned-adm active`).
 - Perplexity stays at `-ub 512`; the standard `-c 512 --chunks 4` KLD does not
   exercise a path gated on `n_tokens >= 256` — use the shape the plan names
