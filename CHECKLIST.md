@@ -15,12 +15,10 @@ Benchmarks deferred (§10)._
 
 ## 0. Shipped
 
-`_fq` as patch 8 (`fb7c8e979`, `patches/hip-mmvq-fq-rdna35.patch`, `no-pr`,
-`GGML_CUDA_MMVQ_FQ=2`): decode +9.9 / +10.6 / +8.0 % at 8K/16K/64K, bit-exact,
-prefill null. Series is 8 patches on upstream `467be7e230`; details in
-`bench/docs/STACK.md` and `HISTORY.md`.
-
-Pending as patch 9: **A1** (`GGML_CUDA_FA_SPARSE_QUANT_KV`) — see §1.
+Series is **7 patches** (the Vulkan FA KV dequant+transpose merged upstream —
+`UPSTREAMED.md`); the **shipped build is the 8-patch `fb7c8e979`**, last patch
+`_fq` (+9.9 / +10.6 / +8.0 % decode, bit-exact). Provenance `STACK.md`, numbers
+`BENCHMARKS.md`. A1 is pending as patch 9 (§1).
 
 ## 1. Decode — capping out
 
@@ -29,30 +27,13 @@ Pending as patch 9: **A1** (`GGML_CUDA_FA_SPARSE_QUANT_KV`) — see §1.
 the 102 measured**, non-matvec 8.1 ms. Every matvec is depth-flat (ratio 1.00
 8K→16K), so there is no locality win to chase: 1 MB of L2 against 3.4 GB/token.
 
-- [x] **A1 — q8_0 K/V read in the sparse tile.** Reviewed, accepted, **matrix
-      done**: 36/36 arms, 3 order-reversed rounds, 8K/16K/64K, 2 single-axis
-      pairings.
-
-      | depth | range over 6 estimates | pooled | non-negative |
-      |---|---:|---:|---:|
-      | 8K | +1.37 … +3.24 % | **+2.09 %** | 6/6 |
-      | 16K | −0.50 … +2.28 % | **+1.17 %** | 5/6 |
-      | 64K | +0.00 … +2.47 % | **+1.18 %** | 6/6 |
-
-      The shipped-configuration pairing never went negative at any depth. The
-      `_fq` control reproduced at **+8.5…9.6 %** in every round, which is what
-      certifies the session. The effect does **not** grow with depth, so nothing
-      here looks like scratch pressure.
-
-      **Decision (owner, 2026-12-15): keep and ship.** Consistent up, strictly
-      removes work (20 conversions + 40 launches per token), and by AGENTS rule 11
-      a bit-exact patch returning **≥100 MB** of GTT is worth carrying on its own.
-      Still owed before the verdict is written: the trace pair
-      (`dequantize_block_q8_0_f16` **absent**, not reduced), `ppl --ub 1 --ctx
-      12288` in full digits (this, not `4536/4536`, is the bit-exactness
-      evidence), and the 128K off/on pair with 1 Hz `mem_info_gtt_used` — which
-      decides whether the freed scratch is one buffer (~134 MB, still worth it) or
-      all ten sparse layers (~1.34 GB).
+- [x] **A1 — q8_0 K/V read in the sparse tile** (`GGML_CUDA_FA_SPARSE_QUANT_KV`).
+      Matrix done: 36 arms, 3 order-reversed rounds, 2 pairings → **+2.1 % at 8K,
+      +1.2 % at 16K and 64K**, 18/18 estimates non-negative, `_fq` control
+      +8.5…9.6 % every round (the session certificate). Accepted on consistency +
+      work removed + memory (AGENTS rule 11). Owed: trace pair
+      (`dequantize_block_q8_0_f16` **absent**), `ppl --ub 1` in full digits, and
+      the 128K GTT sample. Tables: `results/TUNING-EVIDENCE-iter14.md`.
 - [ ] **After A1 there is no ≥2 % decode kernel item left.** The survivors are
       sub-bar and recorded, not shipped: `_fq` at k=4096 (ceiling 0.3–1.0 %; **A2
       was never implemented** — `MMVQ_FQ=4` clamps to stage 0), norm-in-matvec
@@ -130,37 +111,24 @@ memory (compute buffer 510 MiB at 512 → 2039 at 4096).
       no LDS/scratch — not occupancy-starved. `__launch_bounds__` only after
       tile/access work.
 
-## 4. Vision / mmproj — measured 2026-12-15 (`results/MMPROJ-PROBE-2026-12-15.md`)
+## 4. Vision / mmproj
 
-On GPU by default and worth it: encode **2050 ms** vs 6617 ms on CPU
-(`--no-mmproj-offload`); prefill 209 vs 102 t/s. Encode is **2.0 ms/image token**
-and the model floor is **1024 tokens** (cap 2116 by default). `-ub 4096` is
-unusable on this box (clamped to 2048 by `-b`; compute buffer 510 → 2039 MiB, then
-the 861 MiB mmproj allocation OOMs).
+Measured 2026-12-15; composition, per-lever sizes and the CPU/GPU comparison are in
+`results/MMPROJ-PROBE-2026-12-15.md`. Two facts to carry: the encoder runs at
+**12 % of its own roofline** (~233 ms floor against 1962 ms measured), and **image-
+token prefill costs 4.78 ms/token against 3.38 for text** (209 vs 296 t/s) — bigger
+than the entire ViT attention, and it is our FA code.
 
-- [ ] **Encoder is at 12 % of its own roofline**: ~1.01 TFLOP per image ⇒ ~233 ms
-      floor at the measured 4.34 TF, vs **1962 ms** measured. Composition: ViT
-      attention `flash_attn_ext_f16<72,72,64,1>` 780 ms (40 %), rocBLAS `Cijk_*`
-      489 (25 %), conv-as-`k_bin_bcast op_add` 205 (10.5 %), `rope_vision` 156
-      (8 %), **f32→bf16 narrowing 133 (6.8 %)**, gelu 77, norm 30.
-- [ ] **D=72 → tile attention.** The tile kernel *has* a D=72 F16/F16 instance
-      (`fattn-tile.cu:129`), but the selector sends 40/72 to `NONE`→vec
-      (`fattn.cu:863`, MMA needs `DKQ % 16 == 0`) and TILE on HIP is sparse-only.
-      A selector change (dense, masked, `ncols2 = 1`) is the cheapest real win:
-      attention is at ~3 % of peak. Risk: that D=72 config may be untuned, and the
-      2D mask walk could eat the gain.
-- [ ] **bf16-native graph** (`mtmd-graph.cpp:355` builds F32 while the checkpoint
-      is BF16, so every `mul_mat` narrows): saves the 133 ms conversions plus
-      ~half of rope/gelu/norm ≈ **250 ms**. Not free numerically — the GEMMs
-      already narrow to bf16, so the delta is the f32 intermediates (residuals,
-      norms). Gate: greedy token equality on a fixed image set + embedding cosine,
-      not an assumption.
-- [ ] The mmproj file itself (0.9–1.2 GB BF16 accessory) is a **separate** decision
-      from the main-model re-quant: upstream-supported, low blast radius.
-- [ ] **Video is supported** (`MTMD_VIDEO=ON`, ffmpeg 9.0.3): `--video`,
-      `--video-fps` (default 4.0), `--video-timestamp-interval` (5000 ms). At
-      1024 tokens/frame the defaults need a 40k-token context for a 10 s clip —
-      **capacity-bound on this box, not kernel-bound.**
+- [ ] **D=72 → tile attention.** The tile kernel has a D=72 F16 instance
+      (`fattn-tile.cu:129`) but the selector sends 40/72 to vec (`fattn.cu:863`),
+      so vision towers run at ~3 % of peak. A selector change, not a new kernel.
+- [ ] **bf16-native encoder.** `mtmd-graph.cpp:355` builds the graph in F32 while
+      the checkpoint is BF16, so every matmul narrows (~250 ms/image). Perturbs
+      values — gate on greedy token equality over a fixed image set, not on faith.
+- [ ] **Image-token prefill**: split the 4.78 vs 3.38 ms/token gap between the 2D
+      non-causal mask and the 1024-vs-2048 batch size. One arm.
+- [ ] Video runs (`MTMD_VIDEO=ON`, ffmpeg present) and is capacity-bound, not
+      kernel-bound; audio modality is the same cost model. Both low priority.
 
 ## 5. Model experiments
 

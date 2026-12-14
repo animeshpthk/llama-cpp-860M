@@ -101,73 +101,24 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    Keep `-c`, `--chunks` and the corpus identical between the two runs. This is
    full-vocab, reports mean/median/99.9/max and top-p agreement, and is the
    metric llama.cpp's quant PRs use.
-   - **Measured 2026-12-10** (Qwen4 IQ4_XS, `-c 512 --chunks 4`): same-binary
-     control = **Mean KLD -0.000000, max 4.3e-5, top-p 100.000%**; full vs base
-     is **identical**; re-batching (`-ub` 128 vs 512) = **Mean KLD 0.011436 ±
-     0.001126, max 0.465, top-p 97.549%**. The gate is "matches the same-binary
-     control"; the floor is ~1e-2 mean KLD and ~2.5% top-1 flips.
-   - **KLD context cap (measured 2026-12-11).** The upstream tool buffers
-     `n_ctx * n_vocab * 4` bytes of f32 logits when `num_batches > 1`; the base
-     file is compact, but the in-memory logits are the peak. With Qwen4
-     (248,320 vocab, 19.1 GiB backbone, 30 GiB host) the practical full-vocab
-     KLD cap is **~4K**: 512 = 0.47 GiB, 4096 = 4.1 GiB, 8192 = 8.1 GiB
-     (borderline), 16384 = 15.2 GiB (OOM with the backbone). The cap is
-     `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
-   - **Same configuration on both sides — including the KV type.** A gate
-     compares our build against the reference at the *same* KV quant (`q4_0` vs
-     `q4_0`, `q8_0` vs `q8_0`, same `-c`, `--chunks`, `-ub`). The `q8_0 → q4_0`
-     row in `BENCHMARKS.md` (mean KLD 0.0307) is **context, not a gate**: q4_0
-     being worse than q8_0 is an upstream tradeoff that a user chooses, so the
-     only question we answer is whether *our* q4_0 path is no worse than
-     *upstream's* q4_0. Never gate a q4_0 arm against a q8_0 reference.
-   - **Sparse-path numeric check.** The sparse prefill gate starts at
-     `KV >= max(4096, ratio*n_kv_max)`. With Qwen4 (`n_kv_max ~ 2051`, default
-     ratio 6) that is 12,306, so 512/4K/8K never fire it. For a full-vocab KLD
-     on the sparse path, force the gate at 4K on both arms:
-     `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 bench/tools/kld_gate.py ... --ctx 4096 --chunks 1`.
-     This is a forced numerics gate, not the production 16K shape; the
-     production 16K sparse path is covered by 16K PPL equality plus the sparse
-     `FLASH_ATTN_EXT` cases. q8_0 is expected bit-identical at control level
-     (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
-     full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
-     use a top-k approximation.
-   - **Ubatch cap on perplexity.** Keep perplexity at `-ub 512`: `-ub 2048` with
-     the packed 4-sequence batch (the default `-b 2048` over `-c 512`) tripped a
-     **global OOM** on 2026-12-14 (the OOM killer took sway, waybar, tuned; the
-     `amdgpu_vm_validate` errors in the log are consequences, not a GPU hang).
-     The 20.7 GiB `per_layer_token_embd` is **not** the reason and is **not** an
-     anonymous CPU buffer: it is read lazily from the mmap'd file
-     (`TENSOR_READ_LAZY`, `-lzm on`; the loader logs
-     `per_layer_token_embd.weight (size = 20752 MiB) lazy read enabled` and
-     `enabling prefetch`), so it costs reclaimable page cache rather than RSS, and
-     `-ot per_layer_token_embd=CPU` is ignored for it. The headroom the OOM ate
-     was anonymous (KV plus the packed batch working set); the exact split has not
-     been re-derived, so the cap stands on the measurement, not on a budget.
-   - **Chunk-path numeric check.** A change inside the chunked GDN prefill is
-     gated on `n_tokens >= 256`, but the standard `-c 512 --chunks 4` KLD shape
-     packs 4 sequences of 128 tokens (`n_seq = -b/-c`), so it never exercises the
-     path and the gate reads the floor for both arms. Use `--chunks 1 --ub 512`
-     (one sequence, 512 tokens) for anything inside the chunk path; the chunk
-     path's own delta vs the sequential kernel is ~0.012 mean KLD, so compare
-     against that, not against a zero self-control.
-   - **Decode-path numeric check.** The KLD gate batches 512 tokens, so a change
-     that only selects a different kernel when `n_tokens == 1` is invisible to it.
-     Gate those with `bench/run.py ppl --ub 1` at a depth where the path is
-     active (e.g. `--ctx 12288` for a gate at `n_kv >= 8192`); it decodes every
-     token and needs no logits file, so the full-vocab cap above does not apply.
-     A 7th-patch example: 12K decode PPL 4.7780 (control) vs 4.7672 (tile).
-   - **The custom KLD harness was removed** (2026-12-13; formerly `kld_full.py`,
-     `kld_recompute.py`, `kld_corpus.py`, `quality_gate.py`, `noise_floor.py`,
-     `run_kld_*`; recover from git history if ever needed). Do not use it as a
-     gate. The old top-k path charged ~20.7 nats per top-20 boundary
-     swap; `0.669762` was one token at p=0.038. `bench/tools/kld_gate.py` (or
-     `run.py k`) is the only KLD runner.
-   - A PR claiming a quality *improvement* still goes to a scheduled deep-test
+   The gate is "matches the same-binary control": **mean KLD 0.000000, max
+   ~4.3e-5, top-p 100 %**. Its resolution is **0.0114 mean KLD / 2.5 % top-p**
+   (measured by re-batching `-ub` 128 vs 512), so a difference inside that is not
+   a difference. Hold every config axis fixed, **including the KV quant** — never
+   gate a q4_0 arm against a q8_0 reference.
+   - **Pick the shape that exercises the change.** `-c 512 --chunks 4` is blind to
+     chunked GDN (`n_tokens >= 256`) and to decode-only kernels (`n_tokens == 1`),
+     and the sparse path needs a forced gate at 4K. The context cap, the per-path
+     shapes and the `-ub 512` perplexity cap live in `bench/docs/METHOD.md` §KLD
+     gate — that is the reference; this is the rule.
+   - **The custom KLD harness is gone** (2026-12-13). `bench/tools/kld_gate.py` or
+     `run.py k` is the only runner; the old top-k path charged ~20.7 nats per
+     top-20 boundary swap. Do not reinstate it.
+   - A PR claiming a quality *improvement* still needs a scheduled deep-test
      session; the routine gate only establishes non-regression.
-   - Corpus: `bench/results/corpus-large.txt` (never trained on); use a recorded
-     seed and the same sample for both arms.
-   - CI can only build today. A lavapipe tiny-model run is a smoke test, not the
-     real gate.
+   - Corpus: `bench/results/corpus-large.txt` (never trained on), recorded seed,
+     the same sample on both arms. CI can only build — a lavapipe tiny-model run
+     is a smoke test, not the gate.
 2. **No `--fit` on ROCm here.** `hipMemGetInfo` on this APU reports the full
    22.35 GiB free while >21 GiB is in use. Size `-c` explicitly from sysfs GTT.
 3. **Prefill metric is not TTFT.** `prompt_per_second` excludes tokenization,
@@ -241,49 +192,17 @@ build-igpu/       gitignored build output of bench/build_igpu.sh (live)
 
 ## Build
 
-Vulkan (the default target):
-
-```bash
-cmake -S . -B build-vk -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_VULKAN=ON -DGGML_NATIVE=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
-cmake --build build-vk -j16
-```
-
-ROCm/HIP (inside the `steambox` container, ROCm 10.2, native gfx1152):
-
-```bash
-export PATH=/opt/rocm/bin:$PATH
-cmake -S . -B build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_HIP=ON -DGGML_VULKAN=OFF -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 \
-  -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
-cmake --build build-hip -j16
-```
+Two canonical configurations — Vulkan for the target, ROCm/HIP inside the
+`steambox` container — with the exact cmake lines in `README.md`. Do not invent a
+third.
 
 ## Benchmark a change
 
-```bash
-# prefill at depth, q8_0 KV, 64K and 128K
-LLAMA_SERVER_BIN=build-vk/bin/llama-server python3 bench/prefill_ab.py \
-  --label my-arm --ctx 131072 --depth 65536 --cold 67000 --reps 3 --cold-reps 1 \
-  --ctk q8_0 --ctv q8_0 --ckpt 8 --cache-ram 512 --no-warmup
-
-# decode
-python3 bench/decode_bench.py --label my-dec --bin build-vk/bin/llama-server \
-  --ctx 131072 --depth 65536 --gen 128
-
-# quality gate (upstream): save base logits once, then compare any build
-llama-perplexity -m models/base.gguf -f bench/results/ppl-sample.txt \
-  -c 512 --chunks 4 --save-all-logits results/base.kld
-llama-perplexity -m models/test.gguf -f bench/results/ppl-sample.txt \
-  -c 512 --chunks 4 --kl-divergence --kl-divergence-base results/base.kld
-
-# wrapper: same command, plus a ub floor if asked
-bench/tools/kld_gate.py --base build-vk/bin/llama-perplexity \
-  --test build-vk/bin/llama-perplexity --tag my-arm --floor
-
-Check `prompt_n` on every arm: it must be ~2052 for an append arm with
-checkpoint reuse. If it jumps to the full depth, the prefix cache failed and the
-number is meaningless.
+Everything goes through `bench/run.py`; commands, flags and outputs are in
+`bench/README.md`. `b abs|pair` for single numbers, `suite` for the matrix, `p`
+for traces (≤ 16K), `op` for one kernel, `k`/`ppl`/`logits` for quality. The
+server-driven scripts (`prefill_ab.py`, `decode_bench.py`, `kv_kld.py`) are
+**legacy** and documented as such — do not build new evidence on them.
 
 ## Optional cheap checks (not gates)
 
@@ -291,14 +210,16 @@ number is meaningless.
   KV (2×8K, 1×32K, 1×64K) ≈ **9–10 min per KV** including load; q8+q4 ≈ 20 min.
   `--scale full` adds positions and a 128K probe: ≈ 23 min per KV without 128K,
   ≈ 35 min with it.
+
 ## Adding a patch
 
-1. Add the diff to `patches/` and a line to `patches/manifest.tsv` with its PR.
-2. Commit it on `igpu/full` (or `igpu/core` if it is a measured win), never on `main`.
-3. Bench it with a same-binary control.
-4. Run the KLD gate against master at the same KV.
-5. Only if it wins **and** the gate is at or below the measured re-batching
-   floor does it move to `igpu/core`.
+1. Diff into `patches/`, one line into `patches/manifest.tsv` (upstream PR ref, or
+   `no-pr` plus a one-line reason), and the filename into `patches/series`.
+2. Commit on a worktree branch — never on `main`.
+3. Bench it with a same-binary control, and run the KLD gate at the same KV.
+4. It ships when it wins and the gate is at or below the re-batching floor;
+   `igpu` is then rebuilt from the series by `bench/igpu_update.sh`
+   (`bench/docs/RELEASE-igpu.md`).
 
 ## Upstream first
 
