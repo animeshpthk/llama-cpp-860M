@@ -7,39 +7,44 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-14: iter14 (decode A1) **measured** — +2.1 % at 8K, +1.2 % at 16K
-and 64K, 18/18 estimates non-negative; accepted on consistency + work removed +
-memory (AGENTS rule 11), with the trace/numerics/GTT chain still running. **Decode
-is capping out**; next is **prefill (iter15)**, then multi-stream serving.
-Benchmarks deferred (§10)._
+_State 2026-12-14: iter14 (decode A1) **shipped as patch 9** — +1.1–2.5 % decode,
+bit-exact, memory not demonstrated (`FA-SPARSE-QUANT-KV-2026-12-14.md`). Rebase
+onto the new upstream is in flight (§Overnight). **Decode is capping out**; next is
+**prefill (iter15)**, then multi-stream serving (out of tonight's scope). Benchmarks
+deferred (§10)._
 
 ## Overnight order (owner, 2026-12-14) — do these in order, then stop
 
-1. **Finish iter14**: the `ppl --ub 1` pair, the null KLD and the 128K GTT. If the
-   numbers hold, A1 ships as **patch 9** (patch file + manifest row + series entry
-   + STACK + HISTORY, per AGENTS rules 5 and 9).
-2. **Rebase** — *inserted as a prerequisite, not requested*: #34371 merged upstream,
-   so the next build is current upstream + 7 + A1, and the refresh must not be
-   measured on a base that still lacks a merged patch. Proceed only if
-   `igpu_update.sh` replays clean; the Vulkan "vs upstream" deltas shrink by
-   construction.
+1. **iter14 / A1 — DONE**: shipped as patch 9 (`patches/hip-fa-sparse-quant-kv.patch`),
+   verdict `results/FA-SPARSE-QUANT-KV-2026-12-14.md`. +1.1–2.5 % decode, bit-exact,
+   memory not demonstrated.
+2. **Rebase onto current upstream** (`330962f16d`) — **in flight**: `hip-sparse-tile-rdna`
+   conflicts with the upstream FA refactor (`6b6061a68`, #34513 moved ~840 lines out
+   of `fattn-common.cuh`), and A1 must shrink because the dense tile-quant commit is
+   now upstream. Resolve faithfully, rebuild, re-run `FLASH_ATTN_EXT`/`CONCAT` tests.
+   Then **rebuild `llama-upstream-dual` at the same new base** — the refresh compares
+   ours vs base and the base has moved a long way (including our merged Vulkan patch).
 3. **iter15 prefill**: `J = 32` op-level (10 min) → if ≥1.8×, `-ub 1024` e2e →
    expert-tile access pattern (§3a).
-4. **Harness work, before the refresh** (§7): the server-mode entry (`-np`,
-   `--cache-reuse`, `-kvu`) that §6 will need, the `mmproj.py` entry with
-   `package_busy()`, the `run.py p` fix for models without an indexer, and the
-   `-r` default. All of it is prerequisites for later measurement, none of it is a
-   measurement itself.
-5. **Bench refresh** — full suite, `-r 5`, on the post-rebase build. Update
-   `BENCHMARKS.md`, the README headline and the HANDOFF table in the same session
-   (AGENTS rule 9), including the 128K decode row.
-6. **Stop.** Leave HANDOFF/CHECKLIST reviewable. No multi-stream work and no
-   follow-on benchmark: §6 is open and its bottlenecks are unknown, so measuring
-   it now would be guessing at what to measure.
+4. **Harness work, before the refresh** (§7): server-mode entry, `mmproj.py` with
+   `package_busy()`, the `run.py p` fix for models without an indexer, the `-r` default.
+5. **Bench refresh** — full suite, `-r 5`, **on both the rebased fork build and the
+   upstream reference build at the same base**, including the **128K decode row**
+   (add it to `tg_depths`; ours-hip + upstream-hip at least). Update `BENCHMARKS.md`,
+   the README headline and the HANDOFF table in the same session (AGENTS rule 9).
+6. **Upstreamability assessment** — a subagent reviews every passed patch and
+   produces a plan naming which are worth pushing upstream, why, what each needs
+   (gate removed / compile-time, tests, credit), and in what order. Output as a
+   results doc; no PRs opened.
+7. **Stop.** Leave HANDOFF/CHECKLIST reviewable. No multi-stream work and no
+   follow-on benchmark: §6 is open and its bottlenecks are unknown.
 
-Failure policy for the stretch: if a measurement fails or a gate refuses, record it
-verbatim, mark the arm compromised if another job overlapped, and continue with the
-rest — do not re-plan around it.
+Cost note: free models on `opencode` / `openrouter` and Copilot `auto` for
+mechanical work (docs, tables, transcription) — TUNING-ROLES "Model assignment";
+kernel work, reviews and measurements stay on the default model.
+
+Failure policy: if a measurement fails or a gate refuses, record it verbatim, mark
+the arm compromised if another job overlapped, continue with the rest.
 
 ## 0. Shipped
 
