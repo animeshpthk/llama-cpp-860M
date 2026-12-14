@@ -75,7 +75,11 @@ penalty) came from the pre-`_fq` trace and does not reproduce: the copy is
       line is the dense MoE tile, which already improves per token with ubatch;
       concat 2.4 %; attention/GDN/norm/quantize flat. Treat "prefill is done at
       `-ub 512`" as the current position until a new profile says otherwise.
-- [ ] **IQ4_XS `J = 32` is the whole ubatch penalty** (0.475 → 0.945 ms/token,
+- [ ] **IQ4_XS `J = 32` is the whole ubatch penalty** (why, with the call counts:
+      `results/UBATCH-PENALTY-2026-12-14.md` — 3120 calls at 3.12 ms become
+      1560 at 12.50 ms, i.e. 2× the time per column for the same work, at
+      176 → 248 VGPRs with no spills; the rest of the graph *gains* 0.211
+      ms/token) (0.475 → 0.945 ms/token,
       +155 % of the net gap). It is iter13's Change B: a config row giving
       `J = 32` the 256-thread/I = 128 tile instead of the 128-thread/I = 64 one,
       or capping `J` at 16 for IQ4_XS. Op-level only, target ≥1.8× at
