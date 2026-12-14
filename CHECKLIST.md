@@ -147,6 +147,28 @@ throughput and an equality check are the gates, not KLD.
       ~8.8 KB/token demand ⇒ its ~4.3 % decode cost is random-access latency, not
       bandwidth. Q4_K (~10.7 GiB) or **bf16 (~38 GiB, affordable in bandwidth)** is
       a disk-footprint / page-cache decision only. Do it last; no speed argument.
+- [ ] **mmproj (vision projector): measured 2026-12-15, `results/MMPROJ-PROBE-2026-12-15.md`.**
+      On GPU by default, and offload is worth it: encode 2050 ms (GPU) vs 6617 ms
+      (CPU, `--no-mmproj-offload`), prefill 209 vs 102 t/s. The encode is
+      **2.0 ms per image token** and the model's floor is **1024 tokens**
+      (`Qwen-VL models require at minimum 1024 image tokens`; default cap 2116).
+      Composition of the 1962 ms vision window: ViT attention
+      `flash_attn_ext_f16<72,72,64,1>` 780 ms (40 %), rocBLAS `Cijk_*` 489 ms
+      (25 %), conv-as-`k_bin_bcast op_add` 205 ms (10.5 %), `rope_vision` 156 ms
+      (8 %), **bf16↔f32 convert 133 ms (6.8 %)**, gelu 77, norm 30. No
+      `mul_mat_q`/`mul_mat_vec_q` anywhere — dense f16/bf16 only.
+      **`-ub 4096` is not available on this box**: `-b 2048` clamps it, the main
+      compute buffer goes 510 → 2039 MiB, and the 861 MiB mmproj allocation then
+      fails (`cudaMalloc failed: out of memory`), i.e. weights + KV + compute +
+      mmproj already sit at the edge of the 22.35 GiB pool. Any "raise the image
+      token budget" plan has to free memory first.
+- [ ] mmproj lever, if it is ever worth optimising: the three removable shares are
+      the conv-as-bcast-add (10.5 %), `rope_vision` (8 %) and the bf16→f32
+      conversion (6.8 %) — each ~100-200 ms per image, i.e. below the bar for a
+      single image but real for a video/multi-image workload. Quantising the
+      mmproj file itself is the other lever and is **not** the main-model re-quant
+      decision (separate 0.9-1.2 GB accessory, upstream-supported).
+
 ## 5. Harness and tooling
 
 - [ ] `run.py p` on models without an indexer exits 0 and writes a header-only
