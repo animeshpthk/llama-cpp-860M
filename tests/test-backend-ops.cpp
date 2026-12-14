@@ -14990,6 +14990,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // Decode-shape coverage for the RDNA3.5 fused-quantize matvec (GGML_CUDA_MMVQ_FQ, one output column,
+    // m = 2048, k = 2048), one case per weight type of its stage table, and one MUL_MAT_ID with negative ids.
+    for (ggml_type type_a : { GGML_TYPE_Q8_0, GGML_TYPE_Q6_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_IQ4_XS,
+            GGML_TYPE_IQ4_NL, GGML_TYPE_IQ3_S }) {
+        test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 2048, 1, 2048, { 1, 1 }, { 1, 1 }));
+    }
+    test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_IQ4_XS, GGML_TYPE_F32, 8, 8, false, 2048, 1, 2048, 0, false, true));
+
     // The SYCL backend picks between one and two output rows per subgroup by row count when there
     // are two destination columns (Q4_K_MMVQ_ROW_PAIR_MIN_NROWS in ggml-sycl/mmvq.cpp). Cover both
     // sides of that boundary, including an odd row count above it for the row-pair tail.
