@@ -21,6 +21,9 @@ traps, `bench/docs/TUNING-ROLES.md` loop contract, `bench/HISTORY` +
   round. Accepted by the owner on consistency + work removed + memory (AGENTS
   rule 11). Owed before the verdict: the trace pair, bit-exact `ppl --ub 1`, and
   the 128K GTT sample (`CHECKLIST.md` §1).
+- **Overnight order** (owner, 2026-12-14, top of `CHECKLIST.md`): ship A1 → rebase
+  → iter15 (J=32, ub 1024, expert-tile access) → harness work → **bench refresh**
+  → stop. Multi-stream is out of scope until its bottlenecks are known.
 - **Next:** prefill (iter15) — the `J = 32` config row first, ten minutes of
   op-level work — then multi-stream serving. Benchmarks stay deferred to a
   stopping point (`CHECKLIST.md` §10).

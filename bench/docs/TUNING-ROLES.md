@@ -88,6 +88,24 @@ one owner**, and that is the tester role, run alone.
 | reviewer | one subagent, fresh context, read-only | no |
 | tester | one owner, never parallel | no |
 
+### Model assignment (2026-12-14)
+
+Roles do not all need the same model. Free chat models exist on the `opencode`
+provider (`opencode/*-free`, zero input/output cost) and are good enough for
+**mechanical** work:
+
+- **free model, fine**: transcribing `summary.tsv` into a BENCHMARKS row, doc edits
+  and link audits, table generation, drafting a manifest/STACK line from an existing
+  diff summary, re-formatting a results file.
+- **default model, required**: HIP kernel work and rebases (implementer), reviews
+  that must find a defect (reviewer), and the tester's measurement matrix — a
+  mis-run measurement costs hours of GPU, which is dearer than a token.
+
+Pass the model with `"opencode/<name>-free"` on the subagent call. If a free model
+returns something structurally wrong (a table with invented numbers is the usual
+failure), the work is redone on the default rather than patched up — the constraints
+in this repo are numeric, not stylistic.
+
 ### Fan-out planning
 
 Use it when the **target is open**, not when the mechanism is already narrowed:
