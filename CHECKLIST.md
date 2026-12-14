@@ -58,7 +58,7 @@ is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
       line; on 20.51 vs off 20.31), so the residual per-launch gap is GPU-side and
       only kernel-count reduction helps.
 
-## 2. Prefill — the ubatch scaling anomaly (iter13, planner in flight)
+## 2. Prefill — the ubatch scaling anomaly (iter13, implementing)
 
 `pp2048@16K`: 304.7 / 294.7 at `-ub 512`, **227.4 at 1024**, 241.5 at 2048.
 Per-token 3.213 → 3.946 ms at 1024, localised to two kernels while the *dense*
@@ -147,6 +147,16 @@ throughput and an equality check are the gates, not KLD.
       them exercised.
 - [ ] Consider a `-r` default of 5 for the suite arms (currently 3 for `b`,
       5 for `suite`), so single arms stop needing the flag.
+
+- [ ] **Engram residency: source says lazy mmap, `AGENTS.md` says anonymous
+      `-ot` buffer.** The harness passes `-lm mmap -lzm on`, and upstream
+      `src/llama-model-loader.h:70` (`TENSOR_READ_LAZY`) plus
+      `llama-model.cpp:2015` mark `per_layer_token_embd` lazy, so it is
+      file-backed and read on demand — `-ot per_layer_token_embd=CPU` is
+      redundant for it (`lazy_read::buft()` forces the host buffer anyway).
+      Confirm with one cheap run: sample `RSS` (and `smaps_rollup` file/anon
+      split) during a `pp1`, expect ~19 GB resident, not ~39 GB. Then fix the
+      `AGENTS.md` wording, and re-derive what actually OOMed at `-ub 2048`.
 
 ## 6. Upstreamables — one `pr/<name>` branch each
 
