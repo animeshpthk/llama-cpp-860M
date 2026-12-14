@@ -35,8 +35,9 @@ and agents `planner` / `implementer` / `reviewer` / `tester` (planner and
 reviewer read-only, tester owns the GPU). `planner` is smoke-tested.
 
 *Published matrix* (`cfg1214r5`, base `d6affb538`): ours = `src/llama-fork-dual`
-(series head `14c8f565c`, 7 patches), reference = `src/llama-upstream-dual` (no
-patches), both dual-backend, same day.
+(series head `fb7c8e979`, **8 patches**; prefill/VK rows were measured on the
+7-patch head `14c8f565c` and are unchanged by the 8th, HIP decode re-measured),
+reference = `src/llama-upstream-dual` (no patches), both dual-backend, same day.
 
 | `pp2048` | ours HIP | upstream HIP | ours VK | upstream VK |
 |---|---:|---:|---:|---:|
@@ -49,7 +50,17 @@ KLD vs upstream is at the control floor on both backends (HIP -9e-6 max 1e-6,
 Vulkan -0 max 5.5e-5, top-p 100 %); the 0.0236 HIP-vs-Vulkan and ~0.030 q8->q4
 rows are identical in the unpatched build. Tables in `BENCHMARKS.md`.
 
-*Decode fixed* (7th patch). HIP decode collapsed with depth because a q8_0 KV
+*Decode: +10 % from `_fq`* (8th patch, `fb7c8e979`). The per-matvec q8_1
+activation quantization was a separate launch (453/token); it now happens inside
+the matvec block in LDS. `tg128` **22.49 / 22.28 / 20.20** at 8K/16K/64K against
+20.38 / 20.12 / 18.68 before (+9.9 / +10.6 / +8.0 %, three order-reversed
+rounds), which puts HIP ahead of Vulkan (21.28 / 20.92 / 19.18) at every depth.
+`quantize_q8_1` 57 946 -> 20 595 launches, kernels/token 2204 -> 1912, bit-exact
+(`ppl --ub 1` = 6.3359 both arms), prefill unchanged. Gate
+`GGML_CUDA_MMVQ_FQ=2`; ported from strix, with the integer block sum and HIP's
+DPP order fixed. Evidence `results/TUNING-PLAN-iter12.md`.
+
+*Decode, earlier fix* (7th patch). HIP decode collapsed with depth because a q8_0 KV
 cache kept the **dense vector** FA kernel: the sparse tile is gated off for
 quantized K/V below GQA 12 (#32741, tuned on gfx1100/gfx1201) and this model is
 GQA 8. The trace showed `flash_attn_ext_vec` at 767/1492 us/call at 8K/16K,

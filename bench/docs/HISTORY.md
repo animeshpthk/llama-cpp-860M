@@ -1155,3 +1155,27 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
 - Harness bug found: `run.py p` on models without an indexer exits 0 and writes
   a header-only trace file (`trace_bins.py` cannot cut bins); recorded in
   CHECKLIST.
+
+## 2026-12-14: `_fq` - fused-quantize matvec ships as the 8th patch (decode +10 %)
+
+- Ported strix's `mul_mat_vec_q_fq`: the per-matvec q8_1 activation quantization
+  moves inside the matvec block, so the separate launch and its global write+read
+  disappear. Two corrections were needed for this tree: the block sum must be the
+  integer sum `quantize_q8_1` uses, and the K-quant wide kernel must replay HIP's
+  DPP order (strix's is CUDA-ordered).
+- Measured `tg128`, 3 order-reversed rounds, same binary, gate 0 vs 2: 8K 20.4 ->
+  22.5, 16K 20.1 -> 22.3, 64K 18.7 -> 20.2 t/s (+9.9 / +10.6 / +8.0 %). That
+  takes HIP decode past Vulkan (21.28 / 20.92 / 19.18) for the first time.
+- Mechanisms proven by trace: `quantize_q8_1` 57946 -> 20595 launches,
+  kernels/token 2204 -> 1912, matvec mean 75.9 -> 68.2 us/call. Bit-exact:
+  `ppl --ub 1 --ctx 12288` reads 6.3359 +/- 0.10017 on both arms with identical
+  per-chunk values.
+- Prefill unchanged, as designed (the path declines at `ncols_dst != 1`): two
+  order-reversed pairs at 16K and one at 64K; the sign flips with run order, so
+  the difference is drift.
+- Stage sweep: stage 1 (Q8_0/Q6_K) gives no gain, stage 2 (Q4_K/Q5_K wide) is the
+  win, stage 3 adds nothing. Ship stage 2.
+- Prefill lead handed to iter13 from the ubatch traces: `concat_non_cont` costs
+  12.5x for 2x the rows and the IQ4_XS 32-column tile 3.9x, while the dense MoE
+  tile improves 25 %/token. Upstream PR #28303 (Casten-Wang, RDNA3.5 tiled
+  transpose for F32 concat) is the prior art for the first half.

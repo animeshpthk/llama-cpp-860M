@@ -10,37 +10,12 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 _State 2026-12-14: `_fq` measured and accepted pending one prefill pair; iter13
 (prefill ub scaling) planning; benchmarks deliberately deferred (suite ~hours)._
 
-## 0. Ship `_fq` (decode) — blocked only on one measurement
+## 0. `_fq` shipped (2026-12-14)
 
-Measured 2026-12-14, `src/llama-fq` @ `14c8f565c` + port, gate
-`GGML_CUDA_MMVQ_FQ=0` vs `2`, 3 order-reversed rounds, `-r 5`:
-
-| depth | off | on | delta |
-|---|---:|---:|---:|
-| 8K | 20.38/20.41/20.61 | 22.55/22.40/22.51 | **+9.9 %** |
-| 16K | 20.12/20.19/20.12 | 22.22/22.28/22.35 | **+10.6 %** |
-| 64K | 18.68/18.66/18.75 | 20.26/20.27/20.07 | **+8.0 %** |
-
-Numerics **bit-exact**: `ppl --ub 1 --ctx 12288` reads 6.3359 ± 0.10017 on both
-arms with identical per-chunk values. Mechanism proven by trace: `quantize_q8_1`
-57 946 → 20 595 launches, kernels/token 2204 → 1912, matvec mean 75.9 → 68.2
-µs/call. Evidence `results/TUNING-PLAN-iter12.md` + `results/runs/fq-*`.
-
-- [ ] **Blocked on**: reversed 16K prefill pair + one 64K pair (in flight,
-      `fq-16r-*`, `fq-64-*`). Prefill declines by construction here, so the bar
-      is "within noise", not a win.
-- [ ] Then ship: apply `/tmp/opencode/fq-port.diff` (930 lines, 4 files, applies
-      clean to `src/llama-fork-dual`), build, `patches/hip-mmvq-fq-rdna35.patch`
-      + `patches/manifest.tsv` row (`no-pr`; prior art is strix's `_fq`, not an
-      upstream PR), `patches/series`, HISTORY entry.
-- [ ] **Ship stage 2 only** (`GGML_CUDA_MMVQ_FQ=2`): stage 1 measured 20.02
-      (no gain over 20.12 off), stage 3 22.12 (no gain over stage 2).
-- [ ] **Revert `GGML_HIP_NO_MMQ_WMMA`** from `common.cuh` before committing —
-      E4 says on/off is a wash (64K 266.96/265.41 vs 275.38/266.42, tg 20.29/20.91
-      vs 20.25/20.36). Do not carry a dead knob.
-- [ ] Decide later whether the kernel itself (not the gate) is worth proposing
-      upstream: it is RDNA3.5-gated and derived from strix, so it would be a new
-      patch, not a rebase of someone else's PR.
+`fb7c8e979`, `patches/hip-mmvq-fq-rdna35.patch`, manifest row `no-pr`, stage 2
+(`GGML_CUDA_MMVQ_FQ=2`). Decode +9.9 / +10.6 / +8.0 % at 8K/16K/64K, bit-exact,
+prefill null. Details in `bench/docs/STACK.md` §8 and `HISTORY.md`. Benchmarks
+refresh (bottom of this file) still owes the full-suite rows.
 
 ## 1. Decode — the stack, measured as one unit with leave-one-out
 
