@@ -40,7 +40,7 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
 | tree | role |
 |---|---|
 | `llama-swap/bench/direct/src/llama-fork-dual` | **the measured build** — series on the old base; being rebased |
-| `llama-swap/bench/direct/src/llama-upstream-dual` | stock reference — **must be moved to the same new base before the refresh** |
+| `llama-swap/bench/direct/src/llama-upstream-dual` | stock reference, rebuilt 2026-12-14 at `330962f16d` (detached HEAD, same base as the fork): `llama-bench` sha256 `80cbe0fd…cb726`, `libggml-hip.so` `c60d5840…a67808e` (shared libs: the HIP code is in the .so, not the launcher) |
 | `llama-swap/bench/direct/src/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 | `gitclones/igpu-build` | scratch worktree of `igpu_update.sh` (kept on a failed apply) |
 
