@@ -1017,6 +1017,12 @@ def main() -> None:
     p.add_argument("--tokens", type=int, default=512)
     p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
     p.add_argument("--env", action="append", metavar="K=V")
+    p.add_argument(
+        "--ub",
+        type=int,
+        default=0,
+        help="compute ubatch (-ub); 0 = binary default (512)",
+    )
 
     o = sub.add_parser("op", help="test-backend-ops perf")
     o.add_argument("tag")
