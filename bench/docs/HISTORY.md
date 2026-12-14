@@ -1179,3 +1179,20 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
   12.5x for 2x the rows and the IQ4_XS 32-column tile 3.9x, while the dense MoE
   tile improves 25 %/token. Upstream PR #28303 (Casten-Wang, RDNA3.5 tiled
   transpose for F32 concat) is the prior art for the first half.
+
+## 2026-12-14 — the engram is lazy-mmap, not an anonymous `-ot` buffer
+
+The perplexity `-ub` cap was recorded with a mechanism: "the 20.7 GiB
+`per_layer_token_embd` is an anonymous CPU buffer (`-ot`), leaving ~9 GiB of
+headroom". The mechanism is wrong. `TENSOR_READ_LAZY` is in this base
+(`llama-model-loader.h:70`), `llama-model.cpp:2015` marks the PLE tensor, and the
+harness runs `-lm mmap -lzm on`, so the tensor is read on demand out of the
+mapped file and the loader says so: `per_layer_token_embd.weight (size = 20752
+MiB) lazy read enabled`, `enabling prefetch for 'per_layer_token_embd.weight'`.
+It costs reclaimable page cache, not RSS, and `-ot per_layer_token_embd=CPU` is
+ignored for lazy tensors (`lazy_read::buft()` forces the host buffer).
+
+Consequence: the 2026-12-14 `-ub 2048` global OOM was *anonymous* memory (KV plus
+the packed 4-sequence batch working set), not the engram. The rule (stay at
+`-ub 512`) is unchanged because it rests on that measurement, but the budget
+reasoning behind it is withdrawn. `AGENTS.md` and `bench/HANDOFF.md` updated.

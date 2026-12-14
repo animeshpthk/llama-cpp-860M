@@ -81,10 +81,12 @@ moved on 2026-12-14. The published matrix above is current for what it covers;
 the HIP decode column is the 8-patch build.
 
 *Gotchas*: perplexity stays at `-ub 512`; the engram (`per_layer_token_embd`,
-20.27 GiB Q8_0) is **file-backed via mmap, not anonymous RAM** — `AGENTS.md`'s
-"anonymous CPU buffer" wording predates that and needs one RSS check before it
-stays; `run0` cannot exec scripts under `/var/home`; a bundle must not contain
-`libggml*`; traces cap at 16384.
+20.27 GiB Q8_0) is **lazy-mmap, not an anonymous buffer** — confirmed 2026-12-14
+from the loader log (`... (size = 20752 MiB) lazy read enabled`, `enabling
+prefetch`), so it is reclaimable page cache and `-ot per_layer_token_embd=CPU`
+is ignored for it; the `-ub 2048` OOM therefore ate anonymous memory, cause
+not yet re-derived. `run0` cannot exec scripts under `/var/home`; a bundle must
+not contain `libggml*`; traces cap at 16384.
 
 Facts that are easy to re-derive wrongly:
 

@@ -128,12 +128,18 @@ Do **not** invent a benchmark script per question. That is how we ended up with
      (mean 0, max ~4.3e-5, top-p 100%); q4_1/q5_1 may differ by 1 ulp. A
      full-vocab 16K sparse KLD needs a streaming/per-batch tool patch; do not
      use a top-k approximation.
-   - **Ubatch cap on perplexity.** The 20.7 GiB `per_layer_token_embd` is an
-     anonymous CPU buffer (`-ot`), leaving ~9 GiB of headroom on this 30 GiB host.
-     Keep perplexity at `-ub 512`: `-ub 2048` with the packed 4-sequence batch
-     (the default `-b 2048` over `-c 512`) raised the working set enough to trip a
+   - **Ubatch cap on perplexity.** Keep perplexity at `-ub 512`: `-ub 2048` with
+     the packed 4-sequence batch (the default `-b 2048` over `-c 512`) tripped a
      **global OOM** on 2026-12-14 (the OOM killer took sway, waybar, tuned; the
      `amdgpu_vm_validate` errors in the log are consequences, not a GPU hang).
+     The 20.7 GiB `per_layer_token_embd` is **not** the reason and is **not** an
+     anonymous CPU buffer: it is read lazily from the mmap'd file
+     (`TENSOR_READ_LAZY`, `-lzm on`; the loader logs
+     `per_layer_token_embd.weight (size = 20752 MiB) lazy read enabled` and
+     `enabling prefetch`), so it costs reclaimable page cache rather than RSS, and
+     `-ot per_layer_token_embd=CPU` is ignored for it. The headroom the OOM ate
+     was anonymous (KV plus the packed batch working set); the exact split has not
+     been re-derived, so the cap stands on the measurement, not on a budget.
    - **Chunk-path numeric check.** A change inside the chunked GDN prefill is
      gated on `n_tokens >= 256`, but the standard `-c 512 --chunks 4` KLD shape
      packs 4 sequences of 128 tokens (`n_seq = -b/-c`), so it never exercises the

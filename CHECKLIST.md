@@ -148,16 +148,6 @@ throughput and an equality check are the gates, not KLD.
 - [ ] Consider a `-r` default of 5 for the suite arms (currently 3 for `b`,
       5 for `suite`), so single arms stop needing the flag.
 
-- [ ] **Engram residency: source says lazy mmap, `AGENTS.md` says anonymous
-      `-ot` buffer.** The harness passes `-lm mmap -lzm on`, and upstream
-      `src/llama-model-loader.h:70` (`TENSOR_READ_LAZY`) plus
-      `llama-model.cpp:2015` mark `per_layer_token_embd` lazy, so it is
-      file-backed and read on demand — `-ot per_layer_token_embd=CPU` is
-      redundant for it (`lazy_read::buft()` forces the host buffer anyway).
-      Confirm with one cheap run: sample `RSS` (and `smaps_rollup` file/anon
-      split) during a `pp1`, expect ~19 GB resident, not ~39 GB. Then fix the
-      `AGENTS.md` wording, and re-derive what actually OOMed at `-ub 2048`.
-
 ## 6. Upstreamables — one `pr/<name>` branch each
 
 | patch | class | action |
