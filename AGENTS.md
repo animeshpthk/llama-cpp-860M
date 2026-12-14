@@ -212,6 +212,19 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    update `BENCHMARKS.md` and the headline table in `README.md` in the same
    session: number, date, tag/base, flags. A stale row is a bug, not a TODO.
 
+10. **Upstream PR/issue numbers belong in docs, not in commit messages.**
+    GitHub backlinks `#<n>` from commit messages into the PR/issue timeline, so a
+    local commit that merely mentions someone's PR shows up as a cross-reference
+    on their thread. Reference upstream work in a document instead, and write it
+    plainly as `#<n>` — the one doc that tracks our own merges is
+    `bench/docs/UPSTREAMED.md`. Same reasoning for `@user`: never mention a
+    maintainer from this repo's history.
+
+11. **Memory saved counts when it is not small.** A change that is bit-exact,
+    strictly removes work, and returns **≥100 MB** of GTT/VRAM is worth carrying
+    even when its speed effect is below the bar: it is a slot, a context step, or
+    an ubatch at a pool where all three are scarce. Below 100 MB it is a rounding
+    error and the speed evidence has to stand on its own.
 
 ## Layout
 

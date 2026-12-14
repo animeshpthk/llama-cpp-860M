@@ -7,10 +7,11 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-15: iter14 (decode A1 — q8_0 K/V in the sparse tile) reviewed and
-**accepted**, matrix running; A1 ships as patch 9 if it holds. **Decode is
-capping out**; the plan is **prefill (iter15) first, multi-stream serving after**.
-Benchmarks deliberately deferred (§10)._
+_State 2026-12-15: iter14 (decode A1) **measured** — +2.1 % at 8K, +1.2 % at 16K
+and 64K, 18/18 estimates non-negative; accepted on consistency + work removed +
+memory (AGENTS rule 11), with the trace/numerics/GTT chain still running. **Decode
+is capping out**; next is **prefill (iter15)**, then multi-stream serving.
+Benchmarks deferred (§10)._
 
 ## 0. Shipped
 
@@ -28,13 +29,30 @@ Pending as patch 9: **A1** (`GGML_CUDA_FA_SPARSE_QUANT_KV`) — see §1.
 the 102 measured**, non-matvec 8.1 ms. Every matvec is depth-flat (ratio 1.00
 8K→16K), so there is no locality win to chase: 1 MB of L2 against 3.4 GB/token.
 
-- [x] **A1 — q8_0 K/V read in the sparse tile** (removes the
-      `k_get_rows`+`dequantize_block_q8_0_f16` pair, 20 calls/token, 1.077 ms flat
-      = 2.4 %). Reviewed and **accepted**; diff 5 files +340/−31 + 8 generated TUs.
-      Numeric claim comes only from `ppl --ub 1 --ctx 12288` full digits — NOT from
-      `4536/4536`, which is a 5e-4 NMSE-vs-CPU check. Pre-registered: enabling the
-      gate also drops the whole-cache f16 scratch (**≈336 MB at 16K, ≈1.34 GB at
-      64K**), so a 64K delta above 2.4 % is the scratch, not the kernel.
+- [x] **A1 — q8_0 K/V read in the sparse tile.** Reviewed, accepted, **matrix
+      done**: 36/36 arms, 3 order-reversed rounds, 8K/16K/64K, 2 single-axis
+      pairings.
+
+      | depth | range over 6 estimates | pooled | non-negative |
+      |---|---:|---:|---:|
+      | 8K | +1.37 … +3.24 % | **+2.09 %** | 6/6 |
+      | 16K | −0.50 … +2.28 % | **+1.17 %** | 5/6 |
+      | 64K | +0.00 … +2.47 % | **+1.18 %** | 6/6 |
+
+      The shipped-configuration pairing never went negative at any depth. The
+      `_fq` control reproduced at **+8.5…9.6 %** in every round, which is what
+      certifies the session. The effect does **not** grow with depth, so nothing
+      here looks like scratch pressure.
+
+      **Decision (owner, 2026-12-15): keep and ship.** Consistent up, strictly
+      removes work (20 conversions + 40 launches per token), and by AGENTS rule 11
+      a bit-exact patch returning **≥100 MB** of GTT is worth carrying on its own.
+      Still owed before the verdict is written: the trace pair
+      (`dequantize_block_q8_0_f16` **absent**, not reduced), `ppl --ub 1 --ctx
+      12288` in full digits (this, not `4536/4536`, is the bit-exactness
+      evidence), and the 128K off/on pair with 1 Hz `mem_info_gtt_used` — which
+      decides whether the freed scratch is one buffer (~134 MB, still worth it) or
+      all ten sparse layers (~1.34 GB).
 - [ ] **After A1 there is no ≥2 % decode kernel item left.** The survivors are
       sub-bar and recorded, not shipped: `_fq` at k=4096 (ceiling 0.3–1.0 %; **A2
       was never implemented** — `MMVQ_FQ=4` clamps to stage 0), norm-in-matvec
