@@ -40,6 +40,11 @@ Before starting:
   either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
   committed once by a `git add -A`.
 - `pgrep -af "[l]lama-bench|[l]lama-perplexity|[r]ocprofv3"` must be empty.
+- `tuned-adm active` must say `gpu-first`, and `/sys/firmware/acpi/platform_profile`
+  must be `performance`. Do not assume it: on 2026-12-14 the daemon had been
+  OOM-killed for ten hours and `tuned-adm active` failed at session start (the
+  profile was sticky, so the arms stayed comparable, but only by luck). If the
+  daemon is down, start it and record that you did.
 - No CPU-heavy work may run during the session (build, `llama-quantize`, xz):
   the APU shares one 65 W budget between cores and CUs. `run.py` refuses when it
   sees one; if it does, report it instead of setting `BENCH_ALLOW_BUSY`.

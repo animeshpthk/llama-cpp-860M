@@ -7,8 +7,9 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-14: `_fq` is shipped as patch 8 (`fb7c8e979`); iter13 (concat tile,
-PR #28303) is the next implementation; benchmarks deliberately deferred._
+_State 2026-12-14: `_fq` is shipped as patch 8 (`fb7c8e979`); iter13 (concat tile)
+was rejected and deleted — prefill at `-ub 512` has no remaining ≥2 % item; **iter14
+(decode stack, §1) is planning**; benchmarks deliberately deferred._
 
 ## 0. `_fq` shipped (2026-12-14)
 
