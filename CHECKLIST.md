@@ -13,6 +13,34 @@ memory (AGENTS rule 11), with the trace/numerics/GTT chain still running. **Deco
 is capping out**; next is **prefill (iter15)**, then multi-stream serving.
 Benchmarks deferred (§10)._
 
+## Overnight order (owner, 2026-12-14) — do these in order, then stop
+
+1. **Finish iter14**: the `ppl --ub 1` pair, the null KLD and the 128K GTT. If the
+   numbers hold, A1 ships as **patch 9** (patch file + manifest row + series entry
+   + STACK + HISTORY, per AGENTS rules 5 and 9).
+2. **Rebase before measuring** — *inserted as a prerequisite, not requested*:
+   #34371 merged upstream, so the next build is current upstream + 7 + A1, and the
+   bench refresh must not be measured on a base that still lacks a merged patch.
+   Only proceed if `igpu_update.sh` replays clean; the Vulkan "vs upstream" deltas
+   will shrink by construction.
+3. **iter15 prefill**: `J = 32` op-level (10 min) → if ≥1.8×, `-ub 1024` e2e →
+   expert-tile access pattern (§3a).
+4. **Bench refresh** — full suite, `-r 5`, after the expert-tile work. Update
+   `BENCHMARKS.md`, the README headline and the HANDOFF table in the same session,
+   including the 128K decode row.
+5. **Multi-stream serving** (§6): the server-mode harness entry first (it is the
+   prerequisite, so it belongs to this step, not to step 6), then the 4-arm
+   `-np` × `-kvu` × prefix matrix.
+6. **Harness leftovers** (§7): `mmproj.py` with `package_busy()`, `run.py p` on
+   models without an indexer, the `-r` default.
+7. **Final benchmark**: multi-stream throughput rows.
+8. **Stop.** Update HANDOFF/CHECKLIST and leave the state reviewable. No new
+   iterations, no new targets.
+
+Failure policy for the stretch: if a measurement fails or a gate refuses, record it
+verbatim, mark the arm compromised if another job overlapped, and continue with the
+rest — do not re-plan around it.
+
 ## 0. Shipped
 
 Series is **7 patches** (the Vulkan FA KV dequant+transpose merged upstream —
