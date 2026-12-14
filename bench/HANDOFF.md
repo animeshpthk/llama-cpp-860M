@@ -7,8 +7,11 @@ Updated **2026-12-14**. Entry point after a context compaction. Read this, then
 ## Compaction state (2026-12-14, final)
 
 **Start here.** `CHECKLIST.md` is the scratchpad. **§2a (GDN chunk-prefill
-fusion) was attempted and rejected on performance** (below), so the next target
-is **§2c producer-side quantization**; §3 decode tuning is open but no longer
+fusion) was attempted and rejected on performance**, and **§2c stage A
+(producer-side q8_1, #34122) was measured and reverted: Qwen4 has no eligible
+graph edge**. §2c for Qwen4 is stage B only (`dsv4_hc_pre`, ~1.1-1.4 % ceiling,
+head-of-chain risk); the next candidate to plan is **§2b (norm + scalar
+folding)**, re-ranked after iter10. §3 decode tuning is open but no longer
 urgent. Work runs through the project-local loop agents in `.opencode/agents`
 (planner -> implementer -> reviewer -> tester), not improvised: the tester is
 the only GPU owner.
@@ -68,6 +71,20 @@ the chunk path, and matches `rms_norm_f32`'s sum order; strix has the chunk
 version via an override map plus the output norm. Evidence and the next attempt's
 shape: `results/GDN-CHUNK-FUSION-2026-12-14.md`. The work was reverted; the
 worktree is clean at `14c8f565c`.
+
+*§2c stage A rejected* (2026-12-14). Ported upstream #34122 (norm·w writes the
+q8_1 rows for the MMVQ matmuls, gate `GGML_CUDA_CONVERT_SCRATCH`, 7 files,
++333/−19, applies cleanly). Measured on Qwen4: `tg128` 8K −0.2 %, 64K −0.8 %,
+16K null-check −0.2 %, `ppl --ub 1` identical to 4 dp. The trace showed the
+emitter **never launches**: hyper-connection and PLE norms merge `n_embd × hc`
+into one row (matcher needs equal `ne0`, 5120 vs 20480) and the GDN gated norm
+has a `SIGMOID` between norm and mul, so adjacency fails; kernel counts are
+identical and `quantize_q8_1` is 58 509 in both arms. Re-screened on the
+qualifying topologies: `gemma4` and `qwen35moe` do launch it (2281 / 2029 calls)
+and cut MMVQ quantize launches per token 236→90 / 311→120, with `tg128@8K`
++2.7/+1.1 % and +6.1/+0.7 % over two order-reversed rounds. Not carried: a no-op
+on the published model costs rebase burden; #34122 is tracked upstream. Evidence
+`results/Q8-PROD-QUANT-2026-12-14.md`.
 
 *KLD shape per path*. Standard gate `-c 512 --chunks 4`. A path gated on
 `n_tokens >= 256` is invisible to it (`-b/-c` packs 4 sequences of 128): use

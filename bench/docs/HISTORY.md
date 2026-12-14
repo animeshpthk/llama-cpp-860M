@@ -1123,3 +1123,35 @@ ROCBLAS-CEILINGS, ROCM-ISSUE-DRAFT) - that is expected for a record.
   implementation and benchmarked before a reviewer accept. The contract in
   `bench/docs/TUNING-ROLES.md` is now also encoded as skills/agents so the next
   iteration starts from a plan and a fresh-context review.
+
+## 2026-12-14: iter10 producer-side q8_1 (#34122) - no effect on Qwen4, real on gemma4/qwen35moe
+
+- Planned §2c through the loop (planner -> implementer -> reviewer -> tester).
+  Prior art verified: #34122 (am17an, +333/-19, 7 files), #33426 (draft, +1315,
+  no prefill number), #30489 (GLU into q8_1). #34122 applies cleanly on
+  `14c8f565c` and is self-gated (`GGML_CUDA_CONVERT_SCRATCH`, default on).
+- Split the iteration: stage A = port #34122 verbatim (norm*w -> q8_1 for MMVQ,
+  decode only), stage B = our MMQ emitters (`dsv4_hc_pre` + shared copy). The
+  reviewer accepted the code and caught four measurement-contract errors in the
+  plan (wrong gate name -> both arms identical; prefill arms null by construction
+  because the reservation is 8 rows and MMVQ needs ne11 <= 8; a census arm that
+  did not exist; accept criterion had to be the decode branch).
+- Measured on Qwen4 (8K/64K tg, 16K pp null-check, ppl --ub 1): paired deltas
+  -0.2 % / -0.8 % / -0.2 %, PPL identical to 4 dp. The trace showed why: the
+  emitter instantiation never runs, per-ubatch kernel counts are identical, and
+  `quantize_q8_1` is 58509 in both arms. Qwen4 has no eligible edge - the
+  hyper-connection and PLE norms merge `n_embd x hc` into one row (ne0 5120 vs
+  20480) and the GDN gated norm has a sigmoid node between norm and mul.
+- Re-screened on the qualifying topologies: gemma4 (Gemma4-26B-A4B) and
+  qwen35moe (Groot-19B-A3B) both launch the convert instantiation (2281 / 2029
+  calls) and cut MMVQ quantize launches per token 236->90 and 311->120. Decode
+  `tg128@8K`: gemma4 +2.7/+1.1 % (two order-reversed rounds), groot +6.1/+0.7 %
+  (its second off round read 6 % high, so magnitude uncertain). Reproduces
+  #34122's 266->90 and 311->120.
+- Decision: revert stage A (a no-op on the published model does not ship), track
+  #34122 upstream, keep the mechanism evidence in
+  `results/Q8-PROD-QUANT-2026-12-14.md`. §2c for Qwen4 is stage B only, ceiling
+  ~1.1-1.4 % with the head-of-chain risk that sank 2a.
+- Harness bug found: `run.py p` on models without an indexer exits 0 and writes
+  a header-only trace file (`trace_bins.py` cannot cut bins); recorded in
+  CHECKLIST.

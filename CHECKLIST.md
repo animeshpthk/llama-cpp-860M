@@ -19,8 +19,12 @@ ceiling (43 %), so it is instruction/launch bound, not bandwidth bound
 (`results/MEMORY-BW-SOURCES-2026-12-13.md`).
 
 - [ ] 2b. Norm + scalar folding: `rms_norm_f32` + `k_bin_bcast` into consumers.
-- [ ] 2c. Producer-side quantization: `quantize_mmq_q8_1` (329 launches/ubatch)
-      folded into the op that writes the activation. ~2-3 %, also helps decode.
+- [ ] 2c. Producer-side quantization, **stage B only**: an emitter on
+      `dsv4_hc_pre` (`mixed`, `ne0 = n_embd`, read directly by 4-5 matmuls per
+      layer) writing one shared q8_1 copy. Stage A (upstream #34122, norm·w) was
+      ported, measured and reverted: Qwen4 has no eligible edge
+      (`results/Q8-PROD-QUANT-2026-12-14.md`). Needs its own plan; the emitter
+      sits at the head of the layer chain, so it carries the §2a risk.
 - [ ] 2d. f16->f32 conversion pairs (`convert_unary_cont_vec4`, 88 launches/ub).
 - [ ] 2e. `cpy_scalar` / `mm_ids_helper<8>` bookkeeping. Low value.
 - [ ] 2f. Does Vulkan need any of these rules? `fusion.cu` is CUDA/HIP only.
@@ -67,6 +71,10 @@ Only generic changes get a branch; device-specific tuning stays in the series.
 - [ ] Track issue **#17726** (rocBLAS/hipBLASLt gfx1152 f32 GEMM); no local action.
 - [ ] Prune worktrees/branches a doc does not reference (12 `src/llama-*` + arms).
 - [ ] `results/logs/` is legacy; new runs go to `results/runs/<TAG>/`.
+- [ ] `run.py p` silently succeeds on models without an indexer: `trace_bins.py`
+      prints `no indexer calls: cannot cut ubatch bins`, `run.py` still exits 0
+      and writes a header-only `trace-*.txt` (hit on `gemma4`/`qwen35moe`,
+      2026-12-14). Make it fail loudly or fall back to gap-based binning.
 - [ ] **iter5.5 Vulkan SoA gather** (never started): 272 B q8_0 row, SoA so `qs`
       is 16 B aligned; attacks gather *instruction* cost. Gate on its E0
       diagnostic (plain load instead of `dequantize4`) before writing anything.
