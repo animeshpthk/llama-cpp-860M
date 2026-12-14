@@ -9,7 +9,8 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 
 _State 2026-12-14: `_fq` is shipped as patch 8 (`fb7c8e979`); iter13 (concat tile)
 was rejected and deleted — prefill at `-ub 512` has no remaining ≥2 % item; **iter14
-(decode stack, §1) is planning**; benchmarks deliberately deferred._
+(decode stack, §1) is in Step 0** — two decode traces before any code, because the
+K/V-conversion cost the plan rests on is attributed three ways in our documents; benchmarks deliberately deferred._
 
 ## 0. `_fq` shipped (2026-12-14)
 
