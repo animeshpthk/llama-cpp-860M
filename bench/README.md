@@ -132,7 +132,9 @@ a row. `results/logs/` is legacy and should not grow.
 | `prefill_ab.py`, `decode_bench.py`, `kv_kld.py` | legacy server-driven arms (prefill append, decode, KV-type KL) |
 | `ppl_multi.py`, `ppl_pairs.py`, `analyze.py` | paired PPL over short runs, KV PPL table, run summaries |
 | `quality_tasks.py` | task-level quality probes (NIAH), not gates |
-| `host/` | TuneD profile and the exact power/CPU state the numbers assume |
+| `sample_corpus.py` | corpus sampler (recorded seed) |
+| `tools/full_suite.py`, `tools/build_peak_ops.sh` | suite helper and peak-op measurement build |
+| `host/` | TuneD profile (`gpu-first/tuned.conf`, `gpu-first/cpu-cap.sh`) and the exact power/CPU state the numbers assume |
 | `docs/`, `results/` | method + references, one-file-per-question evidence |
 
 ## Style

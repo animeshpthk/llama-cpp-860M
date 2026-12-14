@@ -3,8 +3,7 @@
 Updated **2026-12-14**. After a compaction, read this, then `CHECKLIST.md` (open
 work). Everything else has an owner: `BENCHMARKS.md` numbers, `bench/docs/STACK.md`
 patches, `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
-traps, `bench/docs/TUNING-ROLES.md` loop contract, `bench/HISTORY` +
-`bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+traps, `bench/docs/TUNING-ROLES.md` loop contract, `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 ## Where we are
 

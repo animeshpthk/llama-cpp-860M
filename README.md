@@ -48,16 +48,21 @@ Source worktrees live in `src/` and are separate from `main`.
 
 `patches/series` (applied in order by `bench/igpu_update.sh`):
 
-1. `vulkan-fa-kv-dequant-transpose.patch` — PR #34371, dequant+transpose fast
-   path for Q5_1/Q5_0/Q4_1/IQ4_NL KV (one shared shader, f16 clamp)
-2. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout (host gate,
+1. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout (host gate,
    issue #33836)
-3. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-4. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+2. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+3. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
    non-replay HIP launches
-5. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
-6. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+4. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
+5. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
    +4.8 % at 16K, +4.0 % at 64K)
+6. `hip-fa-decode-tile-rdna35.patch` — quantized decode takes the sparse tile at
+   GQA 8 on RDNA3.5 (depth-scaling)
+7. `hip-mmvq-fq-rdna35.patch` — fused activation quantize in the matvec
+   (decode +9.9 / +10.6 / +8.0 %)
+
+The Vulkan dequant+transpose fast path merged upstream (`51071835c`, see
+`bench/docs/UPSTREAMED.md`) and is no longer carried.
 
 ## Build
 

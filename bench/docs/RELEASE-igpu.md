@@ -16,17 +16,19 @@ upstream/master
 
 The patch series (`patches/series`), applied in order:
 
-1. `vulkan-fa-kv-dequant-transpose.patch` — PR #34371, dequant+transpose fast
-   path for Q5_1/Q5_0/Q4_1/IQ4_NL KV (one shared shader + f16 clamp; squashed,
-   the first commit's per-type shader edits were superseded by the refactor)
-2. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout, issue #33836
-3. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-4. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+1. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout, issue #33836
+2. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+3. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
    non-replay HIP launches
-5. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
+4. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
    masking-kernel rewrite (exact: 4K KLD max 4e-6, 8K PPL identical to dense)
-6. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+5. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
    pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
+6. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
+7. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
+
+The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
+removed from the series (`bench/docs/UPSTREAMED.md`).
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch
@@ -145,7 +147,6 @@ Previous tags stay pushed. `git checkout igpu-<old>` reproduces the old release;
 
 ## Open items
 
-- PR #34371 is open: if the review changes it, regenerate
-  `vulkan-fa-kv-dequant-transpose-*.patch` from the new head and bump the
-  release tag. Never track `kv/fastpath` by branch name.
+- PR #34371 merged as `51071835c` (2026-12-14); its patch is gone from
+  `patches/`. Never track `kv/fastpath` by branch name.
 - Pin the CI ROCm image once a tag with gfx1152 support is confirmed.
