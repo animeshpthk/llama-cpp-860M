@@ -53,8 +53,13 @@ Method: one binary, all gates on, then **one leave-one-out arm per candidate**
 only if its marginal effect is >= 2x the paired sd with a stable sign. KLD per
 numeric change, then the stack; bit-exact changes (`_fq`) need none.
 
-MTP speculative decode was considered and rejected on memory: the head is small
-but the draft context/KV and batch growth do not fit the 22.35 GiB pool.
+**MTP is back on the table** (2026-12-14, code check): the draft context is
+filtered to the MTP block alone (`llama-model.cpp:3502`), so its KV is one layer
+(~8.9 MB at 16K, ~71 MB at 128K) with no recurrent state, and the head is 6
+tensors / 8.7 MB already Q5_K in the file. The earlier "rejected on memory" was
+wrong. Next: measure acceptance as shipped (`llama-cli --spec-type draft-mtp`),
+and if it is poor re-quant **just** the nextn tensors to F16 (+17 MB) before
+judging; t/s needs the server path because llama-bench does not speculate.
 
 ## 2. Fusion as a technique, everywhere (prefill)
 
