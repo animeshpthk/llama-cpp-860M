@@ -267,3 +267,49 @@ around N = 8 (the `n=8` op case is 1.19 TF).
 - [ ] Include: decode 8K/16K/64K stock vs project, the **128K decode row**
       (probe exists: 15.65/16.27 t/s r=1), prefill at 0/16K/64K/128K, and — once
       §6 exists — one `-np` aggregate row.
+
+## 11. NPU offload (Zest) — separate track, queued after the overnight run
+
+Assessment 2026-12-14. [Cyronius/zest](https://github.com/Cyronius/zest) (MIT) is
+an out-of-tree ggml backend for the Ryzen AI NPU: registers `XDNA0` as an IGPU
+that shares Vulkan's buffer type and claims large-batch `MUL_MAT` + nearby ops
+(`-dev XDNA0,Vulkan0 -ts 0,1`; pinned to llama.cpp b12109). **Vulkan path only** —
+it cannot sit next to HIP, so it is orthogonal to the 8-patch HIP series; the
+llama-swap serving path is Vulkan, which is where it would fit if anywhere.
+
+- Host has the NPU: `c3:00.1 Strix/Krackan/Krackan2/Strix Halo NPU (rev 20)`,
+  `/dev/accel0`, `amdxdna` loaded on 7.3.8-300. **XRT is not installed**
+  (`xrt-smi` absent; Fedora/secureblue is not in their documented distros) and
+  `ulimit -l` is 8 MB (needs `memlock unlimited` for the user/service). Krackan
+  Point is explicitly untested by the author.
+- Limits for Qwen4-35B-A3B: no `MUL_MAT_ID` → expert step stays on GPU; claims
+  only batch ≥ 1024 (`-ub 2048`, we ship 512); NPU keeps its own BFP16 copy
+  (~9 bits/weight, ~1.1 GB per B params) of every claimed weight on top of the
+  19.1 GiB model on a 30 GiB / 22.35 GiB GTT box; `ZEST_WEIGHTS=quant` only
+  halves Q4_K copies (Qwen4 is IQ4_XS). Ledger at `pp2048@16K` (`-ub 512`):
+  dense non-expert matmuls 32 % are the only broad claimable block; attention
+  25 %, experts 14 %, GDN 7 % stay GPU. Their MoE results ranged 0.88–1.31×
+  (Strix Halo: slightly slower; Strix Point: file-dependent), but their GPU is
+  16 CU to our 8 CU, so the NPU/GPU ratio is more favourable here — measure.
+- Numerics: NPU math is BFP16 (8-bit blocks); their KLD vs GPU alone is
+  0.001–0.010 dense and 0.005–0.037 MoE (top-token ~94–98 %). That **fails our
+  routine gate** (mean KLD 0.000000 / top-p 100 %, resolution 0.0114 / 2.5 %) and
+  is a bigger numeric change than the requant the owner blocked → only an
+  opt-in profile with explicit owner sign-off, never default.
+- Probe before any integration (after the overnight order, not during it):
+  1. Try building the plugin against our tree's ggml headers (set `GGML_HEADERS`
+     to `llama-fork-dual/ggml`; source is MIT, API version check is
+     `GGML_BACKEND_API_VERSION`). If drift from b12109 is large, fall back to
+     their pinned b12109 Vulkan release for a pure NPU capability probe.
+  2. Install XRT + `amdxdna` plugin on Fedora; `xrt-smi examine`; raise memlock.
+  3. `llama-bench -dev Vulkan0,XDNA0 -ts 0,1 -ub 2048 -b 2048 -pp 2048 -n 0`
+     paired vs Vulkan alone on Qwen4 (same-binary order-reversed), with
+     `ZEST_TRACE=1` and `ZEST_MAX_COPY_GB` tried at 1/2/4 GB inside the 27G
+     scope; record how many layers/weights fit, claimed-op share, and
+     `ZEST_SPLIT=0` vs `on`. Run the harness check (`run.py` refuses busy
+     package) and same-batch pairing as usual.
+  4. KLD at the same config to quantify the drift; owner decides if an
+     "NPU-assisted prefill" profile is acceptable.
+- Kill criteria: XRT/plugin cannot be brought up in reasonable time; budget fits
+  0 layers or OOMs; paired prefill gain < 2 % on Qwen4; or the owner rejects the
+  KLD drift. If it wins, add a named `bench/` entry rather than ad-hoc flags.
