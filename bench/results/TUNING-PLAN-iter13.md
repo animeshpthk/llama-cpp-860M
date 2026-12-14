@@ -1,3 +1,9 @@
+> **OUTCOME (2026-12-14): rejected, diff deleted.** The tile is −1.4…−5.9 % at
+> `-ub 512`, −9.0 % at `-ub 1024`; it admits 1 of 31 calls per ubatch and is 1.7×
+> on that call. The attribution below (concat = 57 % of the ubatch penalty) came
+> from the pre-`_fq` trace and does not reproduce. See
+> `results/CONCAT-TILE-2026-12-14.md`.
+
 # TUNING-PLAN iter13 — why prefill gets slower with a larger ubatch, and what to fix
 
 Scope note: the trace has already narrowed this to **one mechanism** (a copy) plus

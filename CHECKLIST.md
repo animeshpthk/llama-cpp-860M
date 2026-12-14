@@ -58,40 +58,34 @@ is ≥ 2× the paired sd with a stable sign; KLD per numeric change.
       line; on 20.51 vs off 20.31), so the residual per-launch gap is GPU-side and
       only kernel-count reduction helps.
 
-## 2. Prefill — the ubatch scaling anomaly (iter13, implementing)
+## 2. Prefill — what is actually left (iter13 closed, negative)
 
-`pp2048@16K`: 304.7 / 294.7 at `-ub 512`, **227.4 at 1024**, 241.5 at 2048.
-Per-token 3.213 → 3.946 ms at 1024, localised to two kernels while the *dense*
-MoE tile improves 25 %/token:
+`pp2048@16K` on the shipped 8-patch binary: **296.3 t/s** at `-ub 512`, 256.8 at
+1024 (−13.3 %), 241.3 at 2048 (−18.6 %). Per-token 3.408 → 3.712 ms at 1024.
 
-- [ ] `concat_non_cont<uint, 0>` (conv-state concat): 40.7 → **510.9 ms/ub** for
-      2× rows (5.5× per token). Fix by not materialising the concat, if the
-      chunked-prefill equality can be preserved (the §2a history is the warning).
-- [ ] `mul_mat_q<IQ4_XS, 16>` → `<IQ4_XS, 32>`: 236 → **923 ms/ub** for 2× rows.
-      A tile/config problem in `get_config_rdna3_5`, not a new kernel.
-- [ ] Goal: make `-ub 1024/2048` a net win — that is the weight reuse the MoE
-      wants (dense tile already shows −25 %/token at 2× ub). If both are fixed,
-      `pp2048@16K` has real headroom above 300 t/s.
+**The concat was not the problem, and the tile is deleted.**
+`results/CONCAT-TILE-2026-12-14.md` has the evidence: PR #28303's tile is 1.7×
+on the one call per ubatch it admits (not 3×), even perfect coverage caps at
+**1.0 %** of `-ub 512`, and at `-ub 1024` it makes the 30 remaining old-path
+copies 4.8× slower, for **−9.0 %** e2e. The old attribution (concat = 57 % of the
+penalty) came from the pre-`_fq` trace and does not reproduce: the copy is
+0.083 → 0.112 ms/token, **9.5 %** of the +0.304 ms/token gap.
 
-**iter13 plan** (`results/TUNING-PLAN-iter13.md`, 2026-12-14) — adopt, do not
-invent:
-
-- [ ] **Port upstream PR #28303** (Casten-Wang, `HIP: shared-memory tiled
-      transpose for F32 concat on RDNA3.5`, +144/−1, `concat.cu` + tests) behind
-      `GGML_CUDA_CONCAT_TILE=0/1`. It is the measured prior art: +5.54 / +7.79 /
-      +9.92 % `pp2048` at ub 512/1024/2048 on gfx1151 with `tg128` unchanged and
-      272/272 CONCAT tests. Strix carries the same kernel
-      (`concat_transposed_src1_dim0`). Expected here: **+2.3 % at `-ub 512`**
-      (the shipping config, concat 2.9 % of prefill) and ~+13.6 % at `-ub 1024`.
-- [ ] **IQ4_XS `J=32` is a config-row experiment only** — `J=16` is stock
-      upstream and strix's RDNA3.5 table is byte-identical to ours, so there is
-      nothing to port; test a tile-row change, do not write a kernel.
-- [ ] Trap the plan recorded: the standard `-c 512 --chunks 4` KLD packs 4×128
-      tokens, so `src1->ne[0] = 128` and the tiled kernel never fires — gate with
-      `--chunks 1 --ub 512` plus `test-backend-ops -o CONCAT` (memcmp-exact).
-- [ ] Falsifier: if the tiled kernel is **not ≥3× faster** than
-      `concat_non_cont` on the same ubatch, the copy was not the cost (cache
-      interference instead) — stop and re-rank.
+- [ ] **`-ub 512` has no remaining ≥2 % prefill item in the trace.** The largest
+      line is the dense MoE tile, which already improves per token with ubatch;
+      concat 2.4 %; attention/GDN/norm/quantize flat. Treat "prefill is done at
+      `-ub 512`" as the current position until a new profile says otherwise.
+- [ ] **IQ4_XS `J = 32` is the whole ubatch penalty** (0.475 → 0.945 ms/token,
+      +155 % of the net gap). It is iter13's Change B: a config row giving
+      `J = 32` the 256-thread/I = 128 tile instead of the 128-thread/I = 64 one,
+      or capping `J` at 16 for IQ4_XS. Op-level only, target ≥1.8× at
+      `ncols = 32` with no loss at 16. **It cannot move the shipped `-ub 512`
+      number**, so it is only worth doing if larger ubatches are ever wanted —
+      and raising ub is worth 13-19 % today, so the ceiling is a *recovery*, not
+      a gain.
+- [ ] Eliminating the concat (conv reads state + x with an offset) has a **1.0 %**
+      ceiling at `-ub 512` and a §2a failure precedent: not worth the interface
+      change. Do not re-propose without a new profile.
 
 ## 3. Kernel layout and instruction work (math-neutral, no model change)
 

@@ -1196,3 +1196,45 @@ Consequence: the 2026-12-14 `-ub 2048` global OOM was *anonymous* memory (KV plu
 the packed 4-sequence batch working set), not the engram. The rule (stay at
 `-ub 512`) is unchanged because it rests on that measurement, but the budget
 reasoning behind it is withdrawn. `AGENTS.md` and `bench/HANDOFF.md` updated.
+
+## 2026-12-14 — iter13: the concat tile is rejected, and the ubatch story was misattributed
+
+Ported upstream PR #28303 (Casten-Wang, 32x32 LDS-tiled transpose for F32 concat
+on RDNA3.5) behind `GGML_CUDA_CONCAT_TILE`, with the plan's test additions. It is
+a **regression**: same binary, `pp2048@16K`, off->on 296.29 -> 278.91 (-5.87 %),
+on->off 296.67 -> 292.57 (-1.38 %), 64K -0.59 % / -1.36 %, `-ub 1024`
+256.80 -> 233.59 (**-9.04 %**), tg128 unchanged. The sign is negative in both
+orders and both depths, so it is not the noise floor. Deleted, not archived:
+#28303 stays open upstream and is the right shape for a tree where the copy is
+the cost.
+
+Two mechanisms, both from the paired traces in the same session:
+
+- The guard admits **1 of 31** transposed copies per ubatch (39/39 bins at
+  ub 512, 19/19 at 1024; 41 concat calls total = 31 transposed + 10 cont). The
+  plan assumed all 42.6 ms/ub was the pathological pattern.
+- The tile is **1.7x** on the call it does take (0.803 vs 1.374 ms), not the 3x
+  the falsifier demanded and not the 5.5x the PR measured on gfx1151. With all 31
+  calls tiled the ceiling is 0.032 ms/token = **1.0 %** of `-ub 512`, below the
+  2 % bar. At `-ub 1024` the tile makes the 30 remaining old-path calls 4.8x
+  slower (3.70 -> 17.71 ms each) and the ubatch total +16 %; that interaction is
+  unexplained and is the reason not to try a second copy variant.
+
+Corrected attribution (gate-0 traces, shipped binary): the ubatch penalty is
++0.304 ms/token (+8.9 % in the trace, +15.4 % e2e) and **the IQ4_XS J=32
+instantiation is the whole of it** (0.475 -> 0.945 ms/token, +155 % of the net
+delta). The concat is 0.083 -> 0.112 ms/token, 9.5 % of the gap, and 2.4 % of
+`-ub 512`. The plan's 510.89 ms/ub figure (from the pre-`_fq` trace) is 114.87
+ms/ub here, 4.4x smaller, and the ubatch penalty itself shrank from -34 % to
+-13.3 %: `-ub 1024` was 227.4 t/s in that session, 256.80 now.
+
+Correctness was never the problem: 357/357 CONCAT both gate states (incl.
+`state_width 9`, `channels 8192`, `ne[2] 2`, `ne[3] 2`), KLD at the floor on all
+three arms including the history arm (`--ctx 2048 --chunks 1` -0.000011, max
+4e-6, top-p 100 %), chunked-vs-single-shot 7.1085 vs 7.0754. Evidence:
+`results/TUNING-EVIDENCE-iter13.md`, verdict `results/CONCAT-TILE-2026-12-14.md`.
+
+Also this session: `tuned.service` had been OOM-killed since 04:31 (the
+`-ub 2048` perplexity OOM) and was restarted before the matrix; the profile was
+already applied and sticky, so the arms are comparable, but `tuned-adm active`
+must be checked before any future session.
