@@ -1238,3 +1238,22 @@ Also this session: `tuned.service` had been OOM-killed since 04:31 (the
 `-ub 2048` perplexity OOM) and was restarted before the matrix; the profile was
 already applied and sticky, so the arms are comparable, but `tuned-adm active`
 must be checked before any future session.
+
+## 2026-12-14 — #34371 merged upstream, the series drops to 7 patches
+
+`vulkan: add dequant+transpose fast path for Q5_1/Q5_0/Q4_1/IQ4_NL KV cache`
+merged as **`51071835c`** (jeffbolznv, 14:39Z / 20:09 IST), after jeffbolznv and
+0cc4m approved and all 32 CI checks passed. It ran from 2026-12-11 with one
+revision (the per-type shader edits collapsed into a single
+`dequant_transpose.comp`).
+
+Consequences, done immediately in the harness repo: the patch file and its
+`manifest.tsv` row are **deleted** (AGENTS "upstream first"; git history is the
+archive) and `patches/series` drops to **7 patches**. `STACK.md` marks the row
+merged. The worktree rebase is **deferred until the iter14 matrix finishes** —
+the tester is measuring on the current build, and rebuilding under it would
+invalidate the run.
+
+Why the patch was worth carrying: +64-72 % prefill at 64K on Vulkan, PPL
+identical, 6155/6155 — the largest single Vulkan number in the project, and the
+reason Vulkan prefill at 128K is +46.9 % over upstream.

@@ -13,7 +13,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 
 | # | patch | backend | source / author | env gate | effect (measured) | numerics | upstream |
 |---:|---|---|---|---|---|---|---|
-| 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **PR #34371** (ours, open) |
+| 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **MERGED upstream 2026-12-14** (`51071835c`, via PR #34371) — patch and manifest row deleted; now part of the base |
 | 2 | `sparse-prefill` | Vulkan | **f0ld**, gist on issue #33836 (carried by us as `63dea6ee9`); we added the gfx1152 validation | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K; issue table +13.7 % @64k | exact path | **no PR** (f0ld checking direction) |
 | 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR** (model family) |
 | 4 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
@@ -25,7 +25,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 Backend split: Vulkan carries 2, HIP carries 6. Six of the eight are device or
 kernel-shape work; two (5, 6) are algorithmic.
 
-## 1. `vulkan-fa-kv-dequant-transpose` — PR #34371 (ours, open)
+## 1. `vulkan-fa-kv-dequant-transpose` — MERGED as `51071835c` (was PR #34371)
 
 - **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `vulkan-shaders/dequant_transpose.comp`, `dequant_q4_0.comp`, `dequant_q8_0.comp`, `vulkan-shaders-gen.cpp`.
 - **Mechanism**: the FA path needs K/V transposed for `v_trans`; upstream dequantized and transposed in two passes. This replaces them with one shared `dequant_transpose.comp` that dequantizes **and** writes transposed, plus an f16 clamp, covering Q5_1/Q5_0/Q4_1/IQ4_NL.
