@@ -210,6 +210,13 @@ bench/run.py b abs iter13-b1024off $BIN/llama-bench 16384 --pp 2048 --ub 1024 --
 bench/run.py b abs iter13-b1024on  $BIN/llama-bench 16384 --pp 2048 --ub 1024 --reps 5 --env GGML_CUDA_CONCAT_TILE=1
 bench/run.py b abs iter13-b2048off $BIN/llama-bench 16384 --pp 2048 --ub 2048 --reps 5 --env GGML_CUDA_CONCAT_TILE=0
 bench/run.py b abs iter13-b2048on  $BIN/llama-bench 16384 --pp 2048 --ub 2048 --reps 5 --env GGML_CUDA_CONCAT_TILE=1
+# order-reversed repeats of the two headline pairs: +2.3 % at ub 512 is inside the
+# documented drift (E1's two ub-512 controls differed 3.3 %), so a single order is
+# not decidable. Same binary, same flags, opposite order.
+bench/run.py b abs iter13-a512on-r  $BIN/llama-bench 16384 --pp 2048 --ub 512  --reps 5 --env GGML_CUDA_CONCAT_TILE=1
+bench/run.py b abs iter13-a512off-r $BIN/llama-bench 16384 --pp 2048 --ub 512  --reps 5 --env GGML_CUDA_CONCAT_TILE=0
+bench/run.py b abs iter13-a64on-r   $BIN/llama-bench 65536 --pp 2048 --ub 512  --reps 5 --env GGML_CUDA_CONCAT_TILE=1
+bench/run.py b abs iter13-a64off-r  $BIN/llama-bench 65536 --pp 2048 --ub 512  --reps 5 --env GGML_CUDA_CONCAT_TILE=0
 # per-kernel trace at both ubatches, gate off then on (kernel must move, not the total)
 bench/run.py p iter13-t512off  $BIN/llama-bench 16384 --pp 2048 --ub 512  --env GGML_CUDA_CONCAT_TILE=0
 bench/run.py p iter13-t512on   $BIN/llama-bench 16384 --pp 2048 --ub 512  --env GGML_CUDA_CONCAT_TILE=1
@@ -218,14 +225,26 @@ bench/run.py p iter13-t1024on  $BIN/llama-bench 16384 --pp 2048 --ub 1024 --env 
 # decode guard (the guard is width-gated, so this must be a no-op)
 bench/run.py b abs iter13-tg-off $BIN/llama-bench 16384 --tg 128 --env GGML_CUDA_CONCAT_TILE=0
 bench/run.py b abs iter13-tg-on  $BIN/llama-bench 16384 --tg 128 --env GGML_CUDA_CONCAT_TILE=1
-# correctness: the op itself, then KLD at the floor
-bench/run.py op iter13-cat $BIN/test-backend-ops CONCAT --test          # v=16 cases are memcmp-exact
-bench/run.py k iter13-kld-std  $BIN/llama-perplexity $BIN/llama-perplexity --ctx 512 --chunks 4
+# correctness: the op itself (both gate states), then KLD at the floor
+bench/run.py op iter13-cat1 $BIN/test-backend-ops CONCAT --test --env GGML_CUDA_CONCAT_TILE=1   # tile launches
+bench/run.py op iter13-cat0 $BIN/test-backend-ops CONCAT --test --env GGML_CUDA_CONCAT_TILE=0   # old path
+bench/run.py k iter13-kld-std  $BIN/llama-perplexity $BIN/llama-perplexity --ctx 512 --chunks 4 --env-base GGML_CUDA_CONCAT_TILE=0
 bench/tools/kld_gate.py --base $BIN/llama-perplexity --test $BIN/llama-perplexity \
     --tag iter13-kld-512 --ctx 512 --chunks 1 --ub-base 512 --ub-test 512 \
     --ctk-base q8_0 --ctk-test q8_0 \
     --env-base GGML_CUDA_CONCAT_TILE=0 --env-test GGML_CUDA_CONCAT_TILE=1
-bench/tools/kld_gate.py ... --ctx 2048 --chunks 1 --ub-base 2048 --ub-test 2048 ...   # 2048-token width
+# THE HISTORY ARM. `--ctx 512 --chunks 1` is single-shot, so `src0` is the all-zero
+# initial state and a wrong `i % ne00` / channel mapping in the history copy
+# (concat.cu:362-367) is invisible. `--ctx 2048 --chunks 1 --ub 512` is one chunk
+# fed as 4 ubatches, so chunks 2-4 carry a *nonzero* history across the concat.
+bench/tools/kld_gate.py --base $BIN/llama-perplexity --test $BIN/llama-perplexity \
+    --tag iter13-kld-hist --ctx 2048 --chunks 1 --ub-base 512 --ub-test 512 \
+    --ctk-base q8_0 --ctk-test q8_0 \
+    --env-base GGML_CUDA_CONCAT_TILE=0 --env-test GGML_CUDA_CONCAT_TILE=1
+# chunked-vs-single-shot equality: the concat exists to make a chunked prefill
+# equal a single-shot one. 4x512 ubatches against one 2048 ubatch, same build.
+bench/run.py ppl iter13-ppl-chunked  $BIN/llama-perplexity --ctx 2048 --chunks 1 --ub 512  --env GGML_CUDA_CONCAT_TILE=1
+bench/run.py ppl iter13-ppl-single   $BIN/llama-perplexity --ctx 2048 --chunks 1 --ub 2048 --env GGML_CUDA_CONCAT_TILE=1
 ```
 
 **Which KLD shape exercises the path (this is the trap here).** The new kernel
@@ -238,6 +257,15 @@ numerical check is `test-backend-ops -o CONCAT --test` with the `v & 16` cases,
 which `memcmp`s; a copy that is byte-exact there cannot change the graph. The
 standard `-c 512 --chunks 4` run is kept only as a "nothing else moved" control.
 Same KV quant on both sides (q8_0/q8_0) per `AGENTS.md`.
+
+**The history arm is separate and it is the one the reviewer insisted on.**
+`--ctx 512 --chunks 1` is *single-shot*, so `src0` (the conv history) is the
+all-zero initial state: a wrong `i % ne00` or channel mapping in the history copy
+(`concat.cu:362-367`) copies 0 into 0 and the KLD reads the floor for the wrong
+reason. Only `--ctx 2048 --chunks 1 --ub 512` (one chunk, four ubatches) carries
+a **nonzero** history across the concat, and the chunked-vs-single-shot PPL
+equality is the property the op exists to preserve. Both are in the matrix above.
+
 
 **Arm B (separate diff, after A's verdict):**
 
@@ -255,12 +283,18 @@ no loss at `ncols = 16`. Below 1.5× do not carry it.
 - **A: ≥2 % paired e2e at `pp2048@16K`, `-ub 512`, same binary, with no loss at
   64K** (expected +2.3 % / +1.4…1.8 %); and a *larger* gain at `-ub 1024`
   (expected +13 %) with `-ub 2048` no worse than `-ub 1024` after the fix.
+  **Both orders** (`off,on` then `on,off`): the sign must be stable, because a
+  single order cannot separate +2.3 % from the 3.3 % drift already measured
+  between two identical ub-512 controls (E1).
 - **The kernel moved, not the total**: `concat_non_cont` (or its replacement) per
   ub ≤ 8 ms at ub 512 (from 40.73) and ≤ 60 ms at ub 1024 (from 510.89) in the
   paired traces.
-- **KLD at the control floor**: mean ≈ 0, max ≈ 4.3e-5, top-p 100 % on the two
-  exercising shapes; `test-backend-ops test -o CONCAT` passes including
-  `state_width = 9` / `channels = 8192`.
+- **KLD at the control floor**: mean ≈ 0, max ≈ 4.3e-5, top-p 100 % on both
+  exercising shapes **including the history arm** (`--ctx 2048 --chunks 1
+  --ub 512`); chunked-vs-single-shot PPL equal (`--ub 512` vs `--ub 2048` at
+  `--ctx 2048 --chunks 1`); `test-backend-ops test -o CONCAT` passes in **both**
+  gate states, including `state_width = 9`, `channels = 8192`, `ne[2] = 2` and a
+  `ne[3] = 2` case (the `i3 = blockIdx.z / ne2` path).
 - Decode (`tg128@16K`) unchanged within paired sd.
 - Arm B: op-level only, ≥1.8× at `ncols = 32`, no loss at `ncols = 16`. It does
   **not** gate A.
@@ -325,3 +359,30 @@ Re-rank, in this order, with numbers already in hand:
    optimising it.
 3. **`§2b` norm + scalar folding** (`CHECKLIST.md` §2, 3.3 % trace share) — the
    next prefill candidate that does not depend on either finding.
+
+## Reviewer findings (2026-12-14, verdict: accept)
+
+Applied to this plan: the history arm (§Test matrix), the reversed-order pairs,
+the gate-off op arm, an `--env-base` on the standard KLD control, and the accept
+criteria above (both orders, history KLD, `ne[3] = 2` coverage).
+
+Applied to the code: a `ne[3] = 2` transposed CONCAT case (the reviewer's finding
+3: `i3 = blockIdx.z / ne2` was unexercised) and a blank-line nit.
+
+**Recorded, deliberately not fixed** — the kernel and guard stay verbatim to the
+PR so the upstream port stays a copy:
+
+- device query (`ggml_cuda_get_device()`) precedes the shape rejects at
+  `concat.cu:403`; ~70 concats per ubatch, so the API call is noise;
+- `tile_dim`/`block_rows` are declared twice (kernel `:341-342`, launch `:396,418`)
+  with no linkage — a divergence would be a silent wrong result, so it is a
+  should-fix **upstream**, not here;
+- the comment at `:385` says "unset or any other value enables it", but
+  `GGML_CUDA_CONCAT_TILE=false` parses to 0 and disables it (inherited verbatim
+  from `gated-delta-net-chunk.cu:547`);
+- a CUDA-specific wording in a backend-generic test file.
+
+On commit, the manifest row must be `pr:28303` **plus** two fork-only deviations
+(the `GGML_CUDA_CONCAT_TILE` env gate and the test additions), and the env gate
+has to be dropped or made compile-time in anything that goes upstream — #28303 is
+open on the same file and we do not open a competing PR.
