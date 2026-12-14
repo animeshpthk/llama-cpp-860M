@@ -92,10 +92,19 @@ invent:
       ~8.8 KB/token demand ⇒ its ~4.3 % decode cost is random-access latency, not
       bandwidth. Q4_K (~10.7 GiB) or **bf16 (~38 GiB, affordable in bandwidth)** is
       a disk-footprint / page-cache decision only. Do it last; no speed argument.
-- [ ] **Custom layout** (16-row tiled expert blocks, SoA scales, dp4a-friendly
-      packing): only after both of the above pay, and only for prefill's
-      small-tile regime. It is a quantizer + kernels + a new ggml type: not
-      upstreamable as-is, so it is a local branch, not a series patch.
+- [ ] **Expert-tile layout — three different things, all math-neutral** (the same
+      values, reordered; the output stays bit-identical, so KLD is not the gate,
+      throughput is):
+      - **(a) kernel access pattern.** Have the matmul load a 16-row expert tile
+        in one coalesced sweep (vector loads + LDS staging) instead of strided
+        per-row walks. Pure code, no format change, bit-identical. **Try this
+        first** — it is instruction work, exactly as it sounds.
+      - **(b) load-time repack** into a blocked layout (the pattern `repack.cpp`
+        uses on CPU). Still no new file, but costs load time and, unless done
+        in place, RAM for the copy.
+      - **(c) on-disk tiled format** (quantizer + new ggml type) only if (a) and
+        (b) show the layout is the binding constraint. This is the only one that
+        touches the model file, and the only one that cannot go upstream as-is.
 
 ## 4. Harness and tooling
 
@@ -143,6 +152,7 @@ invent:
       README headline and the HANDOFF published table in the same session
       (AGENTS rule 9). Until then the published matrix describes the 7-patch
       binary, and the `_fq` rows above are provisional.
-- [ ] When the refresh happens, include: decode at 8K/16K/64K for stock / project /
-      project+`_fq`, one 128K decode row (currently missing everywhere), and the
+- [ ] When the refresh happens, include: decode at 8K/16K/64K for **stock vs the
+      project build** (which now *is* the 8-patch series — no "previous project"
+      column), one 128K decode row (currently missing everywhere), and the
       prefill pair at 0/16K/64K/128K to confirm no regression.

@@ -53,11 +53,10 @@ All rows within ±1.6 % sd except `pp2048@d0` ours HIP (±4.2, 1.0 %).
 | 16K | **22.28** | 15.85 | 20.92 | 20.43 |
 | 64K | **20.20** | 8.55 | 19.18 | 19.59 |
 
-The Vulkan and upstream columns are the `cfg1214r5` run on the 7-patch build.
-The ours-HIP column is the 8-patch build (`fb7c8e979`, `_fq`, gate
-`GGML_CUDA_MMVQ_FQ=2`): three order-reversed rounds per depth, `-r 5`, same
-profile, sd <= 0.5. Before `_fq` the same binary read 20.38 / 20.12 / 18.68 on
-the same day; the prefill rows above are unchanged by it (the path declines at
+The ours-HIP column is the current project build (`fb7c8e979`, the 8-patch
+series): three order-reversed rounds per depth, `-r 5`, same profile, sd <= 0.5,
+gate `GGML_CUDA_MMVQ_FQ=2`. The Vulkan and upstream columns are the `cfg1214r5`
+run; the prefill rows above are unchanged by the 8th patch (it declines at
 `ncols_dst != 1`, verified by two order-reversed 16K pairs and one 64K pair). Command: `run.py b abs <tag> <bin> <depth> --pp 0
 --tg 128 --dev ROCm0 --reps 5`. Before it, ours HIP read 18.22 / 15.78 / 8.58
 and collapsed with depth.
