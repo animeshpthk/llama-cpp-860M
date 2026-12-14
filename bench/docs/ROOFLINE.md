@@ -51,6 +51,28 @@ Balanced vs performance was NOT within 2% once the CPU was pinned: the 30 W
 evidence. q5_K FFN throttles inside the case (1.79 GHz), so record per-case
 clocks and do not compare its 3.67 TF to a 2.8 GHz case.
 
+### 2026-12-14: the ceiling for *our* shapes (`m=4096, k=14336`)
+
+`test-backend-ops perf -o MUL_MAT`, ROCm0, one case per type:
+
+| type | n | time | achieved | against |
+|---|---:|---:|---:|---|
+| iq4_xs | 1 | 330.25 µs | ~100 GB/s | DRAM 102 (98 %) |
+| iq4_xs | 8 | 790.20 µs | 1.19 TF | 21 % of its own n=512 |
+| iq4_xs | 512 | 10.42 ms | **5.77 TF** | above the 4096³ f16 (4.34) and q8_0 (5.47) rows |
+| q5_K / q6_K / q8_0 / f16 | 1 | 444 / 509 / 671 / 1449 µs | 91 / 94 / 88 / 81 GB/s | DRAM 102 |
+
+Two things follow. The 4096³ f16 row above is a *matmul-as-implemented* figure
+(4.34 TF), not the dot2 peak: our IQ4_XS MMQ at n=512 reaches 5.77 TF, ~97 % of
+512 lanes x 4 FLOP x 2.9 GHz. So the practical compute ceiling for prefill is
+**~5.8 TF**, and the model runs at 3.2-3.8 TF (55-65 %) because each expert sees
+16 rows. And at n=1 every type is already at the memory roof, which is why decode
+has no compute headroom to chase.
+
+The int8 dp4a path in the same tree measures 5.47 TF for q8_0 (4096³) against
+4.34 for f16, i.e. ~1.26x, not the 2x the instruction count suggests - and dp4a
+covers only Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1, not IQ4_XS or the K-quants.
+
 ## Deficit ranking
 
 For each op:
