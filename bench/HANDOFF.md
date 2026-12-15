@@ -1,11 +1,58 @@
 # HANDOFF — current state
 
-Updated **2026-12-15**. After a compaction read this, then `CHECKLIST.md` (open
-work and the overnight order at its top). Owners: `BENCHMARKS.md` numbers,
+Updated **2026-12-15 11:30**. After a compaction read this, then `CHECKLIST.md`
+(open work). Owners: `BENCHMARKS.md` numbers,
 `bench/docs/STACK.md` patches, `bench/docs/UPSTREAMED.md` merged PRs,
 `bench/docs/METHOD.md` protocol and traps, `bench/docs/TUNING-ROLES.md` loop
 contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
 `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-15 11:30 IST
+
+- **Next scheduled action:** 15:30 IST automation `aut_2772de99b001wrNRUyoE65r4`
+  (session `ses_dab37881affewheAYXR1rECLL1`) resumes **A1b iter16**; do not start
+  GPU work before it fires. 09:30/11:25 automations are done. At 11:25 we wound
+  down with stage 1 accepted and decode measured; remaining gates are listed in
+  `## Next move — A1b iter16` below.
+- **Git:** harness `main` at `d00fb861d` (clean, pushed to `origin main`);
+  measured worktree `llama-fork-dual` on branch `iter16-a1b` at `4245fa2a5`
+  (clean, dual HIP+Vulkan built; prior baseline `bb24a6211`); upstream reference
+  `llama-upstream-dual` clean detached `330962f16d`. No bench/build jobs running
+  (unrelated `llama-server` on port 11008 is not ours).
+- **A1b / iter16 files:** `bench/results/TUNING-PLAN-iter16.md` (`0298d014a`),
+  `bench/results/TUNING-VERDICT-iter16.md` (`b679335d6`, accept on `4245fa2a5`),
+  raw runs `$BENCH_ROOT/results/runs/i16-*`. Stage 1 = generic
+  `GGML_OP_GET_ROWS_RAW` + CPU/CUDA + `LLAMA_IDX_K_RAW` probe/gate +
+  `qwen4exp.cpp` raw pooled gather; default gate off.
+- **Already measured (details below):** correctness 9/9 + 242/242 + indexer
+  1/1 x2; op gates raw 21.12 us (74.4 GB/s), q8_0 indexer 13.6 vs f32 28.0 us;
+  HIP decode 16K mixed +0.31/+1.62/+3.28 % (weak pairing below 2 % bar),
+  64K consistent +6.4-7.8 %. Missing: prefill/F16 guards, KLD q8_0 c512/4,
+  decode PPL ub1 12288, Vulkan fallback smoke, optional 16K trace; then
+  accept/reject and evidence/manifest.
+- **Docs/charts done 2026-12-15 (`273d851b4`, `b3ecaea74`, `9287ddd7c`,
+  `d00fb861d`):** `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
+  (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column removed; the
+  `ours HIP` decode column is the shipped-gate arm and `bench/suite.json` now
+  has those two env gates on `ours-hip`. Charts are **one single-panel chart per
+  metric** with all 4 series (ours/upstream x HIP/Vulkan), seaborn theme,
+  Okabe-Ito colors, CI error bars on the curves, at
+  `bench/docs/plots/cfg1215r5-depth-pp2048.svg` / `-depth-tg128.svg`
+  (cache-busted names; old `-by-depth.svg` deleted). Renderer + uv project:
+  `bench/charts/plot_depth.py`, `bench/charts/pyproject.toml`. PyPI is
+  unreachable here, so the SVGs were rendered with the local
+  `/home/fine/AI-slop/mplib/.venv/bin/python`; `uv run --project bench/charts`
+  needs `uv sync`/lock once network is available. `bench/tools/plot_depth.py`
+  was deleted; AGENTS layout mentions `bench/charts/`.
+- **User preferences/tooling:** never call `vision_describe_image` — it is
+  denied in `.opencode/opencode.json` and global `~/.config/opencode/opencode.json`;
+  use native vision via `read` on a PNG/attachment. Charts: drop suite-default,
+  keep gates on, one chart with all HIP/Vulkan ours/upstream series, seaborn/good
+  theme+colors, CI as error bars in the main chart (no separate CI chart).
+- **Tester note:** `run.py op` exits 2 on the indexer perf rows because
+  `test-backend-ops.cpp` has duplicate perf registrations with identical vars;
+  raw logs under `results/runs/i16-li-*/` hold the three lines. Fix before
+  final evidence if `run.py op` rows are quoted.
 
 ## Where we are
 
@@ -57,7 +104,6 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
     GGML_CUDA_FA_SPARSE_QUANT_KV=1`, ours HIP): **23.12 / 22.65 / 20.49 /
     17.96 t/s** at 8K/16K/64K/128K vs upstream HIP 20.72/19.78/15.62/12.39;
     ours Vulkan 21.99/21.14/19.62/17.40 vs upstream VK 22.05/21.13/19.58/16.96.
-    Suite-default (gates off) ours HIP: 20.23/20.02/18.28/16.39.
   - KLD vs upstream at control floor both backends (−0.000009 HIP, −0.000000
     VK, top-p 100 %); HIP-vs-Vulkan 0.023563 / 93.039 % identical in ours and
     upstream (a backend difference — see `METHOD.md` cross-backend note).
@@ -136,9 +182,11 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
   codegen even when off — iter15 step 3 raised gate-0 VGPR 176→232; verify
   gate-off in the trace VGPR/Scratch, prefer `if constexpr`/separate
   instantiation.
-- `run.py suite` runs with each build's `env` from `suite.json` (none today):
-  default env means the HIP decode gates (`_fq=2`, A1=1) are OFF. Publish
-  shipped-gate arms explicitly (they are separate `b abs` tags).
+- `run.py suite` runs with each build's `env` from `suite.json`; `suite.json`
+  now puts the two decode gates (`GGML_CUDA_MMVQ_FQ=2`,
+  `GGML_CUDA_FA_SPARSE_QUANT_KV=1`) on `ours-hip` so future suite refreshes
+  measure the gates-on shipped config. The published `cfg1215r5` HIP decode
+  rows are the separate shipped-gate arm `cfg1215r5-ship-tg128-*`.
 - Free models (`opencode/*-free`, `openrouter` free, Copilot `auto`) are for
   mechanical work only — never a measurement, never a review that must find a
   defect.
