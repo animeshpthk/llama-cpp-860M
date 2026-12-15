@@ -2,8 +2,10 @@
 
 ## What we can get without root
 
-- `GGML_VK_PERF_LOGGER=1` + `parse_vk_perf.py`: per-op time; the last block is
-  the measured step, not the context fill.
+- `GGML_VK_PERF_LOGGER=1` + `bench/tools/vk_perf.py LOG --steps N`: per-op time
+  from the logged steps; the last block is the health check, not prefill
+  (`bench/parse_vk_perf.py` is the legacy result-log parser, whose prefill mode
+  aggregates the measured blocks instead of taking the tail).
 - `amdgpu_top -J -n 0 -s 250`: GRBM/GRBM2, `average_dram_reads/writes` (MB/s,
   time-filtered), clocks, power, per-process fdinfo. Whole-run, not per dispatch.
   Note `average_dram_reads` is a filtered rate, not a byte counter; do not

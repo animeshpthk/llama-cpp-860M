@@ -13,30 +13,26 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 
 | # | patch | backend | source / author | env gate | effect (measured) | numerics | upstream |
 |---:|---|---|---|---|---|---|---|
-| 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **MERGED upstream 2026-12-14** (`51071835c`, via PR #34371) — patch and manifest row deleted; now part of the base |
-| 2 | `sparse-prefill` | Vulkan | **f0ld**, gist on issue #33836 (carried by us as `63dea6ee9`); we added the gfx1152 validation | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K; issue table +13.7 % @64k | exact path | **no PR** (f0ld checking direction) |
-| 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR yet** — existing upstream op; upstreamable after isolated re-measure |
-| 4 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
-| 5 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
-| 6 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
-| 7 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
-| 8 | `_fq` (shipped `fb7c8e979`) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
-| 9 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=0` | decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K | bit-exact (`ppl --ub 1` identical) | **no PR** (sparse complement of the merged dense tile-quant) |
-| 10 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (default 0) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
+| 1 | `sparse-prefill` | Vulkan | **f0ld**, gist on issue #33836 (carried by us as `63dea6ee9`); we added the gfx1152 validation | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K; issue table +13.7 % @64k | exact path | **no PR** (f0ld checking direction) |
+| 2 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with entry 3) | exact | **no PR yet** — existing upstream op; upstreamable after isolated re-measure |
+| 3 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
+| 4 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
+| 5 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
+| 6 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of PR #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends PR #32741) |
+| 7 | `hip-mmvq-fq-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` (0 off default) | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
+| 8 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=1` (0 off default) | decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K | bit-exact (`ppl --ub 1` identical) | **no PR** (sparse complement of the merged dense tile-quant) |
+| 9 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (0 off default) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
 
-Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
-8 (rows 3–10). Eight of the ten rows are device or kernel-shape work; two (5,
-6) are algorithmic.
+Patch numbers are the 1-based position in `patches/series` (the authority for
+the list); merged work is not listed here, it lives in `UPSTREAMED.md`. The
+Vulkan dequant+transpose fast path merged upstream as `51071835c` (PR #34371,
+2026-12-14) and is no longer carried.
 
-## 1. `vulkan-fa-kv-dequant-transpose` — MERGED as `51071835c` (was PR #34371)
+Backend split (active): Vulkan carries 1 (entry 1); HIP carries 8 (entries 2–9).
+Seven of the nine are device or kernel-shape work; two (entries 4–5: sparse
+tile/PR #32741 and chunked GDN) are algorithmic.
 
-- **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `vulkan-shaders/dequant_transpose.comp`, `dequant_q4_0.comp`, `dequant_q8_0.comp`, `vulkan-shaders-gen.cpp`.
-- **Mechanism**: the FA path needs K/V transposed for `v_trans`; upstream dequantized and transposed in two passes. This replaces them with one shared `dequant_transpose.comp` that dequantizes **and** writes transposed, plus an f16 clamp, covering Q5_1/Q5_0/Q4_1/IQ4_NL.
-- **Effect**: +64–72 % at 64K; `test-backend-ops` 6155/6155; PPL identical.
-- **Status**: open upstream PR, needs two maintainer approvals plus workflow approval. **Do not push or comment.**
-- **If merged**: delete from `patches/series` + manifest on the next rebase.
-
-## 2. `sparse-prefill` — f0ld's gist on issue #33836, validated by us
+## 1. `sparse-prefill` — f0ld's gist on issue #33836, validated by us
 
 - **Files**: `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `tests/test-backend-ops.cpp`.
 - **Source**: the patch is **f0ld's**, published as a gist
@@ -65,29 +61,29 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
   `test-backend-ops` cases at prompt shapes. Report numbers on the issue with
   approval; never open a PR over the gist.
 
-## 3. `hip-iter6-dsv4-hc-post` — ours, existing upstream op
+## 2. `hip-iter6-dsv4-hc-post` — ours, existing upstream op
 
 - **Files**: `ggml/src/ggml-cuda/dsv4-hc.cu`, `tests/test-backend-ops.cpp`.
 - **Mechanism**: the DeepSeek-V4-style hyper-connection *post* op is rewritten as one thread per `(i0, token)` with a warp reduction, instead of the generic elementwise form. The op family **is** upstream (`dsv4-hc.cu`, `GGML_OP_DSV4_HC_POST`); the old "model family" note was wrong (corrected 2026-12-15).
-- **Effect**: +2.13 % @16K, measured jointly with #4 (they interact in the same graph region).
-- **Upstreamability**: a normal kernel PR once isolated from #4 and re-measured on the current base (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`).
+- **Effect**: +2.13 % @16K, measured jointly with entry 3 (they interact in the same graph region).
+- **Upstreamability**: a normal kernel PR once isolated from #4 and re-measured on the current base (`bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`).
 
-## 4. `hip-iter7-gdn-nofuse` — local HIP regression fix
+## 3. `hip-iter7-gdn-nofuse` — local HIP regression fix
 
 - **Files**: `ggml/src/ggml-cuda/fusion.cu`, `tests/test-backend-ops.cpp`.
 - **Mechanism**: **removes** a fusion. The GDN prologue fusion is skipped for multi-token non-replay HIP launches, because there it cost more than it saved (the fused conv had no LDS staging and re-read `x` once per tap).
 - **Effect**: +2.13 % @16K, +1.72 % @8K, +0.24 % decode, bit-exact; group 1.29×.
 - **Upstreamability**: plausible, but it is an AMD-specific regression in an upstream fusion, so it needs reproduction on a second AMD part (gfx1100/gfx1201) before it can be argued. No PR.
 
-## 5. `hip-sparse-tile-rdna` — PR #32741 (Carl Philipp Klemm, carried)
+## 4. `hip-sparse-tile-rdna` — PR #32741 (Carl Philipp Klemm, carried)
 
 - **Files**: `fattn-common.cuh`, `fattn-tile.cuh`, `fattn.cu`, `fattn-mma-f16.cuh` (9 commits as authored).
 - **Mechanism**: sparse tile flash-attention for prefill on RDNA2/3/4, plus a masking-kernel rewrite. Instead of every query attending the full dense KV, the kernel scores and keeps a bounded row set (`n_kv_max`) and masks the rest.
-- **Effect**: 64K `pp512` 152 → 245 t/s (+61 %); exact — 4K KLD max 4e-6, 8K PPL equal to dense, `d0` unchanged. This is what produces our +71 %/+137 % prefill rows at 64K/128K versus stock.
+- **Effect**: 64K `pp512` 152 → 245 t/s (+61 %); exact — 4K KLD max 4e-6, 8K PPL equal to dense, `d0` unchanged. This is what produces the large prefill rows at depth versus stock (published `cfg1215r5`: +74.5 % @64K and +146.3 % @128K HIP).
 - **Status**: carried from the open upstream PR; it superseded our own MMA enablement (231 t/s, 8K PPL 1.8386) and that was discarded. Tracked as PR #32741; do not modify without the author.
 - **Rebase note (2026-12-14)**: upstream moved `flash_attn_combine_results` out of `fattn-common.cuh` into `fattn.cu` (#34513), so 4 of the 9 commits' combine-results hunks were re-applied at the new home. Same 9 commits, same 27 hunks, same +335/-224.
 
-## 6. `hip-gdn-chunk-rdna35` — port of strix, no PR
+## 5. `hip-gdn-chunk-rdna35` — port of strix, no PR
 
 - **Files**: `gated-delta-net-chunk.cu`, `gated-delta-net-chunk.cuh`, `gated_delta_net.cu`, `tests/test-backend-ops.cpp`.
 - **Mechanism**: the GDN (linear-attention) prefill recurrence is replaced by a chunked form using the WY representation and WMMA: the per-token sequential scan becomes chunk-parallel matmuls.
@@ -97,7 +93,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Upstreamability**: PR-able, but upstream's chunked MMA path is gated at ≥ 2048 tokens and skips `n_head == 4`, which is why this exists as a separate patch. A PR would have to reconcile the two gates.
 - **Replay note (2026-12-15)**: upstream split `common.cuh` (#34725); the patch context is refreshed for upstream/master `603610e1d6` and the chunk kernel includes `common-context.cuh` + `common-reduce.cuh` for the helpers moved out of `common.cuh`. No semantic change.
 
-## 7. `hip-fa-decode-tile-rdna35` — local heuristic patch
+## 6. `hip-fa-decode-tile-rdna35` — local heuristic patch
 
 - **Files**: `ggml/src/ggml-cuda/fattn.cu` (a few lines).
 - **Mechanism**: #32741 gates the sparse tile for quantized K/V behind a GQA ratio ≥ 12, tuned on gfx1100/gfx1201. This model is GQA 8, so quantized decode fell back to the dense *vector* kernel and collapsed with depth. The patch extends the heuristic on RDNA3.5 to `GQA ≥ 8` at `n_kv ≥ 8192`.
@@ -105,7 +101,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Gate**: `GGML_CUDA_FA_TILE_DECODE` sets the threshold (A/B).
 - **Upstreamability**: small and generic in form, but it changes another author's heuristic — ask the #32741 author before proposing.
 
-## 8. `_fq` — port of strix, shipped as patch 8 (`fb7c8e979`)
+## 7. `_fq` — port of strix, series entry 7
 
 - **Files**: `ggml/src/ggml-cuda/mmvq-fq.cu` (new), `mmvq-fq.cuh` (new), `mmvq.cu` (+7: include + hook), `tests/test-backend-ops.cpp` (+8).
 - **Mechanism**: every quantized matvec quantized its activation to q8_1 in a separate kernel first (453 launches/token). The fused kernel quantizes the single activation row into LDS **inside** the matvec block, then runs the same `vec_dot` loop, so the q8_1 global write + re-read disappears and the launch is gone. One wave per row, `nwarps` 16/8/4 by `nsm`; the K-quant wide variant replays HIP's DPP reduction order (strix's CUDA order would not have been bit-exact here).
@@ -113,9 +109,9 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Gate**: `GGML_CUDA_MMVQ_FQ` — 0 off (default), 1 Q8_0+Q6_K, 2 +Q4_K/Q5_K wide (the shipping stage), 3 +IQ types.
 - **Upstreamability**: a new RDNA3.5-gated kernel, so it needs its own PR after it ships and gates here; credit strix for the original.
 
-## 9. `hip-fa-sparse-quant-kv` — ours, patch 9 (decode)
+## 8. `hip-fa-sparse-quant-kv` — ours, series entry 8 (decode)
 
-- **Files** (rebased 2026-12-14 onto the merged dense tile-quant): `fattn-common.cuh` (the `use_sparse` template parameter and sparse read in upstream's `flash_attn_load_tile_dequant`, two `use_sparse=true` specializations, `vpe` asserts), `fattn-tile.cuh` (`may_use_sparse` for q8_0, `need_f16_K/V` at the sparse launch), `fattn-tile.cu` (the gate predicate + `ncols2` mirror, dispatch OR), `fattn.cu` (`get_alloc_size` OR), `tests/test-backend-ops.cpp` (5 cases). 5 files, +169/-18 — the dense subset is upstream now.
+- **Files** (rebased 2026-12-14 onto the merged dense tile-quant): `fattn-common.cuh` (the `use_sparse` template parameter and sparse read in upstream's `flash_attn_load_tile_dequant`, two `use_sparse=true` specializations, `vpe` asserts), `fattn-tile.cuh` (`may_use_sparse` for q8_0, `need_f16_K/V` at the sparse launch), `fattn-tile.cu` (the gate predicate + `ncols2` mirror, dispatch OR), `fattn.cu` (`get_alloc_size` OR), `tests/test-backend-ops.cpp` (5 cases). 5 files, +169/-17 — the dense subset is upstream now.
 - **Mechanism**: at decode (`Q->ne[1] <= 2`) with a q8_0 K/V cache, the sparse tile loader reads the `block_q8_0` rows where the sparse indices point instead of running `k_get_rows` + `dequantize_block_q8_0_f16` into an f16 scratch first. Bit-exact: same `__hmul2` operands and rounding as the row converter.
 - **Effect**: decode +1.93 / +1.14 / +1.40 % at 8K / 16K / 64K (shipped-config pairing, 3 order-reversed rounds), +2.50 / +1.44 / +1.20 % on the `_fq`-off pairing. Accounting: -1.086 ms/token of conversion, +0.404 ms of in-tile dequantisation, net 0.68 ms.
 - **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).
@@ -123,7 +119,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Memory**: not demonstrated. The f16 scratch is per FA node; the all-layers hypothesis (~2.7 GiB at 128K) is refuted by the GTT sign, the one-buffer case (~134 MB) is below the sampler noise.
 - **Upstreamability**: the combination the merged dense tile-quant work left out ("sparse stays FP16 only"); needs a `61-virtual` compile check for the `!FAST_FP16_AVAILABLE` sibling before submission, and the gate dropped or made compile-time.
 
-## 10. `get-rows-raw-idx-k` — ours, generic core op + Qwen4 pooled gather
+## 9. `get-rows-raw-idx-k` — ours, generic core op + Qwen4 pooled gather
 
 - **Files** (16 files, +397/−5): `ggml/include/ggml.h`, `ggml/src/ggml.c`
   (new `GGML_OP_GET_ROWS_RAW` + `ggml_get_rows_raw`), `ggml-backend-meta.cpp`,
@@ -162,7 +158,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
   the plan's exception (exact/control floor, strictly fewer bytes/work in the
   trace, prefill no loss, transient pooled activation 136 B/row vs 512 B/row,
   though the ~6 MB/layer-at-64K saving is not a serving-slot capacity claim).
-  Evidence: `results/TUNING-EVIDENCE-iter16.md`.
+  Evidence: `bench/results/TUNING-EVIDENCE-iter16.md`.
 - **Upstreamability**: generic core op + reused quantized indexer; no upstream
   PR yet (prior-art search found no same-type gather op). Needs a cross-backend
   op story (Vulkan/Metal/SYCL fallback or implementations) before proposing.
@@ -183,4 +179,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - No model, layer, expert or shape hardcoding; device gates only
   (`RDNA3_5`, `__GFX11__`) and configuration heuristics.
 - When an upstream PR merges, the patch and its manifest row are deleted on the
-  next rebase — `bench/sync_upstream.sh` reports merged/changed/missing.
+  next rebase — `bench/sync_upstream.sh` reports merged/changed/missing, and the
+  merge is recorded in `UPSTREAMED.md`.
+- Patch numbering is the position in `patches/series`; keep it aligned with
+  `manifest.tsv` and README/RELEASE-igpu lists.

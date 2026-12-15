@@ -14,7 +14,7 @@ separate. A measured value without a date, clock and driver is not a roofline.
 | Wavefront | wave32 native; RADV reports subgroup 64, subgroup-size control available | `vulkaninfo` |
 | Max clocks | sclk 600–3000 MHz, mclk 400–1000 MHz | `pp_dpm_sclk`, `pp_dpm_mclk` |
 | Stock under load | sclk ~2670 MHz, mclk ~998 MHz, uclk ~998 MHz, fclk ~1300–1400 | measured, iter4/iter5 runs |
-| Power | `platform_profile=balanced`, `power_dpm_force_performance_level=auto` | host |
+| Power (benchmark standard) | `gpu-first` TuneD profile: `platform_profile=performance`, 65 W package ceiling, CPU boost capped at 3.5 GHz, `power_dpm_force_performance_level=auto` | `bench/host/README.md` |
 
 ## Compute peaks
 
@@ -36,7 +36,8 @@ the measured f32 GEMM is 3.23 TF at 2.9 GHz, already above 3.072. The earlier
 single-case, 8 s burn, melded balanced/performance (within 2%).
 
 `amdgpu_top` reports "Peak FP32 6144 GFLOPS"; that is a generic table value, not
-this SKU. The 8-CU arithmetic and the measured f32 GEMM corroborate 3.072.
+this SKU. The 8-CU dual-issue arithmetic and the measured 3.23 TF f32 GEMM
+(above the 3.072 TF 2-FLOP/SP estimate) corroborate the 6.14 TF FP32 bound.
 
 ## Caches and memory
 
@@ -78,13 +79,21 @@ static peak.
 - RADV/ACO scheduling is opaque; `RADV_DEBUG=info/spirv` and
   `VK_KHR_pipeline_executable_properties` are the static visibility we have.
 
-## Power, clocks and the shared budget (measured 2026-12-13)
+## Power, clocks and the shared budget (historical balanced baseline, measured 2026-12-13)
+
+Published numbers use the `gpu-first` TuneD profile (`bench/host/README.md`):
+`platform_profile=performance`, 65 W package ceiling, CPU boost capped at
+3.5 GHz. The observations in this section were taken under the earlier stock
+`balanced` profile (~30 W) and are kept as the historical baseline; they are not
+the current benchmark standard.
 
 - sclk has three levels: 600 / 866 / 3000 MHz. Idle is 866 MHz at 9 W.
-- The package is capped at **~30 W**: `power1_average` never exceeds 30.5 W under
-  any load, and `temp1_input` is 66 C at the cap, so this is a power policy, not
-  thermal throttling. `platform_profile=balanced`,
-  `power_dpm_force_performance_level=auto`, CPU EPP `balance_performance`.
+- Under stock `balanced` the package was capped at **~30 W**:
+  `power1_average` never exceeded 30.5 W under any load, and `temp1_input` was
+  66 C at the cap, so this was a power policy, not thermal throttling.
+  `platform_profile=balanced`, `power_dpm_force_performance_level=auto`, CPU EPP
+  `balance_performance`. `gpu-first` raises the ceiling to 65 W and pins the CPU
+  cap so the GPU keeps headroom.
 - GPU-only burn: 2.6-2.83 GHz at 29-30 W.
 - CPU-only (8 spinners): 30 W, and the **GPU is pinned to 600 MHz** for the whole
   run. The budget is shared; there is no per-device preference knob, the SMU
@@ -105,9 +114,8 @@ static peak.
   access date here when confirmed.
 - Measured: `bench/tools/peak_ops.cpp`, with date, Mesa/LLVM/kernel, clocks,
   power profile and shader hash. Do not mix sessions.
-- Open: int8 12.3 vs 6.144 TOPS; FP16 GEMM peak; LDS per CU vs per WGP; exact
-  WMMA/dot throughput and latency; measured DRAM stream; per-pipeline
-  VGPR/SGPR/LDS/occupancy.
+- Open: FP16 GEMM peak; LDS per CU vs per WGP; exact WMMA/dot throughput and
+  latency; measured DRAM stream; per-pipeline VGPR/SGPR/LDS/occupancy.
 
 
 ## Official sources (accessed 2026-12-11)
@@ -124,7 +132,7 @@ static peak.
   https://amd.com/content/dam/amd/en/documents/products/processors/consumer/hts-ryzen-ai-300-series-processors.pdf
   — the "50 TOPS" figure is the platform/NPU number, not the iGPU int8 number.
 - Measured lines:
-  `results/logs/llama-bench-ev-iter4-perf-base-16384.log`:
+  `$BENCH_ROOT/results/logs/llama-bench-ev-iter4-perf-base-16384.log`:
   `MUL_MAT f32 m=256 n=512 k=2048 ... 2234.05 GFLOPS/s`,
   `MUL_MAT q5_K m=12288 n=512 k=2048 ... 3540.56 GFLOPS/s`,
   dense `FLASH_ATTN_EXT ... 4907.87 GFLOPS/s`.
@@ -132,8 +140,9 @@ static peak.
   (INT4 24.58 TOPS, INT8 12.29 TOPS, FP16/BF16 12.29 TFLOPS); AMD/ROCm for the
   8 CU / 512 SP / 3.0 GHz / 128-bit table. The toy ops measure the achieved
   fraction, not the vendor peak.
-- Balanced vs performance: within 2% (f32 3.23/3.18, f16 4.26/4.34, q8
-  5.39/5.47); balanced already reaches ~2.9 GHz in a single-case burn. Keep
-  stock balanced/auto; do not use performance for evidence.
+- Historical balanced vs performance single-case burn: within 2% (f32
+  3.23/3.18, f16 4.26/4.34, q8 5.39/5.47). Under a pinned CPU the 30 W
+  `balanced` cap loses 8–10% prefill; the published benchmark standard is
+  `gpu-first` (`performance` + CPU cap), see `bench/host/README.md`.
 - q5_K FFN throttles inside the case (1.79 GHz, 3.67 TF) — per-op power, not a
   warmup failure; record per-case clocks.

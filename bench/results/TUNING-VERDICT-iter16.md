@@ -1,5 +1,8 @@
 # TUNING-VERDICT iter16 (A1b) — raw indexer K gather
 
+**Final verdict: accept** (after revise; re-review below). The initial review
+verdict was revise -> implement and is kept as the review record below.
+
 Verdict: **revise** (review -> implement). Plan is sound and the production diff matches it;
 the required fixes are in the backend-op test's exactness check and test coverage, plus notes.
 

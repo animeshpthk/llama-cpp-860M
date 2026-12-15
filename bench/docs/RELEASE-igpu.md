@@ -1,6 +1,6 @@
 # igpu — rolling autobuild branch
 
-Status: **live, 2026-12-13.** `igpu` is not a frozen branch. It is rebuilt from
+Status: **live, updated 2026-12-15.** `igpu` is not a frozen branch. It is rebuilt from
 **upstream master + `patches/series`** whenever upstream moves, and every build
 is tagged. Anything that needs a stable base pins the **tag**, never the branch.
 
@@ -14,7 +14,8 @@ upstream/master
    -> CI builds the same thing and attaches an artifact
 ```
 
-The patch series (`patches/series`), applied in order:
+The patch series (`patches/series` is the authoritative list, mirrored by
+`patches/manifest.tsv` and `bench/docs/STACK.md`), applied in order:
 
 1. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout, issue #33836
 2. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
@@ -26,6 +27,8 @@ The patch series (`patches/series`), applied in order:
    pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
 6. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
 7. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
+8. `hip-fa-sparse-quant-kv.patch` — q8_0 K/V read in the sparse tile (decode)
+9. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
 
 The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
 removed from the series (`bench/docs/UPSTREAMED.md`).
@@ -64,16 +67,17 @@ Rules that make a patch survive master:
 `.github/workflows/igpu-rebase-check.yml` replays the series daily and fails on
 conflict, so drift is caught by CI instead of on release day.
 
-Fork-only features are welcome under these rules: manifest row with `fork-only`
-in the note, an env switch, and the same KLD/test gates as everything else.
+Every patch has a manifest row (`pr:<n>`/`issue:<n>` or `no-pr` plus a one-line
+justification, AGENTS rule 5), an env switch where applicable, and the same
+KLD/test gates as everything else.
 
 ## Update loop
 
 ```bash
 bench/igpu_update.sh            # fetch upstream, apply series, build, verify, no push
 bench/igpu_update.sh --push     # same, then force-push igpu and tag igpu-YYYYMMDD
-BASE=a48159cd9 bench/igpu_update.sh   # pin a specific base (reproduce an old build)
-TAG_NOTE="$(cat results/igpu-CHECKLIST-$(date +%Y%m%d).md)" bench/igpu_update.sh --push
+BASE=<upstream-sha> bench/igpu_update.sh   # pin a specific base (reproduce an old build)
+TAG_NOTE="$(cat bench/results/igpu-CHECKLIST-$(date +%Y%m%d).md)" bench/igpu_update.sh --push
 ```
 
 `--push` runs the network calls through `host-spawn` when the script is inside
@@ -113,7 +117,9 @@ Both backends, same binary, same shape:
    spread 2.3-3.4 %, and dual-vs-single deltas flip sign with arm order
    (-4.13 % then -0.53 % for HIP once the order was reversed). Do not tighten
    this back to 1 %, and do not run both rounds in the same arm order.
-3. `test-backend-ops -o FLASH_ATTN_EXT` on each device: 6155/6155.
+3. `test-backend-ops -o FLASH_ATTN_EXT` on each device matches the same-tree
+   single-backend control (case counts differ by backend; do not gate on a
+   fixed denominator).
 4. 8K PPL on each device equals that backend's single-backend number to printed
    precision.
 5. 64K `pp2048` on each device recorded in the tag message (no PPL at 64K).
@@ -124,16 +130,15 @@ The branch moves, so **docs and A/Bs must name a tag**.
 
 | what | must say | not |
 |---|---|---|
-| baseline binary | `llama-igpu` worktree checked out at `igpu-YYYYMMDD` | "igpu" |
+| baseline binary | worktree checked out at `igpu-YYYYMMDD` | "igpu" |
 | patch base | the tag or the upstream sha | "igpu" |
-| `TUNING-ROLES.md` `BASE_BIN` | path + tag note | bare path |
+| worktree path | `$BENCH_SRC/...` from `.env` | bare relative `src/...` |
 | HISTORY.md | one appended entry per move | edits to old entries |
 
 Live references to update whenever `igpu` moves:
 
-- `bench/docs/TUNING-ROLES.md:77` (base for `src/llama-tune4`) and `:110` (`BASE_BIN`).
-- `bench/docs/HIP-RESOURCES.md:83` (base of `hip/spike`).
-- `bench/HANDOFF.md` compaction-state bullet.
+- `bench/HANDOFF.md` — compaction-state bullet and Trees table.
+- `bench/docs/STACK.md` — patch inventory/status (canonical series order).
 - `bench/docs/HISTORY.md` — **append only**, one entry per move.
 
 The result files (`bench/results/*.md`) keep the

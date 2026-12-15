@@ -1,22 +1,23 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 16:50**. A1b accepted and recorded; no benchmark/build job
-running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+Updated **2026-12-15 17:25**. A1b accepted, replay CI green, charts linear/zero-origin,
+and docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 16:50 IST
+## Compaction block — 2026-12-15 17:25 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
-  evidence: `results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
+  evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
   `patches/get-rows-raw-idx-k.patch` (3 commits, 16 files +397/−5,
   `patches/series` entry 9), manifest `core` `no-pr` row; `LLAMA_IDX_K_RAW=1`
   added to `bench/suite.json` `ours-hip` env (code default 0, off path
-  identical); series apply-check `BASE=330962f16d SKIP_BUILD=1
-  bench/igpu_update.sh` rc=0 (9 patches, 19 commits). No `--push`/tag/igpu
-  rebuild done.
+  identical; `bench/suite.cfg1215r5.json` archives the published two-gate plan).
+  Series replay verified on upstream/master `603610e1d6` in a fresh no-local
+  clone (9 patches, 19 commits); `igpu rebase check` run `49530802303` green.
+  No `--push`/tag/igpu rebuild done.
 - **A1b result:** HIP decode shipped-gate pairing 64K **+6.4–7.8 %** over 3
   rounds, 16K **mean +2.24 %** over 5 rounds (median +1.77 %, weaker pairing
   below 2 % -> accepted under plan exception: KLD control floor −0.000009 /
@@ -31,22 +32,22 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
   baseline `bb24a6211`; `llama-upstream-dual` clean `330962f16d`; scratch
   `../igpu-build` removed. No bench/build jobs running.
-- **Docs/charts (earlier 2026-12-15, `273d851b4`..`0e6554a0d`):**
-  `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
-  (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column dropped; charts
-  are **one single-panel chart per metric** with all 4 series
-  (ours/upstream × HIP/Vulkan), seaborn theme, Okabe-Ito colors, CI error bars
-  on curves, zero-based y-axis, at
-  `bench/docs/plots/cfg1215r5-depth-{pp2048,tg128}-v3.svg` (cache-busted names).
-  Renderer + uv project `bench/charts/plot_depth.py` / `pyproject.toml`; PyPI
-  unreachable so rendered with `/home/fine/AI-slop/mplib/.venv/bin/python`;
-  `uv sync`/lock still needed. User prefs: never call `vision_describe_image`
-  (denied project+global); use native vision; charts: gates on, one chart per
-  metric, good theme/colors, CI error bars, y-axis at zero.
+- **Docs/charts:** `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
+  (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column dropped. Charts are
+  single-panel per metric with 4 series, CI error bars, **both axes at 0 and
+  linear depth axis**, at `bench/docs/plots/cfg1215r5-depth-{pp2048,tg128}-v3.svg`.
+  Style/prefs are owned by `AGENTS.md` conventions + `bench/charts/README.md`;
+  renderer `bench/charts/plot_depth.py` (`--suffix`), offline fallback documented
+  in that README (PyPI unreachable here; `uv.lock` pending). Next suite decode
+  ticks are 0/16K/64K/128K (8K dropped) to align with prefill.
+- **Docs audit 2026-12-15:** release workflow restored on main, stale
+  TUNING-ROLES/skills/hardware/HIP docs refreshed, `tuning-loop`/`pr-gate` skills
+  renamed (no Vulkan-only `vk-` prefix), guard/profile/27G/KLD-cap/paths unified,
+  `suite.cfg1215r5.json` snapshot added, tracked `peak_ops*` binaries removed.
 - **Next:** CHECKLIST §6 multi-stream serving (`run.py server`; verify gemma-4
-  E4B loads; suite `ours-hip` now has 3 gates), §11 NPU reference, §8
-  upstreamables starting `_fq` prep; next full suite refresh measures the
-  3-gate shipped config (published `cfg1215r5` is pre-A1b baseline).
+  E4B loads; suite `ours-hip` has 3 gates, decode 0/16K/64K/128K), §11 NPU
+  reference, §8 upstreamables starting `_fq` prep; next full suite refresh
+  measures the 3-gate shipped config (published `cfg1215r5` is pre-A1b baseline).
 
 ## Where we are
 
@@ -60,10 +61,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   cumulative test-file shifts). Backups: `fork-dual-old`
   (`fb7c8e979`), `fork-dual-p9` (`6f7fab1cc`). The Vulkan dequant+transpose
   patch merged upstream (`51071835c`, `UPSTREAMED.md`) and is gone from the
-  series; dense tile-quant (`fe1563f36`) is upstream, so **patch 9
-  `hip-fa-sparse-quant-kv` is sparse-only** (5 files, +169/−18). **A1b
-  (`get-rows-raw-idx-k.patch`) is entry 9 in `patches/series`/row 10 in
-  `STACK.md`**: generic `GGML_OP_GET_ROWS_RAW` + QSA pooled K gather,
+  series; dense tile-quant (`fe1563f36`) is upstream, so **entry 8
+  `hip-fa-sparse-quant-kv` is sparse-only** (5 files, +169/−17). **Entry 9
+  (`get-rows-raw-idx-k.patch`)**: generic `GGML_OP_GET_ROWS_RAW` + QSA pooled K gather,
   `LLAMA_IDX_K_RAW=1` shipped via `suite.json` (default 0).
   - `hip-sparse-tile-rdna` conflicted with upstream #34513 (moved
     `flash_attn_combine_results` to `fattn.cu`): 4 of 9 commits re-applied at
@@ -71,7 +71,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   - `hip-mmvq-fq` gained 2 includes for the header split (+932/−1).
   - Build: rc=0, `FLASH_ATTN_EXT` **4546/4546** both gate arms, `CONCAT`
     **253/253**, sparse q8_0 launch fires with the conversion gone.
-- **iter15 closed 2026-12-15 — prefill is at `-ub 512`** (`results/
+- **iter15 closed 2026-12-15 — prefill is at `-ub 512`** (`bench/results/
   TUNING-EVIDENCE-iter15.md`, `TUNING-PLAN-iter15.md`,
   `TUNING-PLAN-iter15-step3.md`):
   - Step 1 op-level: cap `J=16` for routed MoE IQ4_XS ncols ≤ 32 =
@@ -108,18 +108,18 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
     VK, top-p 100 %); HIP-vs-Vulkan 0.023563 / 93.039 % identical in ours and
     upstream (a backend difference — see `METHOD.md` cross-backend note).
 - **Zest / XDNA NPU**: closed to a reference doc
-  (`results/NPU-ZEST-REFERENCE-2026-12-15.md`), CHECKLIST §11; not integrated,
+  (`bench/results/NPU-ZEST-REFERENCE-2026-12-15.md`), CHECKLIST §11; not integrated,
   queued after overnight. Owner: cross-backend KLD drift is unavoidable (even
   Vulkan vs HIP has it); a new backend is judged cross-backend, not on the
   0.000000 same-binary gate.
-- **Upstreamability plan (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`);**
+- **Upstreamability plan (`bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`);**
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
 ## Next move — after A1b (2026-12-15)
 
 - **A1b closed; CHECKLIST §1 item removed.** Evidence
-  `results/TUNING-EVIDENCE-iter16.md`; patch `get-rows-raw-idx-k.patch`;
+  `bench/results/TUNING-EVIDENCE-iter16.md`; patch `get-rows-raw-idx-k.patch`;
   accepted with 64K +6.4–7.8 %, 16K mean +2.24 % (plan exception, trace
   +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
   fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
@@ -146,8 +146,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 - A trace's per-token numbers must come from decode-only bins: summing a whole
   `tg` trace includes the depth-fill prefill and inflates per-token costs ~20×.
 - `ppl --ub 1` is **not** exempt from the full-vocab logits buffer: `n_ctx >
-  n_batch` reserves `n_ctx/2 × n_vocab × 4` (6.1 GiB at 12,288). 12K is the
-  practical ceiling.
+  n_batch` reserves `n_ctx × n_vocab × 4` (11.4 GiB at 12,288; only the last
+  half of the rows is written, ~5.7 GiB). 12K is the practical ceiling; 16K
+  OOMs.
 - The engram/PLE is lazy mmap (`TENSOR_READ_LAZY`), not resident RAM; `-ot …=CPU`
   is ignored for it.
 - A gate that is "off by default" still compiles: check `test-backend-ops` at

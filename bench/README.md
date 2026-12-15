@@ -3,7 +3,7 @@
 Everything that measures this fork lives here. **`run.py` is the only entry point
 for a benchmark**; the other scripts are the release gates, the analysis tools and
 a few legacy arm drivers. Measurement protocol and known traps are in
-`docs/METHOD.md`; current state is `HANDOFF.md`.
+`bench/docs/METHOD.md`; current state is `bench/HANDOFF.md`.
 
 ## Once per machine
 
@@ -13,7 +13,7 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 
    ```bash
    bench/run.py bundle "$BENCH_ROCM_BUNDLE" \
-     src/llama-igpu/build/bin
+     "$BENCH_SRC/llama-igpu/build/bin"
    ```
 
    `bundle` copies the transitive ldd closure (container-side tool:
@@ -27,7 +27,7 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 
 ```bash
 bench/run.py b abs  TAG BIN DEPTH          # one number
-bench/run.py suite  TAG BIN                # 16K + 64K + 128K ladder for one binary
+bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefill (plan file adds decode + KLD)
 bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --tg traces decode)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
@@ -57,10 +57,13 @@ bench/run.py suite TAG --plan bench/suite.json  # the full suite
 
 `bench/suite.json` is the definition, so the matrix cannot drift per session:
 **upstream master and ours, both dual-backend**, `pp2048` at 0, 16K, 64K and
-128K, `tg128` decode at 16K and 64K, plus the KLD deviation check. `--only`
-runs one leg (`prefill`, `tg`, `logits`, `pairs`), so a repeat does not redo the
-whole matrix. There is deliberately no Homebrew/1.1.1 row:
-upstream master is the only reference point, and a stale release is not one.
+128K, `tg128` decode at 0, 16K, 64K and 128K (0 was added to align decode ticks
+with prefill; the published `cfg1215r5` matrix was measured with 8K instead),
+plus the KLD deviation check and the three shipped decode gates on `ours-hip`.
+`bench/suite.cfg1215r5.json` is the archived two-gate plan for the published
+matrix. `--only` runs one leg (`prefill`, `tg`, `logits`, `pairs`), so a repeat
+does not redo the whole matrix. There is deliberately no stale Homebrew/1.1.1
+row: upstream master is the only reference point.
 
 Budget ~30 s per 0K row, ~2 min per 16K, 5-6 min per 64K and 10-15 min per 128K
 (the fill dominates). Quality pairs run `llama-perplexity --kl-divergence` at
@@ -71,18 +74,18 @@ Examples:
 
 ```bash
 # 16K prefill, HIP, through the bundle
-bench/run.py b abs gdn-w4 src/llama-gdn/build/bin/llama-bench 16384
+bench/run.py b abs gdn-w4 "$BENCH_SRC/llama-gdn/build/bin/llama-bench" 16384
 
-# stock upstream on the host (Vulkan only; no ROCm, no container)
-bench/run.py b abs stock-1.1.1 "$BENCH_STOCK_BIN/llama-bench" 16384 --dev Vulkan0 --host
+# host-only build (no ROCm, no container)
+bench/run.py b abs ours-host "$BENCH_SRC/llama-fork-dual/build/bin/llama-bench" 16384 --dev Vulkan0 --host
 
 # one kernel before an e2e run
-bench/run.py op gdn-w4 src/llama-gdn/build/bin/test-backend-ops GATED_DELTA_NET \
+bench/run.py op gdn-w4 "$BENCH_SRC/llama-gdn/build/bin/test-backend-ops" GATED_DELTA_NET \
   --case "head_count=32,head_size=128,n_seq_tokens=512"
 
 # quality gate: same binary, chunking off vs on
-bench/run.py k gdn-chunk src/llama-gdn/build/bin/llama-perplexity \
-  src/llama-gdn/build/bin/llama-perplexity \
+bench/run.py k gdn-chunk "$BENCH_SRC/llama-gdn/build/bin/llama-perplexity" \
+  "$BENCH_SRC/llama-gdn/build/bin/llama-perplexity" \
   --env-base GGML_GDN_CHUNK=0 --env-test GGML_GDN_CHUNK=1
 ```
 
@@ -113,20 +116,23 @@ ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
 
 ## Outputs
 
-`results/runs/<TAG>/` per tag: raw log per arm plus `summary.tsv`, one row per
+`$BENCH_ROOT/results/runs/<TAG>/` per tag: raw log per arm plus `summary.tsv`, one row per
 run (`date tag kind shape device reps value sd bin sha sclk note`). That file is
 the index you compare against months later — a number is only quotable if it has
-a row. `results/logs/` is legacy and should not grow.
+a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 
 ## Hard limits
 
 - No `rocprofv3` trace above **16384** depth: a 64K trace hard-crashed this host.
 - Full-vocab KLD is capped at ~4K context (`n_ctx * n_vocab * 4` f32 logits);
-  16K PPL is OOM. See `docs/METHOD.md`.
-- Perplexity stays at `-ub 512`: the 20.7 GiB per-layer embedding is an anonymous
-  CPU buffer, so the host has ~9 GiB of headroom. `-ub 2048` with the packed
-  4-sequence batch caused a global OOM on 2026-12-14 (sway was the victim).
-- One GPU owner: no build and no second benchmark while an arm runs.
+  `run.py ppl --ub 1` has a practical 12K ceiling (11.4 GiB reserve at 12,288)
+  and 16K PPL is OOM. See `bench/docs/METHOD.md`.
+- Perplexity stays at `-ub 512`: the engram/PLE is lazy file-backed mmap
+  (`TENSOR_READ_LAZY`, `-ot` ignored for it), not an anonymous buffer; the
+  2026-12-14 global OOM came from the anonymous KV/batch working set at
+  `-ub 2048` with the packed 4-sequence batch. See `bench/docs/HISTORY.md`.
+- One GPU owner: no build and no second benchmark while an arm runs; the
+  approved matrix is run by the `tester` subagent.
 
 ## Other files
 
@@ -134,6 +140,9 @@ a row. `results/logs/` is legacy and should not grow.
 |---|---|
 | `benv.py` | `.env` loader for machine paths |
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
+| `charts/plot_depth.py`, `charts/pyproject.toml`, `charts/README.md` | depth-chart renderer (seaborn/matplotlib); style, offline and `--suffix` notes |
+| `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
+| `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
@@ -149,12 +158,12 @@ a row. `results/logs/` is legacy and should not grow.
 | `sample_corpus.py` | corpus sampler (recorded seed) |
 | `tools/full_suite.py`, `tools/build_peak_ops.sh` | suite helper and peak-op measurement build |
 | `host/` | TuneD profile (`gpu-first/tuned.conf`, `gpu-first/cpu-cap.sh`) and the exact power/CPU state the numbers assume |
-| `docs/`, `results/` | method + references, one-file-per-question evidence |
+| `bench/docs/`, `bench/results/` | method + references, one-file-per-question evidence (repo-tracked); legacy logs live under `$BENCH_ROOT/results/logs/` |
 
 ## Style
 
 Python over bash; `uvx ruff check bench` and `uvx ruff format bench` must pass
-(config in `../pyproject.toml`). A new measurement needed twice becomes a
+(this matches the root `pyproject.toml` ruff settings; run from repo root). A new measurement needed twice becomes a
 subcommand here or a named script with a header docstring — never a throwaway
 shell loop, and never something archived "just in case" (git history is the
 archive).

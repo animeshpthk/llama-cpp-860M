@@ -99,9 +99,10 @@ new op time against an old peak measured under different clocks.
 
 - Official SKU: AMD Ryzen AI 7 350 product page and the ROCm GPU specifications
   (see `HARDWARE-gfx1152.md` for URLs). 8 CU / 512 SP / 3.0 GHz / 128-bit.
-- Measured: `results/logs/llama-bench-ev-iter4-perf-base-16384.log`; f32
+- Measured: `$BENCH_ROOT/results/logs/llama-bench-ev-iter4-perf-base-16384.log`; f32
   2234.05 GFLOPS at m=256 n=512 k=2048, q5_K 3540.56 GFLOPS at m=12288 n=512
   k=2048, dense FA 4907.87 GFLOPS. The iter5 plan's 3.65 TF is the weighted
   q8_0+q5_K+q6_K average from that block.
-- The int8 12.3 TOPS is **not** an official iGPU quote; it is 2x FP16 and must
-  be validated by `peak_ops`.
+- TechPowerUp lists 12.29 TOPS int8 (third-party, 2x FP16); our q8_0 MMQ
+  measures ~5.47 TF practical, so the vendor number is an upper bound, not the
+  roofline denominator.

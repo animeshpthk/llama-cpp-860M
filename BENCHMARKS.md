@@ -19,7 +19,7 @@ accepted and measured on `i16-*`, see the A1b section).
 | Model | Qwen4-35B-A3B UD-IQ4_XS, 19.11 GiB, 39.36 GiB with the Q8_0 engram |
 | Shape | `pp2048` at depth, `tg128` for decode; `-fa on -ngl 999 -ctk q8_0 -ctv q8_0` |
 | Runtime | `-lm mmap -lzm on -ot per_layer_token_embd=CPU`, `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0` |
-| Bounds | `systemd-run --scope -p MemoryMax=27G -p MemorySwapMax=0` |
+| Bounds | `systemd-run --user --scope -p MemoryMax=27G -p MemorySwapMax=0` |
 | Host config | `gpu-first` TuneD profile: 65 W package ceiling, CPU boost capped at 3.5 GHz (`bench/host/`) |
 
 Every row below is `-r 5` and the suite runs the arms in alternating order per
@@ -37,19 +37,22 @@ charts below show the same 95 % CI as error bars.
 
 Both builds dual-backend (Vulkan + HIP), same upstream base `330962f16d`:
 
-- **upstream** — `src/llama-upstream-dual`, no patches (detached at `330962f16d`),
-  `libggml-hip.so` sha256 `c60d5840…a67808e`
-- **ours** — `src/llama-fork-dual`, `patches/series` (8 patches) on the same base,
-  head `bb24a6211`, `libggml-hip.so` sha256 `d0c5cc87…effc71`
+- **upstream** — `$BENCH_SRC/llama-upstream-dual`, no patches (detached at
+  `330962f16d`), `libggml-hip.so` sha256 `c60d5840…a67808e`
+- **ours** — `$BENCH_SRC/llama-fork-dual`, `patches/series` 8-patch baseline on
+  the same base (A1b adds entry 9 — see the A1b section), head `bb24a6211`,
+  `libggml-hip.so` sha256 `d0c5cc87…effc71`
 
-Command: `bench/run.py suite cfg1215r5 --plan bench/suite.json` (full matrix:
-all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K, KLD pairs;
-`-r 5`). The `ours HIP` decode rows are the shipped-gate arm
+Command: `bench/run.py suite cfg1215r5 --plan bench/suite.cfg1215r5.json`
+(full matrix: all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K,
+KLD pairs; `-r 5`). `bench/suite.cfg1215r5.json` is the archived plan for this
+published matrix (two decode gates, 8K decode row); the live `bench/suite.json`
+is for the next refresh, with the three shipped decode gates and decode at
+0/16K/64K/128K. The `ours HIP` decode rows are the shipped-gate arm
 (`cfg1215r5-ship-tg128-*`, same binary with the two decode gates on); the
-prefill rows and Vulkan rows are unaffected by those decode-only gates.
-`bench/suite.json` now puts the decode gates on the `ours-hip` build so future
-suite refreshes measure that configuration directly. All values are means over
-5 reps with 95 % CI (see above); the relative sd is ≤ 1.7 % on every row.
+prefill rows and Vulkan rows are unaffected by those decode-only gates. All
+values are means over 5 reps with 95 % CI (see above); the relative sd is
+≤ 1.7 % on every row.
 
 ### Prefill, `pp2048` (t/s)
 
@@ -101,8 +104,9 @@ ours — the HIP-vs-Vulkan difference is identical in both builds (a backend
 difference, see `bench/docs/METHOD.md` cross-backend note), and q8_0→q4_0 is
 the KV type's own cost. PPL: HIP 5.9507, Vulkan 6.0018.
 
-Commands: `run.py logits` once per (build, kv), then `run.py k --base-kld <file>`
-per pair, which is what `suite --plan` does (`bench/suite.json`, `logits.pairs`).
+Commands: `bench/run.py logits` once per (build, kv), then
+`bench/run.py k <tag> <base> <test> --base-kld <file>` per pair, which is what
+`suite --plan` does (`logits.pairs` in the plan).
 
 ## A1b — raw indexer K gather (accepted 2026-12-15)
 
@@ -151,10 +155,11 @@ f16`). Order-reversed rounds; rates are t/s means of 5 reps, prefill ± 95 % CI.
 ## How these were measured
 
 Canonical entry point: `bench/run.py` (fixed flags, in-run clock sampling, one
-row per run in `results/runs/<TAG>/summary.tsv`).
+row per run in `$BENCH_ROOT/results/runs/<TAG>/summary.tsv`).
 
 ```
-bench/run.py suite  <tag> --plan bench/suite.json   # the full matrix + KLD
+bench/run.py suite  <tag> --plan bench/suite.json          # current suite (3 gates, decode 0..128K)
+bench/run.py suite  cfg1215r5 --plan bench/suite.cfg1215r5.json # archived published plan
 bench/run.py b abs  <tag> <bin> <depth>             # one number
 bench/run.py b pair <tag> <binA> <binB> <depth>     # A B B A, order-reversed
 bench/run.py p      <tag> <bin> <depth>             # trace + ubatch bins (<= 16K)
@@ -164,7 +169,7 @@ bench/run.py k      <tag> <base> <test>             # KLD vs saved/other logits
 
 Fixed: `-p 2048 -n 0 -d DEPTH -r 5 -fa on -ngl 999 -t 7 -lm mmap -lzm on
 -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0`, `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`,
-`systemd-run MemoryMax=27G`. HIP runs use the bundle runtime (`run.py bundle`);
+`systemd-run --user --scope MemoryMax=27G`. HIP runs use the bundle runtime (`run.py bundle`);
 `--host` runs a host build with no ROCm; `p` uses the container for `rocprofv3`.
 
 `-r 5` matters: with `-r 3` the median is the 2nd sample and lands in the clock
@@ -191,7 +196,7 @@ release history, not as a reference point.
 - **HIP leads Vulkan on prefill at every depth** in this build: +9.7 % at 0K
   (391.1 vs 356.4), +5.9 % at 16K (298.4 vs 281.7), +4.9 % at 64K (267.1 vs
   254.6), +4.4 % at 128K (236.6 vs 226.8). At d0 ours HIP is +11.5 % over
-  upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (patch 2 is the
+  upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (entry 1 is the
   only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
 - **Decode is measured with the shipped gates on** (`_fq=2` +
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5` rows; future suite
@@ -203,7 +208,7 @@ release history, not as a reference point.
 - **`#33585`** (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape; it is
   a correctness fix, so the base is not pinned to recover the speed.
 - **Prefill is not bandwidth-bound**: 16K prefill moves 38 GB/s of the ~89 GB/s
-  achievable (`results/MEMORY-BW-SOURCES-2026-12-13.md`), so instruction and
+  achievable (`bench/results/MEMORY-BW-SOURCES-2026-12-13.md`), so instruction and
   launch count are the lever.
 - Method history and rejected arms: `bench/results/TUNING-VERDICT-iter9.md`,
   `bench/results/DEPTH-VS-STOCK-2026-12-13.md`.

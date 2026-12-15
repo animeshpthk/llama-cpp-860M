@@ -1,6 +1,8 @@
 # TUNING-PLAN iter16 (A1b) — type-preserving gather for the QSA indexer K rows
 
-Status: plan only (2026-12-15). No code, no build, no GPU. Target tree:
+Status: plan (2026-12-15). **OUTCOME: accepted/shipped as `patches/series` entry 9
+(`get-rows-raw-idx-k.patch`); evidence `TUNING-EVIDENCE-iter16.md`, verdict
+`TUNING-VERDICT-iter16.md`.** Target tree:
 `/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual` (`fork-dual` at
 `bb24a6211`, upstream `330962f16d`, 8 patches + A1); stock reference
 `src/llama-upstream-dual` (`330962f16d`). Shape: Qwen4-35B-A3B UD-IQ4_XS,

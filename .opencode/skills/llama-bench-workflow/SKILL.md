@@ -24,7 +24,7 @@ Do this *before* writing code, not after:
 ```sh
 gh pr list --repo ggml-org/llama.cpp --state open --search "<keyword>"
 gh search issues --repo ggml-org/llama.cpp "<keyword>"
-git -C src/llama-fork-dual log upstream/master --oneline --grep="<keyword>"
+git -C "$BENCH_SRC/llama-fork-dual" log upstream/master --oneline --grep="<keyword>"
 ```
 
 Then `halo-box/strix-llama.cpp` (gfx1151, same ISA family) and its PRs. Read the
@@ -52,7 +52,9 @@ report the snag, do not improvise a new direction.
 ## 4. Measurement standard
 
 - `bench/run.py` is the only entry point (`b abs|pair`, `suite`, `p`, `op`, `k`,
-  `ppl`, `logits`, `bundle`). No ad-hoc benchmark commands as evidence.
+  `ppl`, `logits`, `server`, `bundle`). No ad-hoc benchmark commands as evidence.
+- The tester subagent is the only GPU owner for the approved matrix; the main
+  context does not run the measurements itself.
 - `-r 5`, `gpu-first` host profile, `pp2048` headline, `tg128` decode,
   interleaved/reversed pairs for A/B.
 - One GPU owner; bounded runs; background anything over a few minutes and
@@ -62,10 +64,11 @@ report the snag, do not improvise a new direction.
   measurement. `run.py` refuses when it sees one (`BENCH_ALLOW_BUSY=1` overrides,
   only deliberately). A build inside the 2026-12-14 E4 window cost ~2–4 % and
   forced those rounds to be discarded.
-- Keep perplexity at **`-ub 512`**. The 20.7 GiB `per_layer_token_embd` is
-  anonymous CPU memory; `-ub 2048` with the packed 4-sequence batch caused a
-  **global OOM** (sway was the OOM victim; the amdgpu errors were consequences).
-- The guard is `systemd-run -p MemoryMax=27G -p MemorySwapMax=0`.
+- Keep perplexity at **`-ub 512`**. The engram/PLE is lazy file-backed mmap
+  (`TENSOR_READ_LAZY`, `-ot` ignored), not an anonymous buffer; `-ub 2048` with
+  the packed 4-sequence batch blew the anonymous KV/batch working set and caused
+  a **global OOM** (sway was the OOM victim). See `bench/docs/HISTORY.md`.
+- The guard is `systemd-run --user --scope -p MemoryMax=27G -p MemorySwapMax=0`.
 
 ## 5. Pick the KLD shape that exercises the change
 
@@ -82,7 +85,10 @@ gated on 256 tokens. Measure the reference path's own delta before judging.
 ## 6. Accept / reject
 
 Accept a prefill change at **>= 2 % e2e** (or a decode win with no prefill
-loss) with KLD no worse than the path's control. Otherwise reject, delete the
+loss) with KLD no worse than the path's control, or under the conditions in
+`bench/docs/TUNING-ROLES.md` §What counts as an accept (bit-exact/removed work/
+capacity, or a plan's pre-registered exception as in
+`bench/results/TUNING-EVIDENCE-iter16.md`). Otherwise reject, delete the
 experiment, and record the numbers, the prior art, and the cause in
 `bench/results/<QUESTION>-<date>.md` + `bench/docs/HISTORY.md`. Update
 `BENCHMARKS.md` and the README headline in the same session for anything that

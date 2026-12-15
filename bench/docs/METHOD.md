@@ -1,12 +1,12 @@
 # Method
 
-Stable method, hardware facts and references. Current state is `HANDOFF.md`;
-project history is `docs/HISTORY.md`; the role contract is
-`docs/TUNING-ROLES.md`.
+Stable method, hardware facts and references. Current state is
+`bench/HANDOFF.md`; project history is `bench/docs/HISTORY.md`; the role
+contract is `bench/docs/TUNING-ROLES.md`.
 
 ## Goal
 
-Make the Vulkan kernels faster for all models. Start with Qwen4-35B-A3B
+Make the HIP and Vulkan kernels faster for all models. Start with Qwen4-35B-A3B
 IQ4_XS on gfx1152 because that is what we can profile, but every change must be
 a generic tiling/occupancy/dispatch improvement, not a shape hack for one GGUF.
 If the ops get faster, every model using them gets faster.
@@ -58,7 +58,9 @@ Host: secureblue Fedora 45, kernel 7.3.6, RADV Mesa 26.2.8, 30 GiB RAM.
 ## Attribution
 
 `GGML_VK_PERF_LOGGER=1` on a `llama-bench` prefill arm, then
-`parse_vk_perf.py --glob <log> --last` (the last block is the deepest step).
+`bench/tools/vk_perf.py <log> --steps N` (per-op timing from the logged steps;
+the last block is the health step, not prefill). `bench/parse_vk_perf.py` is the
+legacy result-log parser; do not use `--last` as a prefill measurement.
 The logger reports GFLOPS from the op's nominal shape. For sparse FA that is
 **dense-equivalent**: the kernel gathers `n_sel` rows, not the whole KV, so the
 reported TFLOPS is an overcount. Use gather bytes and `n_sel` for sparse FA,
@@ -82,10 +84,12 @@ The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
 **`ppl --ub 1` is NOT exempt from the cap** (corrected 2026-12-14). The decode gate
 was described as needing "no logits file, so the cap does not apply" — wrong:
 `perplexity.cpp` does `logits.reserve(size_t(n_ctx) * n_vocab)` whenever
-`num_batches > 1`, which is exactly the `--ub 1` case. Measured on the iter14 run:
-`--ctx 12288` reserved **11.4 GiB** on top of the 18 GiB GTT, bringing a 30.6 GiB
-box to 30 GiB used with 1.5 GiB swapped. It still completes at 12K; at 16K it would
-OOM. Keep `--ctx` for a decode-shape PPL at or below 12K, or free the logits first.
+`num_batches > 1`, which is exactly the `--ub 1` case: capacity is
+`n_ctx * n_vocab * 4` (11.4 GiB at 12,288) and only the last half of the rows is
+written (~5.7 GiB). Measured on the iter14 run: `--ctx 12288` reserved
+**11.4 GiB** on top of the 18 GiB GTT, bringing a 30.6 GiB box to 30 GiB used
+with 1.5 GiB swapped. It still completes at 12K; at 16K it would OOM. Keep
+`--ctx` for a decode-shape PPL at or below 12K, or free the logits first.
 
 **What the gate compares.** The same configuration on both sides, **including
 the KV quant**: our build vs the reference at `q4_0` vs `q4_0`, `q8_0` vs
@@ -114,27 +118,27 @@ streaming/per-batch tool patch; do not use a top-k approximation.
 
 ## Harness
 
-Upstream tools only. `llama-server` is a startup/load test, never a benchmark.
+Upstream tools only. Single-stream evidence comes from `llama-bench` via
+`bench/run.py`; `llama-server` is the startup/load smoke except for multi-stream
+serving measured by `bench/run.py server`.
 
-Prefill + decode A/B (rapid 8K/16K; `DEEP=1` adds 64K/128K):
+Use only `bench/run.py` (the tester subagent is the only GPU owner for an
+approved plan). Typical A/B and quality commands:
 
 ```bash
-systemd-run --user --scope -q -p MemoryMax=26G -p MemorySwapMax=0 -- \
-  build/bin/llama-bench -m models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
-  -p 512 -n 128 -d 8192,16384 -r 2 -ngl 999 -fa on -lm mmap -lzm on \
-  -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0
+bench/run.py b abs  <tag> "$BENCH_SRC/llama-fork-dual/build/bin/llama-bench" 16384 --pp 2048 --tg 0 --kv q8_0 --dev ROCm0 --reps 5
+bench/run.py b pair <tag> "$BENCH_SRC/llama-fork-dual/build/bin/llama-bench" "$BENCH_SRC/llama-upstream-dual/build/bin/llama-bench" 16384
+bench/run.py k      <tag> "$BIN/llama-perplexity" "$BIN/llama-perplexity" --ctx 512 --chunks 4 --env-base ... --env-test ...
+bench/run.py ppl    <tag> "$BIN/llama-perplexity" --ctx 12288 --ub 1 --chunks 1
 ```
 
-Quality: `bench/tools/kld_gate.py --base <base>/llama-perplexity --test
-<test>/llama-perplexity --tag <tag> --ctx 512 --chunks 4`. Same-binary control:
-same command with `--test <base>/llama-perplexity --force`.
-
-The tester flow is `bench/run.py suite --plan bench/suite.json` for the full
-matrix, or `run.py b abs|pair` + `run.py op` + `run.py k` for one arm; commands
-and runtime modes are in `bench/README.md`.
-
-Use `systemd-run --scope -p MemoryMax=26G -p MemorySwapMax=0` for every model
-load; without `-lzm on` the PLE loads resident and OOMs the session.
+`bench/run.py` enforces `systemd-run --user --scope -p MemoryMax=27G
+-p MemorySwapMax=0`, the package-busy/one-owner guard and the 16K trace cap; do
+not invent a bare `llama-bench` command as evidence. `suite --plan bench/suite.json`
+runs the full matrix; `bench/suite.cfg1215r5.json` is the archived two-gate plan
+that reproduces the published `cfg1215r5` rows. Commands, flags and runtime
+modes are in `bench/README.md`. Without `-lzm on` the PLE loads resident and
+OOMs the session.
 
 ## Files
 
@@ -221,7 +225,7 @@ traps below.
 - `pp2048` is the headline shape; `pp512` over-reports the amortized rate.
 - Sparse attention only pays above ~9.5K KV; below that the dense path is faster.
 - Stock upstream loses ~35 % from 16K to 64K, we lose ~10 %
-  (`results/DEPTH-VS-STOCK-2026-12-13.md`): the flat curve is the sparse
+  (`bench/results/DEPTH-VS-STOCK-2026-12-13.md`): the flat curve is the sparse
   patches, not tuning.
 - A benchmark harness must be idle apart from sysfs polling during a run; parsing
   a large trace concurrently steals cores from the measured window.

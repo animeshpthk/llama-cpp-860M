@@ -1,13 +1,13 @@
 ---
-name: vk-pr-gate
-description: Pre-PR gate for llama.cpp changes from the RDNA3.5 Vulkan bench repo. Use when a tuning change is ready to become an upstream PR, when re-checking master/competing PRs before opening, or when deciding whether evidence is still valid. Runs the target repo's own code-review skill on the committed tip, checks AGENTS.md, and only then allows opening.
+name: pr-gate
+description: Pre-PR gate for llama.cpp changes from the RDNA3.5 HIP/Vulkan bench repo. Use when a tuning change is ready to become an upstream PR, when re-checking master/competing PRs before opening, or when deciding whether evidence is still valid. Runs the target repo's own code-review skill on the committed tip, checks AGENTS.md, and only then allows opening.
 ---
 
 # Pre-PR gate
 
 Harness repo (rules, patches, docs): `/var/home/fine/gitclones/llama-cpp-860M`.
 Measurement root (`BENCH_ROOT` in `.env`, sources/results/runs): `/var/home/fine/llama-swap/bench/direct`.
-Rules: `HANDOFF.md`, `docs/TUNING-ROLES.md`; upstream `AGENTS.md`,
+Rules: `AGENTS.md`, `bench/HANDOFF.md`, `bench/docs/TUNING-ROLES.md`; upstream `AGENTS.md`,
 `CONTRIBUTING.md`, `.github/pull_request_template.md`,
 `skills/code-review/SKILL.md`.
 
@@ -27,12 +27,13 @@ Rules: `HANDOFF.md`, `docs/TUNING-ROLES.md`; upstream `AGENTS.md`,
 
 - Re-run the benchmark and KLD on the committed tip if the base or the change
   moved. Do not quote numbers from a sibling commit.
-- Use standard tools: `llama-bench` (pp512/tg128 at depth), `test-backend-ops`
+- Use standard tools: `llama-bench` (`pp2048` at depth / `tg128`), `test-backend-ops`
   perf/test, `llama-perplexity --kl-divergence`.
 - No custom harness in the headline. If llama-bench cannot load the model,
   explain why and use the server's own timings, labelled.
-- Numerics: control-identical (mean 0, max at the same-binary control, top-p
-  100%) for arithmetic-inert changes.
+- Numerics: KLD at the same-binary control (mean ~0, max at control, top-p
+  100%) for arithmetic-inert changes; see `bench/docs/TUNING-ROLES.md` for any
+  pre-registered exception.
 
 ## 3. Run the repo's code-review skill
 

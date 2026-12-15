@@ -39,7 +39,7 @@ Before starting:
   frontmatter grants `external_directory` for it. Never write scratch into
   either repo: a stray `gh pr diff > pr.diff` in a repo root has already been
   committed once by a `git add -A`.
-- `pgrep -af "[l]lama-bench|[l]lama-perplexity|[r]ocprofv3"` must be empty.
+- `pgrep -af "[l]lama-bench|[l]lama-perplexity|[l]lama-server|[l]lama-mtmd-cli|[r]ocprofv3"` must be empty.
 - `tuned-adm active` must say `gpu-first`, and `/sys/firmware/acpi/platform_profile`
   must be `performance`. Do not assume it: on 2026-12-14 the daemon had been
   OOM-killed for ten hours and `tuned-adm active` failed at session start (the
@@ -48,7 +48,6 @@ Before starting:
 - No CPU-heavy work may run during the session (build, `llama-quantize`, xz):
   the APU shares one 65 W budget between cores and CUs. `run.py` refuses when it
   sees one; if it does, report it instead of setting `BENCH_ALLOW_BUSY`.
-- The `gpu-first` profile must be active (`tuned-adm active`).
 - Perplexity stays at `-ub 512`; the standard `-c 512 --chunks 4` KLD does not
   exercise a path gated on `n_tokens >= 256` — use the shape the plan names
   (`--chunks 1 --ub 512` for the chunk path, `run.py ppl --ub 1` for decode).

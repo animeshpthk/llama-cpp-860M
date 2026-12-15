@@ -1271,3 +1271,48 @@ Validated exactly like the workflow in a fresh `--no-local` clone with no old
 blobs: full series replay (9 patches, 19 commits) passes on `603610e1d6`. The
 measured baseline remains `bb24a6211` on `330962f16d`; only the patch files'
 replay context moved.
+
+## 2026-12-15 — closed candidates register (moved out of CHECKLIST scratchpad)
+
+These are recorded as closed/do-not-repropose without new evidence (the open-work
+scratchpad in `CHECKLIST.md` no longer carries a closed section):
+
+- **Main-model re-quant** (owner decision 2026-12-14, CHECKLIST §5): value-changing,
+  no equivalence proof; re-open only as a separate GGUF with documented trade.
+- **iter15 / prefill at `-ub 512`**: cap-J16 lost the both-orders e2e accept;
+  wide row below bar; coalesced IQ4_XS loader 1.78× slower. Evidence
+  `bench/results/TUNING-EVIDENCE-iter15.md`.
+- **Concat tile** (#28303 port): rejected, deleted (`bench/results/CONCAT-TILE-2026-12-14.md`).
+- **A2 / `_fq` at k=4096**: never implemented (`MMVQ_FQ=4` clamps to 0); sub-bar.
+- **MTP speculative decode** and **n-gram speculation**: closed.
+- **#34122 producer-side q8_1 on Qwen4**: no-op; tracked upstream (gemma4 is the
+  open case, CHECKLIST §6).
+- **GDN chunk prologue fusion**, **norm+scalar folding**: under the bar.
+- **`GGML_HIP_NO_MMQ_WMMA`**: wash; WMMA is compiled in and not the lever.
+- **ROCm rebuild**: 95% of prefill/closing time is our kernels compiled by clang;
+  no lever there; hipBLASLt is the env A/B in CHECKLIST §3.
+- **Zest as an adoptable plugin**: b12109-pinned/Vulkan-only; reference only
+  (`bench/results/NPU-ZEST-REFERENCE-2026-12-15.md`).
+
+## 2026-12-15 — docs audit cleanup, chart axes, suite config snapshots
+
+- **Charts:** depth charts regenerated as `-v3` SVGs with true linear token
+  x-axis (0/16K/64K/128K prefill; 0/8K/16K/64K/128K decode for the published
+  matrix) and both axes starting at 0 with a 0 tick at the origin; renderer has
+  `--suffix`; style/offline workflow documented in `bench/charts/README.md`.
+  Next live suite (`bench/suite.json`) drops 8K decode for 0 so decode ticks
+  align with prefill; `bench/suite.cfg1215r5.json` archives the published
+  two-gate plan.
+- **Audit fixes:** restored `.github/workflows/build-igpu.yml` to `main` and
+  made `igpu_update.sh` fail if it is missing; refreshed `RELEASE-igpu.md`,
+  `TUNING-ROLES.md`, `STACK.md` numbering/sections, `HARDWARE-gfx1152.md`
+  (gpu-first/65 W standard + fixed FP32 note), `HIP-RESOURCES.md` (bf16,
+  paths, PPL cap, removed stale plan lists), `METHOD.md`/`PROFILING.md`
+  (current `tools/vk_perf.py`, server multi-stream caveat, 27G guard), host
+  README uninstall/profile paths, path conventions (`$BENCH_SRC`/`$BENCH_ROOT`),
+  KLD/PPL logits memory wording (capacity vs written rows), CHECKLIST scratchpad
+  cleanup (closed register moved to HISTORY; §2-retired note), `UPSTREAMED.md`
+  historical note, stale stock-1.1.1 example/env comment, `peak_ops`/
+  `peak_ops_hip` binaries untracked, and skill/agent alignment (`vk-tuning-loop`/`vk-pr-gate` renamed
+  `tuning-loop`/`pr-gate`; acceptance criteria point to TUNING-ROLES; tester
+  preflight includes `llama-server`/`llama-mtmd-cli`).

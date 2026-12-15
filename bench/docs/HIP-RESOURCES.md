@@ -1,20 +1,20 @@
 # HIP / gfx1152 resources
 
 Purpose: reference for HIP backend work on gfx1152 (build env, data, external docs). Current
-state and constraints are in `HANDOFF.md`; method in `docs/METHOD.md`; role
-contract in `docs/TUNING-ROLES.md`.
+state and constraints are in `bench/HANDOFF.md`; method in `bench/docs/METHOD.md`;
+role contract in `bench/docs/TUNING-ROLES.md`; work selection in `CHECKLIST.md`.
 
 ## Read these local evidence files first
 
-- `results/logs/hip-perop/summary-hip-qwen-pp16k.txt`
-- `results/logs/hip-perop/summary-vk-qwen-pp16k.txt`
-- `results/logs/hip-perop/summary-hip-qwen-tg512.txt`
-- `results/logs/hip-perop/summary-vk-qwen-tg512.txt`
-- `results/logs/hip-perop/summary-hip-gemma-pp16k.txt`
-- `results/logs/hip-perop/summary-vk-gemma-pp16k.txt`
-- `results/logs/peak-ops-q4-hip-*.jsonl`, `peak-ops-q4-vk-*.jsonl`
-- `results/logs/peak-ops-*-*.jsonl` (f32/f16/q8/q5_K/q6_K/DRAM)
-- `results/logs/hip-perop/qwen-vk-pp16k-prof.log`, `qwen-vk-tg512-prof.log`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-hip-qwen-pp16k.txt`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-vk-qwen-pp16k.txt`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-hip-qwen-tg512.txt`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-vk-qwen-tg512.txt`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-hip-gemma-pp16k.txt`
+- `$BENCH_ROOT/results/logs/hip-perop/summary-vk-gemma-pp16k.txt`
+- `$BENCH_ROOT/results/logs/peak-ops-q4-hip-*.jsonl`, `peak-ops-q4-vk-*.jsonl`
+- `$BENCH_ROOT/results/logs/peak-ops-*-*.jsonl` (f32/f16/q8/q5_K/q6_K/DRAM)
+- `$BENCH_ROOT/results/logs/hip-perop/qwen-vk-pp16k-prof.log`, `qwen-vk-tg512-prof.log`
 - iter4's ROOT-CAUSE study (deleted 2026-12-13; `git log --diff-filter=D --name-only -- '*ROOT-CAUSE*'`)
 
 Raw 16K HIP traces are large and remain in the `steambox` container under
@@ -32,13 +32,13 @@ Raw 16K HIP traces are large and remain in the `steambox` container under
 | L1/L2 | 32 KiB L0 vector per CU; 256 KiB GL1 per shader array; 1 MiB L2 |
 | Infinity Cache | none |
 | Memory | 128-bit LPDDR5, 128 GB/s peak, UMA/GTT |
-| Features | wave32/64, coopmat1 only, int8 dot, no bf16, no fp4 |
+| Features | wave32/64, coopmat1 only, int8 dot, bf16 supported (matvec converts to f32; see `HARDWARE-gfx1152.md`), no fp4 |
 | Cache line / sector | 128 B / 32 B |
 
 Vendor/third-party peaks: FP32 6.14 TF, FP16 12.29 TF, INT8 12.29 TOPS,
 INT4 24.58 TOPS, DRAM 128 GB/s (TechPowerUp + AMD/ROCm 8 CU table).
 
-Measured ggml practical peaks (8 s burn, ~2.8–3.0 GHz, balanced):
+Measured ggml practical peaks (8 s burn, ~2.8–3.0 GHz, historical `balanced` baseline; published standard is `gpu-first`):
 
 | op | HIP | Vulkan |
 |---|---:|---:|
@@ -80,18 +80,15 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
 
 - Container: `distrobox enter steambox` (Arch), ROCm 10.2 stack (`hipconfig --version` reports HIP 7.17.0),
   clang/amdclang 24, hipBLAS/hipBLASLt, rocprofv3 installed.
-- Source: `src/llama-hip` on branch `hip/spike` (base `igpu` tag `igpu-20261212`,
-  branch commit `bf20001a4`).
-- Build:
-  ```bash
-  cmake -S . -B build-hip -G "Unix Makefiles" \
-    -DCMAKE_BUILD_TYPE=Release -DGGML_HIP=ON \
-    -DAMDGPU_TARGETS=gfx1152 -DGPU_TARGETS=gfx1152 \
-    -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=ON
-  cmake --build build-hip --target llama-bench llama-perplexity test-backend-ops -j
-  ```
+- Source worktrees: `$BENCH_SRC/llama-fork-dual` (measured fork/iteration
+  branch), `$BENCH_SRC/llama-upstream-dual` (stock reference); current SHAs and
+  branches are in `bench/HANDOFF.md` Trees. Paths come from `.env`/`bench/benv.py`.
+- Build: use the canonical dual-backend build (`bench/build_igpu.sh` / `README.md`;
+  Vulkan + HIP, `gfx1152`, inside the `steambox` distrobox where `/opt/rocm`
+  lives).
 - Runtime: **`GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`** for Qwen4 on this APU,
-  `LD_LIBRARY_PATH=/opt/rocm/lib`, profile `balanced`/`dpm=auto`.
+  `LD_LIBRARY_PATH=/opt/rocm/lib`, `gpu-first` TuneD profile
+  (`platform_profile=performance`, `bench/host/README.md`).
 - HIP runs can hit the ROCm GTT spin bug: every run must be bounded by
   `timeout --signal=INT --kill-after=...`.
 - **HIP memory: use plain GTT allocations, not unified memory.** Measured on
@@ -115,9 +112,10 @@ Gemma4 pp16384 @ d0: Vulkan 347.82 ± 0.68, HIP 230.30 ± 0.31 t/s.
   an overlapping second model run, not a GTT limit; never run arms
   concurrently. Size `-c` from sysfs and cap runs with `MemoryMax` where a user
   systemd bus exists.
-- The 16K PPL tool needs ~7.6 GiB of f32 logits for the second half of the
-  window; with `UM=0` the resident set is ~16.6 GiB, so 16K PPL fits. Under
-  `UM=1` it does not.
+- PPL / KLD cap: full-vocab logits reserve `n_ctx * n_vocab * 4` when
+  `num_batches > 1` (11.4 GiB at 12,288; about half is written) — the practical
+  `ppl --ub 1` ceiling is 12K and 16K OOMs on this 30 GiB host. The earlier
+  7.6 GiB estimate predates that measurement; see `bench/docs/METHOD.md`.
 - The HIP backend shares `ggml/src/ggml-cuda` with CUDA. Keep changes generic
   and architecture-gated; no NVIDIA regression.
 
@@ -129,31 +127,16 @@ bucketed by ubatch with `tools/trace_bins.py`) and `tools/hip_perop.py` for a ra
 per-kernel table.
 
 ```bash
-bench/run.py b pair <iter> src/llama-hip/build/bin/llama-bench \
-  src/llama-hip-tune/build/bin/llama-bench 16384
-bench/run.py op <iter> src/llama-hip-tune/build/bin/test-backend-ops \
+bench/run.py b pair <iter> "$BENCH_SRC/llama-fork-dual/build/bin/llama-bench" \
+  "$BENCH_SRC/llama-upstream-dual/build/bin/llama-bench" 16384
+bench/run.py op <iter> "$BENCH_SRC/llama-fork-dual/build/bin/test-backend-ops" \
   DSV4_HC_POST --case "ne=[...]"
-bench/run.py p  <iter> src/llama-hip-tune/build/bin/llama-bench 16384
+bench/run.py p  <iter> "$BENCH_SRC/llama-fork-dual/build/bin/llama-bench" 16384
 ```
 
 The profile run mixes ubatch shapes (512-token and larger depth-fill calls), so
 the e2e gate is the interleaved `llama-bench` A/B; use the profiler only for
 attribution, and compare the same profile invocation on both arms.
-
-## Candidate kernel targets (choose one)
-
-1. **GDN** — `gated_delta_net_cuda` in `ggml/src/ggml-cuda` (find the exact
-   file); Qwen HIP 19.8 vs Vulkan 11.8 s at 16K. Largest Qwen HIP deficit.
-2. **dsv4/HC post** — HIP 14.6 vs Vulkan 7.7 s; likely fusion/launch/scheduling.
-3. **concat** — HIP 5.4 vs Vulkan 3.2 s; small but simple and generic.
-4. **q4_0 `MUL_MAT_ID`** — HIP 135 vs Vulkan 66 s for Gemma MoE; raw q4_0 is
-   faster on HIP. Tile/dispatch/ID path, not arithmetic.
-5. **FA at 16K (Gemma)** — HIP 80.5 vs Vulkan ~53 s; q4_0 KV / tile paths.
-6. **f32 matmul** — 0.484 vs 3.232 TF; route to hipBLAS or fix the kernel.
-7. **16K decode** — HIP loses 7% at d16384; q5_K matvec/attention depth.
-
-Rank by deficit × share; prefer one generic, upstreamable change with a clear
-mechanism. Do not hardcode Qwen/Gemma shapes, expert counts, or layer indices.
 
 ## External references (verified 2026-12-11)
 
@@ -180,10 +163,4 @@ mechanism. Do not hardcode Qwen/Gemma shapes, expert counts, or layer indices.
 - AMD GPU ISA manuals as Markdown (RDNA3.5):
   https://github.com/kuhar/amdgpu-isa-manuals/tree/main/rdna3.5
 
-## Explicitly out of scope
-
-- HRX: experimental, GPU-only in llama.cpp, no NPU device, Gemma ~7× slower,
-  Qwen IQ4_XS fails to load.
-- Vulkan iter5 / iter5.5: queued separately; do not mix into iter6.
-- iter4 direct gather: archived; instruction-bound; do not revive.
-- 64K/128K: only after a clear 16K win and explicit approval.
+Work selection and open items live in `CHECKLIST.md`; do not park plans in this reference.

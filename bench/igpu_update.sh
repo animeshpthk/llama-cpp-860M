@@ -66,7 +66,11 @@ done
 # workflow that exists on the pushed ref, and the base is upstream master.
 # Copy it from this checkout (main) so `igpu` keeps a working CI gate.
 WF=.github/workflows/build-igpu.yml
-if [ -f "$ROOT/$WF" ] && ! cmp -s "$ROOT/$WF" "$WORK/$WF"; then
+if [ ! -f "$ROOT/$WF" ]; then
+  echo "FAIL: $WF is missing from main; the igpu release branch must carry its CI workflow" >&2
+  exit 1
+fi
+if ! cmp -s "$ROOT/$WF" "$WORK/$WF"; then
   mkdir -p "$WORK/$(dirname "$WF")"
   cp "$ROOT/$WF" "$WORK/$WF"
   git -C "$WORK" add "$WF"

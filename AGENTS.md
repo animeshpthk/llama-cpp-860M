@@ -17,11 +17,11 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
 
 ## Read first
 
-`HANDOFF.md` (current state + compaction block), `CHECKLIST.md` (**scratchpad**
-of open work only - delete an item when it is done; durable facts belong in
-HISTORY/HANDOFF/BENCHMARKS/AGENTS), `BENCHMARKS.md`
-(numbers), `bench/docs/METHOD.md` (stable method), `bench/docs/TUNING-ROLES.md`
-(loop contract).
+`bench/HANDOFF.md` (current state + compaction block), `CHECKLIST.md`
+(**scratchpad** of open work only - delete an item when it is done; durable facts
+belong in `bench/docs/HISTORY.md`/`bench/HANDOFF.md`/`BENCHMARKS.md`/`AGENTS.md`),
+`BENCHMARKS.md` (numbers), `bench/docs/METHOD.md` (stable method),
+`bench/docs/TUNING-ROLES.md` (loop contract).
 
 ## Docs: one purpose each
 
@@ -45,7 +45,34 @@ must never be parked "somewhere so we do not lose it".
 | `bench/docs/UPSTREAMED.md` | what of ours has landed upstream: merged PRs, merge commits, our role, and the numbers a merge invalidates | plans, state, per-patch mechanism (STACK) |
 | `bench/docs/STACK.md` | what this fork changes vs upstream: per patch source, mechanism, env gate, measured effect, numeric status, upstream PR/status | full tables (BENCHMARKS), plans, state |
 | `bench/docs/{HARDWARE-gfx1152,ROOFLINE,PROFILING,HIP-RESOURCES}.md` | device and method references | state, plans |
-| `bench/results/*.md` | one question = one file, with evidence and a verdict | cross-cutting plans, "current iteration" indexes |
+| `bench/results/*.md` | one question = one file: evidence and a verdict (or an explicitly marked probe/raw record) | cross-cutting plans, "current iteration" indexes |
+| `bench/charts/README.md` | chart renderer usage, style rules, offline/uv note | numbers, state |
+
+## Conventions that keep docs consistent
+
+- **Paths:** repo docs use repo-root-relative paths (`bench/HANDOFF.md`,
+  `bench/docs/METHOD.md`, `bench/results/...`). Machine paths come from `.env`:
+  use `$BENCH_ROOT` for results/runs/logs and `$BENCH_SRC` for source worktrees;
+  do not invent repo-relative `src/...` paths.
+- **Patch numbering:** a patch's number is its position in `patches/series`
+  (1-based), matching `patches/manifest.tsv` and `STACK.md`; merged patches live
+  only in `bench/docs/UPSTREAMED.md`. A patch list/count in prose must match
+  `patches/series` and `patches/manifest.tsv`.
+- **One guard/profile:** every published measurement uses the `gpu-first` TuneD
+  profile (`platform_profile=performance`, 65 W ceiling, CPU boost capped at
+  3.5 GHz) and `MemoryMax=27G` (`systemd-run --user --scope`). `bench/host/README.md`
+  owns the setup; do not restate a different number.
+- **Charts:** one single-panel chart per metric with all four series (ours and
+  upstream on HIP and Vulkan), seaborn theme + Okabe-Ito palette, 95 % CI error
+  bars on the main curves (no separate CI chart), both axes starting at 0, and a
+  linear depth axis in tokens. The renderer and its `--suffix` cache-bust knob
+  live in `bench/charts/plot_depth.py`; `bench/charts/README.md` owns the
+  workflow.
+- **Vision tool:** never call `vision_describe_image` (denied in project and
+  global opencode configs); inspect images with native vision via `read`.
+- **Tester role:** the approved GPU measurement matrix is run by the `tester`
+  subagent alone (the only GPU owner), through `bench/run.py`; the main context
+  does not run the matrix itself.
 
 ## Language
 
@@ -72,7 +99,8 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 
 - If a measurement is needed more than once, or is a deliverable, it becomes a
   named entry in `bench/`: a subcommand of `bench/run.py` when it is a variant of
-  an existing kind (`b`/`p`/`op`/`k`/`bundle`), otherwise a new script there.
+  an existing kind (`b`/`suite`/`p`/`op`/`k`/`ppl`/`logits`/`server`/`bundle`),
+  otherwise a new script there.
 - Every such script carries a header docstring saying what it measures, when to
   use it, what it is not for, and a usage example.
 - Every published number says which script and which arguments produced it.
@@ -140,7 +168,7 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    column; the full story goes to `bench/docs/HISTORY.md`.
 6. **Do not commit model files, GGUF, or binaries.**
 7. **Do not commit PR or issue drafts.** Keep them in the working
-   directory, not in the repo's `docs/`.
+   directory, not in the repo's `bench/docs/`.
 8. **Prior art before implementation.** Before writing a new kernel or
    mechanism, search for an existing one: open upstream PRs and issues
    (`gh pr list --search`, `gh search issues`), the RDNA3.5 forks
@@ -180,14 +208,14 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 ## Layout
 
 ```
-bench/run.py      THE measurement entry point (b/p/op/k/bundle)
+bench/run.py      THE measurement entry point (b/suite/p/op/k/ppl/logits/server/bundle)
 bench/tools/      trace_bins.py and other analysis
 bench/charts/     uv project for BENCHMARKS.md depth charts (matplotlib/seaborn)
 bench/docs/       METHOD, TUNING-ROLES, RELEASE-igpu, HISTORY, device references
 bench/results/    one markdown file per question (evidence + verdict)
 patches/          format-patch series + manifest.tsv
 build-igpu/       gitignored build output of bench/build_igpu.sh (live)
-.opencode/        project-local agent setup: skills (llama-bench-workflow, vk-*)
+.opencode/        project-local agent setup: skills (llama-bench-workflow, tuning-loop, pr-gate)
                   and the loop agents planner / implementer / reviewer / tester
 ```
 
@@ -201,9 +229,11 @@ third.
 
 Everything goes through `bench/run.py`; commands, flags and outputs are in
 `bench/README.md`. `b abs|pair` for single numbers, `suite` for the matrix, `p`
-for traces (≤ 16K), `op` for one kernel, `k`/`ppl`/`logits` for quality. The
-server-driven scripts (`prefill_ab.py`, `decode_bench.py`, `kv_kld.py`) are
-**legacy** and documented as such — do not build new evidence on them.
+for traces (≤ 16K), `op` for one kernel, `k`/`ppl`/`logits` for quality, and
+`server` for multi-stream serving. The legacy server-driven scripts
+(`prefill_ab.py`, `decode_bench.py`, `kv_kld.py`) are documented as such — do
+not build new evidence on them. The `tester` subagent is the only GPU owner for
+an approved plan's matrix.
 
 ## Optional cheap checks (not gates)
 

@@ -94,8 +94,9 @@ Write `bench/results/TUNING-PLAN-<iter>.md` with exactly these sections:
 - **Expected gain** (arithmetic from the profile, not the inventory's estimate).
 - **Test matrix** (shapes, depths, reps, KLD shape **that exercises the path**,
   reference to compare against).
-- **Accept criteria** (>= 2 % e2e prefill or decode win with no prefill loss;
-  KLD no worse than the path's control).
+- **Accept criteria** (the project rules in `bench/docs/TUNING-ROLES.md` §What
+  counts as an accept: speed bars, KLD at the path's control, and any
+  pre-registered exception conditions listed explicitly).
 - **Risks** and what would prove the plan wrong.
 - **Next if it fails** (re-rank, do not improvise).
 

@@ -7,7 +7,7 @@ AMD Radeon 860M (gfx1152, Krackan Point): 8 CUs / 4 WGPs, wave32-native, UMA,
 This is not a distribution. It is a patch staging ground plus a reproducible
 measurement harness. `main` holds the harness, the docs and the patch series;
 the llama.cpp source lives in worktrees, and the release is the `igpu` branch
-built from upstream master plus `patches/series`. Current state: `HANDOFF.md`.
+built from upstream master plus `patches/series`. Current state: `bench/HANDOFF.md`.
 Next work and priorities: `CHECKLIST.md`. Method: `bench/docs/METHOD.md`.
 History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
@@ -30,14 +30,14 @@ flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 | decode `tg128` 16K, Vulkan / HIP (shipped gates) | 21.14 / **22.65** t/s |
 | decode `tg128` 64K, Vulkan / HIP (shipped gates) | 19.62 / **20.49** t/s |
 | decode `tg128` 128K, Vulkan / HIP (shipped gates) | 17.40 / **17.96** t/s |
-| decode `tg128` 16K / 64K, HIP + A1b (on `bb24a6211`, 2026-12-15) | **22.96 / 21.85** t/s |
+| decode `tg128` 16K / 64K, HIP + A1b (baseline `bb24a6211`, 2026-12-15) | **22.96 / 21.85** t/s |
 | KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
 | `FLASH_ATTN_EXT` ops, HIP | 4546/4546 |
 
 The A1b row is the shipped gates + `LLAMA_IDX_K_RAW=1` (5 order-reversed
-rounds at 16K, 3 at 64K; mean +2.24 % / +6.85 %, evidence
-`bench/results/TUNING-EVIDENCE-iter16.md`); the matrix above is `cfg1215r5`
-before A1b.
+rounds at 16K, 3 at 64K; mean +2.24 % / +6.85 %, production tip `4245fa2a5`,
+evidence `bench/results/TUNING-EVIDENCE-iter16.md`); the matrix above is
+`cfg1215r5` before A1b.
 
 Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
 
@@ -57,7 +57,8 @@ Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
 
 `igpu` is rebuilt by `bench/igpu_update.sh` from upstream `master` plus the
 series, so anything that needs a stable base pins a **tag**, never the branch.
-Source worktrees live in `src/` and are separate from `main`.
+Source worktrees live under `$BENCH_SRC` (from `.env`, default `$BENCH_ROOT/src`)
+and are separate from `main`.
 
 ## Current payload
 
@@ -78,7 +79,8 @@ Source worktrees live in `src/` and are separate from `main`.
 8. `hip-fa-sparse-quant-kv.patch` — q8_0 K/V read in the sparse tile on
    RDNA3.5 (decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K)
 9. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
-   indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K, bit-exact)
+   indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K; PPL identical,
+   KLD at control floor)
 
 The Vulkan dequant+transpose fast path merged upstream (`51071835c`, see
 `bench/docs/UPSTREAMED.md`) and is no longer carried.
@@ -88,7 +90,7 @@ The Vulkan dequant+transpose fast path merged upstream (`51071835c`, see
 The harness does not contain the source. Point `SRC` at a llama.cpp worktree:
 
 ```bash
-SRC=../src/llama-igpu BUILD=../src/llama-igpu/build bench/build_igpu.sh
+SRC="$BENCH_SRC/llama-igpu" BUILD="$BENCH_SRC/llama-igpu/build" bench/build_igpu.sh
 ```
 
 or configure by hand:
@@ -103,7 +105,7 @@ HIP needs the `steambox` distrobox (ROCm 10.2). Release: `bench/igpu_update.sh
 --push`. Checklist: `bench/tools/igpu_release.py`.
 
 Run every model load under
-`systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0` and pass
+`systemd-run --user --scope -p MemoryMax=27G -p MemorySwapMax=0` and pass
 `-lm mmap -lzm on -ot per_layer_token_embd=CPU`; without lazy mode the PLE
 loads resident and OOMs the session.
 
@@ -117,8 +119,9 @@ loads resident and OOMs the session.
 - Any FA patch gets a decode number as well; prefill alone hides half the story.
 - Every accepted change updates `BENCHMARKS.md` and the table above, dated, with
   the tag and base. Stale numbers are a bug.
-- Every patch needs a manifest entry and an upstream PR/issue, or a written
-  justification in `bench/docs/HISTORY.md`.
+- Every patch needs a manifest entry (`pr:<n>`/`issue:<n>` or `no-pr` plus a
+  one-line justification in the note column); the full story goes to
+  `bench/docs/HISTORY.md` (`AGENTS.md` rule 5).
 - Do not commit model files, binaries, or PR/issue drafts.
 
 ## Upstream relationship

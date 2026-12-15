@@ -1,7 +1,7 @@
 # Tooling for the harness Python (bench/*.py, bench/tools/*.py).
 # The repo has no installable package; this file only configures static checks.
-#   uvx ruff check .        lint      (must pass)
-#   uvx ruff format .       format
+#   uvx ruff check bench        lint      (must pass)
+#   uvx ruff format bench       format
 [tool.ruff]
 line-length = 100
 target-version = "py311"

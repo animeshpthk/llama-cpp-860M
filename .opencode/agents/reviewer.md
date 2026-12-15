@@ -47,7 +47,8 @@ and the plan's cited evidence. Check, in this order:
 3. **Generality**: no model/layer/expert hardcoding; device/arch gates only.
 4. **Measurement contract**: does the test matrix exercise the path (KLD shape,
    depth, reps, interleaved arms, reference)? Is the accept criterion the
-   project's (>= 2 % e2e, KLD at the path's control)?
+   project's (`bench/docs/TUNING-ROLES.md` §What counts as an accept: >= 2 % e2e
+   or a fully pre-registered exception, KLD at the path's control)?
 5. **Style and rules**: AGENTS.md, lint, manifest/series obligations.
 
 Return one verdict: **accept**, **revise** (plan sound, diff not), or **reject**

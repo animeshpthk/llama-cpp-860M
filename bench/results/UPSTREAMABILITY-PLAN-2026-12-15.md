@@ -1,4 +1,4 @@
-# Upstreamability plan — series of 2026-12-15 (8 patches on `330962f16d`)
+# Upstreamability plan — series of 2026-12-15 (8-patch snapshot on `330962f16d`; see A1b update at end)
 
 **This is a plan, not PR or issue drafts** (AGENTS rule 7 — no drafts are
 committed here). No PRs were opened, no comments posted, no pushes, no code or
@@ -368,3 +368,14 @@ Parallel/blocking external actions (not ours to open):
   open a competing sparse-tile PR over #32741.
 - **No PR/issue drafts have been committed** (AGENTS rule 7); no GitHub
   comments or pushes were made by this assessment.
+
+## 2026-12-15 update — A1b (`get-rows-raw-idx-k`) added
+
+After this plan was written, iter16 A1b (`get-rows-raw-idx-k`: generic
+`GGML_OP_GET_ROWS_RAW` + QSA pooled K gather) was accepted locally and added as
+`patches/series` entry 9 (STACK entry 9). It is not in the table above (which is
+the 8-patch snapshot). Upstreamability: new generic core op; no upstream PR yet
+(prior-art search found no same-type gather op); it needs a cross-backend story
+(Vulkan/Metal/SYCL implementation or fallback) before proposing. Evidence:
+`bench/results/TUNING-EVIDENCE-iter16.md`; gate shipped via `bench/suite.json`
+(`LLAMA_IDX_K_RAW=1`).

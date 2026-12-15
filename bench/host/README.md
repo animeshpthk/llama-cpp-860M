@@ -35,7 +35,8 @@ exist").
 
 ```bash
 run0 mkdir -p /etc/tuned/profiles
-run0 cp -r /var/home/fine/gitclones/llama-cpp-860M/bench/host/gpu-first /etc/tuned/profiles/
+# run from repo root
+run0 cp -r bench/host/gpu-first /etc/tuned/profiles/
 run0 chmod -R a+rX /etc/tuned/profiles/gpu-first
 run0 sed -i 's/^balanced=balanced$/balanced=gpu-first/' /etc/tuned/ppd.conf
 run0 tuned-adm profile gpu-first    # direct; then reload the daemon for PPD
@@ -60,8 +61,8 @@ Verify with `cat /sys/firmware/acpi/platform_profile` (`performance`),
 
 ```bash
 run0 sed -i 's/^balanced=gpu-first$/balanced=balanced/' /etc/tuned/ppd.conf
-run0 rm -rf /etc/tuned/gpu-first
-run0 tuned-adm profile throughput-performance
+run0 rm -rf /etc/tuned/profiles/gpu-first
+run0 tuned-adm profile balanced   # or your previous profile
 ```
 
 ### Without TuneD

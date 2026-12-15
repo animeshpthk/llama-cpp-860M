@@ -6,7 +6,7 @@
 """Canonical benchmark runner for llama-cpp-860M. One entry point, fixed flags.
 
   run.py b abs  TAG BIN DEPTH  [--pp N --tg N --dev D --reps N --host --env K=V --note S]
-  run.py suite  TAG BIN  [--depths 16384,65536,131072] [same b options]   # depth ladder
+  run.py suite  TAG BIN  [--depths 0,16384,65536,131072] [same b options]  # prefill ladder
   run.py b pair TAG BIN_A BIN_B DEPTH  [same options]        # A B B A, order-reversed
   run.py p      TAG BIN DEPTH  [--pp N --tg N --qsa N --kv T]  # rocprofv3 kernel trace
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
@@ -1448,7 +1448,10 @@ def main() -> None:
     b.add_argument("mode", choices=("abs", "pair"))
     common(b)
 
-    su = sub.add_parser("suite", help="standard depth ladder (16K/64K/128K) for one binary")
+    su = sub.add_parser(
+        "suite",
+        help="standard prefill ladder (0/16K/64K/128K) for one binary; --plan for full matrix",
+    )
     su.add_argument("tag")
     su.add_argument("bin", nargs="?")
     su.add_argument("--plan", help="JSON plan: builds, depths, kv, quality")

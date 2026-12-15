@@ -3,18 +3,22 @@
 Four fresh contexts, file handoff, one GPU owner. Loop:
 **plan -> implement -> review -> test -> plan**.
 
-Artifacts (in `results/`):
+Artifacts (under `bench/results/`; raw runs under
+`$BENCH_ROOT/results/runs/<tag>/`):
 
 | artifact | owner | content |
 |---|---|---|
 | `TUNING-PLAN-<iter>.md` | planner | target, change, test matrix, accept criteria, risks |
-| the diff in `src/llama-vk-tune` | implementer | code + build + correctness |
+| the diff in the plan's worktree (default `$BENCH_SRC/llama-fork-dual`, iteration branch) | implementer | code + build + correctness |
 | `TUNING-VERDICT-<iter>.md` | reviewer | accept / revise / reject with evidence |
-| `TUNING-EVIDENCE-<iter>.md` + `tuning-evidence-<iter>.log` | tester | raw A/B, KLD, tests, per-op |
+| `TUNING-EVIDENCE-<iter>.md` + raw `summary.tsv`/logs | tester | raw A/B, KLD, tests, per-op |
 
-Only the tester touches the GPU. The tester runs a script and records; the
-planner does the analysis. The reviewer checks the plan and the diff; the
-planner checks the verdict and the evidence.
+Only the tester touches the GPU, and the tester role is run as the `tester`
+subagent (or one dedicated fresh context): the main context must not run the
+approved measurement matrix itself. The tester runs `bench/run.py` and records;
+the planner does the analysis. The reviewer checks the plan and the diff; the
+planner checks the verdict and the evidence. The worktrees and current baseline
+are listed in `bench/HANDOFF.md` (`## Trees`).
 
 ## Pre-PR gate: code-review skill
 
@@ -74,7 +78,12 @@ depth** (336 MB at 16K vs 360 MB/slot; 1.34 GB at 64K vs 1.44 GB/slot).
 
 This is an **exception with conditions**, not a lower bar: a patch that merely
 fails to win, without being bit-exact, without removing work, or without returning
-capacity, is still a reject.
+capacity, is still a reject. A plan may pre-register a variant of the exception
+for its shape (the A1b/iter16 precedent: 16K weaker order pairing below 2 %
+accepted on control-floor KLD + identical PPL, trace-proven removed bytes/work,
+prefill no loss, smaller transient activation, explicitly not a capacity claim;
+see `bench/results/TUNING-EVIDENCE-iter16.md`), but every condition must be
+listed before the measurement and verified in the evidence.
 
 ## Subagent execution (2026-12-12)
 
@@ -176,89 +185,101 @@ Rules:
 
 ## Planner (high effort)
 
-Read, in order: `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`,
-`results/vulkan-attribution*.txt`, `results/report.html`, and the latest
-`TUNING-EVIDENCE-*` / `TUNING-VERDICT-*` if present.
-
-Rank the ops by deficit against the correct roofline (compute vs bandwidth, not
-raw TOPS). Write `results/TUNING-PLAN-<iter>.md` with:
+Read, in order: `AGENTS.md`, `bench/HANDOFF.md`, `CHECKLIST.md`,
+`BENCHMARKS.md`, `bench/docs/METHOD.md`, `bench/docs/STACK.md`, the latest
+`bench/results/TUNING-EVIDENCE-*` / `TUNING-VERDICT-*`, and the worktree's
+source (`$BENCH_SRC/...`, paths in `.env`). Rank the ops by deficit against the
+correct roofline (compute vs bandwidth, not raw TOPS). Write
+`bench/results/TUNING-PLAN-<iter>.md` with:
 
 - the target op and shape, and its current share / achieved / roofline;
 - **prior art**: upstream PRs/issues and the RDNA3.5 forks that already do this,
   with links, and either a measured comparison or the reason it does not fit;
 - the proposed change, with the files and the expected mechanism;
 - the expected end-to-end gain and the confidence;
-- the test matrix: 64K prefill, 128K, decode, KLD, `test-backend-ops`;
-- the accept criteria: op-level gain, end-to-end direction, KLD at the control
-  floor, tests pass, generic key (`uma`/CU/type);
-- the risks and the next target if this fails.
+- the test matrix: shapes, depths, reps, interleaved arms, the KLD shape that
+  actually exercises the path (see `bench/docs/METHOD.md`), `test-backend-ops`;
+- the accept criteria: speed bars and the exact exception conditions from
+  `What counts as an accept` above, plus KLD/tests/generic requirements;
+- the risks and what would prove the plan wrong, and the next target if it fails.
 
 Do not code, build or bench.
 
 ## Implementer (high effort)
 
-Read the plan, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Work only in
-`src/llama-tune4` (branch `vk/tune4`, based on `igpu` at tag `igpu-20261212`). Implement exactly the
-plan, no scope creep.
+Read the plan, `AGENTS.md`, `bench/HANDOFF.md`, and the plan's prior-art links.
+Work only in the worktree the plan names (default
+`$BENCH_SRC/llama-fork-dual`, on an iteration branch based on the baseline in
+`bench/HANDOFF.md` Trees; never commit on `main`). Implement exactly the plan, no
+scope creep.
 
-- Build with the flags in the handover:
-  `llama-bench llama-server llama-perplexity test-backend-ops`.
-- Run `test-backend-ops test -o <op>` for correctness.
+- Build with the canonical dual-backend configuration (`bench/build_igpu.sh` /
+  `README.md`; run it inside the `steambox` container when HIP is needed; report
+  the exact commands).
+- Run correctness tests (`bench/run.py op ... --test --dev <dev>` for
+  `test-backend-ops`, or the test target the plan names).
 - Produce the diff and report the changed files, the build rc, the test rc, and
   the binary path.
 - Do not benchmark, do not run the KLD, do not interpret the numbers. Throughput
-  comes from `llama-bench`; `llama-server` is a startup smoke only.
+  comes from `llama-bench` via the tester; `llama-server` is a startup smoke
+  only (multi-stream serving is a `bench/run.py server` measurement).
 
 ## Reviewer (high effort)
 
-Read the plan, the diff, `HANDOFF.md`, `docs/VK-TUNING-HANDOVER.md`. Check:
+Read the plan, the diff, `AGENTS.md`, `bench/HANDOFF.md`, and
+`bench/docs/TUNING-ROLES.md`. Check:
 
 1. The change matches the plan and is generic, not a model-shape hack.
 2. Bounds, synchronization/barriers, specialization constants, the new pipeline.
 3. The arithmetic is unchanged or the plan states the numerical risk.
 4. The test coverage is adequate for the changed shape.
-5. The accept criteria are measurable and the test matrix is sufficient.
+5. The accept criteria are measurable, include the project's rules (speed bar
+   or the pre-registered exception conditions from `What counts as an accept`),
+   and the test matrix is sufficient.
 6. The next target in the plan is the largest deficit, not the easiest op.
 
-Write `results/TUNING-VERDICT-<iter>.md` with accept / revise / reject, each
-issue with the evidence, and the next target. Do not code or bench.
+Write `bench/results/TUNING-VERDICT-<iter>.md` with accept / revise / reject,
+each issue with the evidence, and the next target. Do not code or bench.
 
 ## Tester (reasoning off/low)
 
-Read the plan only for `TEST_BIN`, `TAG`, `DEEP`, `OP`. Do not change code,
-do not analyse, do not interpret. Spawn this role with the lowest reasoning
-variant the provider offers (`#low` on the current provider); the prompt must
-also forbid analysis, because a low variant can still reason. Run exactly:
+The tester is the only GPU owner; the main context must not run the approved
+matrix itself. Spawn the `tester` subagent with the plan's matrix (TAG, BIN(s),
+shapes, depths, reps, KLD shape, env arms). Do not change code, do not analyse,
+do not interpret. Use the lowest reasoning variant / a prompt that forbids
+analysis. Run exactly the approved arms through `bench/run.py`:
 
 ```bash
-# Every arm goes through bench/run.py (see bench/README.md), never ad-hoc.
-BASE=/var/home/fine/llama-swap/bench/direct/src/llama-base/build/bin
-TEST=/var/home/fine/llama-swap/bench/direct/src/llama-tunex/build/bin
-bench/run.py b pair <iter> "$BASE/llama-bench" "$TEST/llama-bench" 16384
-bench/run.py b pair <iter> "$BASE/llama-bench" "$TEST/llama-bench" 65536
-bench/run.py k      <iter> "$BASE/llama-perplexity" "$TEST/llama-perplexity"
-bench/run.py op     <iter> "$TEST/test-backend-ops" <OP> --case "<params>"
+BIN="$BENCH_SRC/llama-fork-dual/build/bin"
+UP="$BENCH_SRC/llama-upstream-dual/build/bin"
+bench/run.py b abs  <tag> "$BIN/llama-bench" <depth> --pp 0 --tg 128 --dev ROCm0 --reps 5 --env ...
+bench/run.py b pair <tag> "$BIN/llama-bench" "$UP/llama-bench" <depth>
+bench/run.py op     <tag> "$BIN/test-backend-ops" <OP> --case "<params>"
+bench/run.py k      <tag> "$BIN/llama-perplexity" "$BIN/llama-perplexity" --env-base ... --env-test ...
+bench/run.py ppl    <tag> "$BIN/llama-perplexity" --ctx 12288 --ub 1 --chunks 1
+bench/run.py p      <tag> "$BIN/llama-bench" <depth> --tg 128          # traces <= 16K only
 ```
 
-Rapid runs use 16K; add 64K/128K when the question needs depth.
+Before starting verify `pgrep -af
+"[l]lama-bench|[l]lama-perplexity|[l]lama-server|[l]lama-mtmd-cli|[r]ocprofv3"`
+is empty and `tuned-adm active` says `gpu-first` (with
+`/sys/firmware/acpi/platform_profile` = `performance`). `run.py` enforces
+`MemoryMax=27G` (`systemd-run --user --scope`), the package-busy guard, and the
+16K trace cap; never set `BENCH_ALLOW_BUSY`, and do not run builds or other
+CPU-heavy work beside a measurement. If the daemon is down, report it and do not
+silently run under a different profile.
 
-After a passing run, update `BENCHMARKS.md` and the README headline with the new
-number, its date, the tag/base and the flags (`AGENTS.md` rule 9). A benchmark
-file that lags the code is treated as a failure, not as a follow-up. Throughput is `llama-bench`;
-KLD/PPL is `llama-perplexity`; `llama-server` is only the startup smoke.
+KLD/PPL shape rules: routine KLD is `-c 512 --chunks 4`; a change gated on
+`n_tokens >= 256` needs `--chunks 1 --ub 512`; decode-only needs
+`bench/run.py ppl --ub 1 --ctx 12288 --chunks 1`. Full-vocab logits reserve
+`n_ctx * n_vocab * 4` when `num_batches > 1` (11.4 GiB at 12,288; about half is
+written); the practical `ppl --ub 1` ceiling is 12K and 16K OOMs. Forced sparse
+prefill KLD uses `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096 --chunks 1` on
+both arms and is labelled a forced numerics gate.
 
-KLD context cap: full-vocab `--save-all-logits` holds `n_ctx * n_vocab * 4` f32
-bytes. On this host/model the practical cap is ~4K; 16K needs 15.2 GiB and OOMs
-with the 19 GiB backbone. The sparse gate needs 12,306 KV at the default ratio,
-so 512/4K/8K do not fire it: the production 16K sparse path is covered by PPL
-equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced sparse KLD, run
-`--ctx 4096 --chunks 1` with `GGML_VK_FA_SPARSE_PREFILL_RATIO=1` on both arms;
-label it a forced numerics gate. q8_0 should be control-level; q4_1/q5_1 may
-differ by 1 ulp.
-
-The script refuses to run unless the platform profile is `balanced` and the GPU
-DPM is `auto`, and refuses if a server is already on port 18080. It writes
-`results/TUNING-EVIDENCE-<iter>.md` and the log. Report the exit status and the
-artifact paths. If it aborts, report the abort and do not fix anything: a
-missing/broken binary goes back to the implementer, a bad precondition or an
-under-specified plan goes back to the planner.
+Return raw evidence only: commands, rows (`summary.tsv`), log paths, exit
+status, binary sha, sclk. Do not recommend a verdict or edit `BENCHMARKS.md`;
+the planner updates published numbers and `README.md` after acceptance (AGENTS
+rule 9). If a run fails or a precondition is broken, report it and stop; a bad
+binary goes back to the implementer, a bad precondition/under-specified plan
+goes back to the planner.
