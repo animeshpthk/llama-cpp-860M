@@ -35,6 +35,7 @@ bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--ub N]   # K
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-shaped PPL
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
                                     # multi-stream server: N concurrent requests per rep
+                                    # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
 ```
 
 `server` runs a private `llama-server` on a free loopback port (`-np N`,
@@ -113,6 +114,11 @@ ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
   the whole command line, so a shell that merely mentions the name is ignored.
 - Samples the SM clock **during** the run; sampling afterwards reads the idle
   clock and is useless.
+- `--gtt-trace` samples sysfs `mem_info_gtt_used/total` at 0.1 s into
+  `gtt-trace-*.json`, recording baseline/peak/tail-median in the summary note;
+  sysfs GTT is the memory ground truth (`hipMemGetInfo` is optimistic). On
+  `server`, `--hold-s N` sleeps N s after health (post-load plateau) and again
+  before shutdown (post-request idle plateau).
 
 ## Outputs
 
@@ -147,7 +153,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
-| `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON |
+| `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |

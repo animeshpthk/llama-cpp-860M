@@ -82,6 +82,8 @@ GUARD = [
 ]
 BASE_ENV = ["GGML_CUDA_ENABLE_UNIFIED_MEMORY=0"]
 SCLK_F = "/sys/class/drm/card0/device/pp_dpm_sclk"
+GTT_USED_F = "/sys/class/drm/card0/device/mem_info_gtt_used"
+GTT_TOTAL_F = "/sys/class/drm/card0/device/mem_info_gtt_total"
 
 
 # ---------------------------------------------------------------- infrastructure
@@ -177,6 +179,88 @@ class ClockSampler(threading.Thread):
         if not self.samples:
             return "sclk -/-"
         return f"sclk {statistics.mean(self.samples):.0f}/{max(self.samples)}MHz"
+
+
+class GttSampler(threading.Thread):
+    """In-run sysfs GTT (mem_info_gtt_used/total) samples; ground truth for memory.
+
+    `hipMemGetInfo` is optimistic vs sysfs under load (~48-221 MiB measured on
+    this APU), so capacity evidence uses this sysfs counter. The default 0.1 s
+    interval resolves single-load/request transitions; report the sampler
+    interval with any plateau delta.
+    """
+
+    def __init__(self, interval: float = 0.1) -> None:
+        super().__init__(daemon=True)
+        self.stop_flag = threading.Event()
+        self.samples: list[int] = []
+        self.totals: list[int] = []
+        self.sample_times: list[float] = []
+        self.interval = interval
+
+    def run(self) -> None:
+        while not self.stop_flag.is_set():
+            now = time.monotonic()
+            try:
+                with open(GTT_USED_F) as f:
+                    used = int(f.read().strip())
+                with open(GTT_TOTAL_F) as f:
+                    total = int(f.read().strip())
+                self.samples.append(used)
+                self.totals.append(total)
+                self.sample_times.append(now)
+            except (OSError, ValueError):
+                pass
+            self.stop_flag.wait(self.interval)
+
+    def summary(self) -> dict[str, float | int]:
+        if not self.samples:
+            return {}
+        tail_s = 3.0
+        tail = [
+            v
+            for t, v in zip(self.sample_times, self.samples, strict=True)
+            if t >= self.sample_times[-1] - tail_s
+        ]
+        tail = tail or self.samples[-min(len(self.samples), 5) :]
+        return {
+            "n": len(self.samples),
+            "baseline": self.samples[0],
+            "peak": max(self.samples),
+            "tail_median": int(statistics.median(tail)),
+            "total": self.totals[-1],
+        }
+
+    def note(self) -> str:
+        s = self.summary()
+        if not s:
+            return "gtt=-"
+        mib = 1024.0 * 1024.0
+        return (
+            f"gtt_base={int(s['baseline']) / mib:.1f}MiB "
+            f"gtt_peak={int(s['peak']) / mib:.1f}MiB "
+            f"gtt_tail={int(s['tail_median']) / mib:.1f}MiB"
+        )
+
+    def write_trace(self, path: str, tag: str, shape: str, extra: dict | None = None) -> None:
+        s = self.summary()
+        data: dict = {
+            "tag": tag,
+            "shape": shape,
+            "interval_s": self.interval,
+            "baseline_bytes": s.get("baseline"),
+            "peak_bytes": s.get("peak"),
+            "tail_median_bytes": s.get("tail_median"),
+            "total_bytes": s.get("total"),
+            "samples": [
+                {"t": round(t, 3), "used_bytes": used, "total_bytes": total}
+                for t, used, total in zip(self.sample_times, self.samples, self.totals, strict=True)
+            ],
+        }
+        if extra:
+            data.update(extra)
+        with open(path, "w") as f:
+            json.dump(data, f)
 
 
 def bin_sha(binary: str) -> str:
@@ -391,31 +475,50 @@ def cmd_bench(args) -> None:
     extra = list(args.env or [])
     runtime = runtime_of(args)
 
-    def one(binary: str, label: str, run: int) -> str:
+    def one(binary: str, label: str, run: int) -> tuple[str, str, GttSampler | None]:
         log = os.path.join(d, f"{label}-{shape}-{run}.log")
         sampler = ClockSampler()
         sampler.start()
-        rc = execute(
-            log,
-            [
-                binary,
-                "-m",
-                MODEL,
-                *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv, args.ub),
-            ],
-            runtime=runtime,
-            extra_env=extra,
-        )
-        sampler.stop_flag.set()
-        sampler.join(timeout=2)
+        gtt = GttSampler() if getattr(args, "gtt_trace", False) else None
+        if gtt is not None:
+            gtt.start()
+        try:
+            rc = execute(
+                log,
+                [
+                    binary,
+                    "-m",
+                    MODEL,
+                    *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv, args.ub),
+                ],
+                runtime=runtime,
+                extra_env=extra,
+            )
+        finally:
+            sampler.stop_flag.set()
+            sampler.join(timeout=2)
+            if gtt is not None:
+                gtt.stop_flag.set()
+                gtt.join(timeout=2)
+        if gtt is not None:
+            gtt.write_trace(
+                os.path.join(d, f"gtt-trace-{label}-{shape}-{run}.json"),
+                args.tag,
+                shape,
+                {"log": log, "note": args.note or ""},
+            )
         if rc != 0:
             die(f"run failed, see {log}")
-        return sampler.result(), log
+        return sampler.result(), log, gtt
 
     if args.mode == "abs":
-        clk, log = one(args.bins[0], "abs", 1)
+        clk, log, gtt = one(args.bins[0], "abs", 1)
         v, sd = parse_lb(log)
-        print(f"{args.tag} {shape} {args.dev} reps={args.reps} {clk} -> {v:.2f} ± {sd:.2f}")
+        gtt_note = f" {gtt.note()}" if gtt is not None else ""
+        print(
+            f"{args.tag} {shape} {args.dev} reps={args.reps} {clk}"
+            f"{'' if gtt is None else ' ' + gtt.note()} -> {v:.2f} ± {sd:.2f}"
+        )
         append_summary(
             d,
             date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -429,7 +532,7 @@ def cmd_bench(args) -> None:
             bin=os.path.basename(args.bins[0]),
             sha=bin_sha(args.bins[0]),
             sclk=clk,
-            note=args.note or "",
+            note=(args.note or "") + gtt_note,
         )
         return
 
@@ -1226,6 +1329,9 @@ def cmd_server(args) -> None:
 
     sampler = ClockSampler()
     sampler.start()
+    gtt = GttSampler() if getattr(args, "gtt_trace", False) else None
+    if gtt is not None:
+        gtt.start()
     proc: subprocess.Popen | None = None
     round_dec: list[float] = []
     round_prompt: list[float] = []
@@ -1245,6 +1351,8 @@ def cmd_server(args) -> None:
             print("--- server failed to become healthy; log tail:", file=sys.stderr)
             print("\n".join(tail), file=sys.stderr)
             die(f"llama-server health timeout/exit (rc={rc}), see {log_path}")
+        if getattr(args, "hold_s", 0.0) > 0:
+            time.sleep(args.hold_s)
 
         def one(stream: int, barrier: threading.Barrier) -> dict:
             barrier.wait(timeout=120)
@@ -1326,6 +1434,8 @@ def cmd_server(args) -> None:
                     r["round_latency_max_s"] = round(lat_max, 4)
                     jf.write(json.dumps(r) + "\n")
                 jf.flush()
+        if getattr(args, "hold_s", 0.0) > 0:
+            time.sleep(args.hold_s)
     finally:
         if proc is not None:
             stop_server(proc)
@@ -1334,6 +1444,15 @@ def cmd_server(args) -> None:
                 print(f"killed leftover llama-server pids: {leftovers}", file=sys.stderr)
         sampler.stop_flag.set()
         sampler.join(timeout=2)
+        if gtt is not None:
+            gtt.stop_flag.set()
+            gtt.join(timeout=2)
+            gtt.write_trace(
+                os.path.join(d, f"gtt-trace-{shape}.json"),
+                args.tag,
+                shape,
+                {"hold_s": getattr(args, "hold_s", 0.0), "log": log_path},
+            )
 
     mean_dec = statistics.mean(round_dec)
     sd_dec = statistics.stdev(round_dec) if len(round_dec) > 1 else 0.0
@@ -1347,6 +1466,8 @@ def cmd_server(args) -> None:
         f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
         f"cache_prompt={int(args.cache_prompt)} prefix={args.prefix} "
         f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
+        + (f" {gtt.note()}" if gtt is not None else "")
+        + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
     )
     append_summary(
         d,
@@ -1466,6 +1587,11 @@ def main() -> None:
         )
         p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
         p.add_argument("--env", action="append", metavar="K=V")
+        p.add_argument(
+            "--gtt-trace",
+            action="store_true",
+            help="sample sysfs GTT at 0.1s; write gtt-trace JSON and note base/peak/tail",
+        )
         p.add_argument(
             "--ub",
             type=int,
@@ -1589,6 +1715,17 @@ def main() -> None:
     sv.add_argument("--dev", default=DEV)
     sv.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
     sv.add_argument("--env", action="append", metavar="K=V")
+    sv.add_argument(
+        "--gtt-trace",
+        action="store_true",
+        help="sample sysfs GTT at 0.1s; write gtt-trace JSON and note base/peak/tail",
+    )
+    sv.add_argument(
+        "--hold-s",
+        type=float,
+        default=0.0,
+        help="sleep N s after health (post-load plateau) and before shutdown (idle plateau)",
+    )
     sv.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
     sv.add_argument(
         "--prefix",

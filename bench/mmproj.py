@@ -50,6 +50,7 @@ from run import (
     MODEL,
     PACKAGE_HOGS,
     ClockSampler,
+    GttSampler,
     append_summary,
     bin_sha,
     die,
@@ -175,6 +176,11 @@ def main() -> None:
         action="store_true",
         help="write timestamped 0.1s sclk samples to clock-trace-<shape>.json",
     )
+    ap.add_argument(
+        "--gtt-trace",
+        action="store_true",
+        help="sample sysfs GTT at 0.1s; write gtt-trace-<shape>.json and note base/peak/tail",
+    )
     ap.add_argument("--note", default="")
     args, extra = ap.parse_known_args()
     if extra and extra[0] == "--":
@@ -229,6 +235,9 @@ def main() -> None:
     rep_windows: list[dict[str, float | str]] = []
     sampler = ClockSampler(interval=0.1 if args.clock_trace else 0.5)
     sampler.start()
+    gtt = GttSampler() if args.gtt_trace else None
+    if gtt is not None:
+        gtt.start()
     try:
         for rep in range(1, args.reps + 1):
             log = os.path.join(d, f"mmproj-{shape}-r{rep}.log")
@@ -265,6 +274,19 @@ def main() -> None:
     finally:
         sampler.stop_flag.set()
         sampler.join(timeout=2)
+        if gtt is not None:
+            gtt.stop_flag.set()
+            gtt.join(timeout=2)
+
+    if gtt is not None:
+        gtt_path = os.path.join(d, f"gtt-trace-{shape}.json")
+        gtt.write_trace(
+            gtt_path,
+            args.tag,
+            shape,
+            {"reps": rep_windows, "logs": log_paths, "extra": extra, "env": extra_env},
+        )
+        print(f"{args.tag} gtt trace: {gtt_path}", flush=True)
 
     if args.clock_trace:
         trace_path = os.path.join(d, f"clock-trace-{shape}.json")
@@ -318,12 +340,13 @@ def main() -> None:
         f"prompt={args.prompt!r} image={args.image} mmproj={args.mmproj} "
         f"extra={' '.join(extra) if extra else 'none'} "
         f"env={','.join(extra_env) if extra_env else 'none'} "
-        f"logs={','.join(log_paths)}"
+        f"logs={','.join(log_paths)}" + (f" {gtt.note()}" if gtt is not None else "")
     )
     note = " ".join(part for part in (parsed_note, flags, args.note) if part)
     note = note.replace("\t", " ").replace("\n", " ")
     print(
-        f"{args.tag} mmproj {shape} {args.dev} reps={args.reps} {sampler.result()} "
+        f"{args.tag} mmproj {shape} {args.dev} reps={args.reps} {sampler.result()}"
+        f"{'' if gtt is None else ' ' + gtt.note()} "
         f"-> {'encode' if all('image_encode_ms' in r for r in reps_data) else 'total'} "
         f"{value:.2f} ± {sd:.2f} ms  log={log_paths[-1]}"
     )
