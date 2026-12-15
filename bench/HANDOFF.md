@@ -70,27 +70,55 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move (scheduled 2026-12-15)
+## Next move — A1b iter16 (wind-down 11:25; resume 15:30)
 
-- **A1b — CHECKLIST §1**: the indexer's K gather is F32-only by construction
-  (two `ggml_get_rows` per attention layer on the q8_0 indexer K cache, 1.07
-  ms/token at 16K, ~4.3 at 64K; the 8K→16K depth delta is 98 % this). Open
-  question: type-preserving block copy (34 B/row instead of 34 read + 512
-  write) or a row-index list in `lightning_indexer` — core `ggml`, own CPU
-  reference; needs its own plan before code.
-- **Automation windows today (Asia/Kolkata):** start 09:30; checkpoint/wind-down
-  11:25 if not done; resume 15:30 if still open. Workflow: read this file +
-  `CHECKLIST.md` §1, planner first (prior art, generic change only, test/KLD
-  shape), implement/review/test via `bench/run.py`, one owner, no PRs/comments
-  without owner approval; keep CHECKLIST a scratchpad.
-- Queued after A1b: §6 multi-stream serving (`run.py server` entry exists),
-  §11 NPU/Zest reference doc (`results/NPU-ZEST-REFERENCE-2026-12-15.md`).
+- **State (2026-12-15 11:25):** iter16 stage 1 implemented on branch
+  `iter16-a1b` in `llama-fork-dual` at `4245fa2a5` (implementation `699cb10cf`
+  + test exactness/uint4 revision; clean tree, dual HIP+Vulkan build). Reviewer
+  verdict **accept** (`results/TUNING-VERDICT-iter16.md`; plan
+  `results/TUNING-PLAN-iter16.md` committed `0298d014a`). No bench/build jobs
+  left running (one unrelated `llama-server` on port 11008 is not ours).
+- **What is done:** correctness `GET_ROWS_RAW` 9/9 ROCm0, `LIGHTNING_INDEXER`
+  q8_0 nb=1 1/1 and nb=33 1/1, `GET_ROWS` 242/242. Op gates: `GET_ROWS_RAW`
+  q8_0 n=128 m=8192 r=4096 = 21.12 us/run (74.4 GB/s test metric);
+  `LIGHTNING_INDEXER` kv=4096 nb=1 q8_0 13.6 us vs f32 28.0 us. HIP decode
+  (shipped gates fixed, `LLAMA_IDX_K_RAW=0/1`, 3 order-reversed rounds):
+  - 16K: r1 off 22.71 -> on 22.78 (+0.31 %); r2 on 22.57 vs off 22.21
+    (+1.62 %); r3 off 22.56 -> on 23.30 (+3.28 %) — mixed, weak pairing
+    below the 2 % bar; sclk min 2551-2600 MHz.
+  - 64K: r1 20.27 -> 21.86 (+7.84 %); r2 21.81 vs 20.50 (+6.39 %); r3 20.56
+    -> 21.87 (+6.37 %) — consistent ~+6.4-7.8 %.
+  Note: `run.py op` exits 2 for the indexer perf rows because
+  `test-backend-ops.cpp` has duplicate perf registrations with identical vars
+  (raw `op-*.log` under `results/runs/i16-li-*` hold the three run lines).
+- **Resume at 15:30 (order):**
+  1. Re-check job cleanup/preconditions and tester state (`i16-*` logs under
+     `results/runs/`).
+  2. Run remaining gates via `bench/run.py` only: prefill guard
+     `pp2048@16K/64K` off/on; F16 KV off/on guard; KLD q8_0 KV
+     `run.py k ... --ctx 512 --chunks 4` same-binary control; decode-shaped
+     `run.py ppl --ctx 12288 --ub 1 --chunks 1` off/on (~9 min/arm);
+     Vulkan stage-1 fallback smoke with `LLAMA_IDX_K_RAW=1` (expect probe
+     disables raw path, off/on identical, no raw kernel/copy).
+  3. Optional/decisive for 16K: 16K decode trace off/on (confirm pooled q8_0
+     `k_get_rows` 20->10, raw gather kernel, q8_0 indexer; measure actual
+     per-token saving), or more 16K rounds. Decide accept or reject against
+     plan criteria: 16K weak pairing is below 2 %, so accept only via the
+     TUNING-ROLES exception if KLD/PPL are bit-exact, work/bytes strictly
+     removed, prefill no regression, transient memory reduced; otherwise
+     reject with evidence. Fix duplicate perf registrations before final
+     evidence if `run.py op` rows are quoted.
+  4. If accepted: write `TUNING-EVIDENCE-iter16.md`, patch/manifest/series
+     entry (gate default currently off; decide shipping gate), update docs/benchmarks.
+  5. Stage 2 Vulkan raw gather is optional and only after stage 1 acceptance.
+- **Queued after A1b:** §6 multi-stream serving (`run.py server` exists; suite
+  `tg` now gates-on for ours-hip), §11 NPU reference.
 
 ## Trees
 
 | tree | role |
 |---|---|
-| `llama-swap/bench/direct/src/llama-fork-dual` | **the measured build** — clean `bb24a6211` on `330962f16d`, `libggml-hip.so` `d0c5cc87…effc71` (2026-12-15 02:40) |
+| `llama-swap/bench/direct/src/llama-fork-dual` | **the measured build** — branch `iter16-a1b` at `4245fa2a5` on `bb24a6211` (A1b stage 1, built 2026-12-15 10:12; clean; `bb24a6211` is the prior baseline commit) |
 | `llama-swap/bench/direct/src/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `llama-swap/bench/direct/src/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 

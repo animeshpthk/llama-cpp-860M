@@ -9,14 +9,11 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 
 ## 1. Decode
 
-- [ ] **A1b — the indexer's K gather is F32-only by construction.** Two
-      `ggml_get_rows` per attention layer on the q8_0 indexer K cache
-      (`llama-memory-hybrid-idx.cpp:587-610`, `qwen4exp.cpp:925-961`); only the
-      pooled half scales (`n_pool = ceil(n_kv/kpool)`): 1.07 ms/token at 16K,
-      ~4.3 at 64K — the 8K→16K depth delta is 98 % this. `ggml_get_rows` is
-      F32-only by design (`ggml.c:4084`); fix = type-preserving block copy
-      (34 B/row instead of 34 read + 512 write) or a row-index list in
-      `lightning_indexer` — core `ggml`, own CPU reference. Needs its own plan.
+- [ ] **A1b — raw indexer K gather (iter16) — in flight, resume 15:30.** Stage 1
+      built on `iter16-a1b` `4245fa2a5`, reviewer accepted, correctness passes,
+      op gates pass; decode 64K strong / 16K mixed. Remaining gates and
+      accept/reject next steps are in `bench/HANDOFF.md`; plan/verdict in
+      `results/TUNING-PLAN-iter16.md` and `TUNING-VERDICT-iter16.md`.
 - [ ] **vLLM/SGLang**: not a near-term lever (no PyTorch ROCm wheel for gfx1152;
       FA kernels are CDNA-shaped). Revisit only if serving on this box matters
       more than single-stream.
