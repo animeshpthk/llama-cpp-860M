@@ -10,7 +10,11 @@
     {
       "label": "ours-hip",
       "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-bench",
-      "dev": "ROCm0"
+      "dev": "ROCm0",
+      "env": [
+        "GGML_CUDA_MMVQ_FQ=2",
+        "GGML_CUDA_FA_SPARSE_QUANT_KV=1"
+      ]
     },
     {
       "label": "ours-vk",

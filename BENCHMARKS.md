@@ -43,10 +43,12 @@ Both builds dual-backend (Vulkan + HIP), same upstream base `330962f16d`:
 
 Command: `bench/run.py suite cfg1215r5 --plan bench/suite.json` (full matrix:
 all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K, KLD pairs;
-`-r 5`). Suite arms run with the code's default env (all gates off by default);
-the shipped-gate `ours-hip` decode arm was measured after the suite on the same
-binary. All values are means over 5 reps with 95 % CI (see above); the relative
-sd is ≤ 1.7 % on every row.
+`-r 5`). The `ours HIP` decode rows are the shipped-gate arm
+(`cfg1215r5-ship-tg128-*`, same binary with the two decode gates on); the
+prefill rows and Vulkan rows are unaffected by those decode-only gates.
+`bench/suite.json` now puts the decode gates on the `ours-hip` build so future
+suite refreshes measure that configuration directly. All values are means over
+5 reps with 95 % CI (see above); the relative sd is ≤ 1.7 % on every row.
 
 ### Prefill, `pp2048` (t/s)
 
@@ -61,22 +63,21 @@ sd is ≤ 1.7 % on every row.
 
 ### Decode, `tg128` (t/s)
 
-| depth | ours HIP (shipped gates) | ours HIP (suite default) | upstream HIP | ours Vulkan | upstream Vulkan |
-|---:|---:|---:|---:|---:|---:|
-| 8K | **23.12** ± 0.17 | 20.23 ± 0.21 | 20.72 ± 0.27 | 21.99 ± 0.05 | 22.05 ± 0.05 |
-| 16K | **22.65** ± 0.06 | 20.02 ± 0.04 | 19.78 ± 0.05 | 21.14 ± 0.06 | 21.13 ± 0.05 |
-| 64K | **20.49** ± 0.10 | 18.28 ± 0.06 | 15.62 ± 0.06 | 19.62 ± 0.07 | 19.58 ± 0.04 |
-| 128K | **17.96** ± 0.06 | 16.39 ± 0.11 | 12.39 ± 0.06 | 17.40 ± 0.21 | 16.96 ± 0.12 |
+| depth | ours HIP (shipped gates) | upstream HIP | ours Vulkan | upstream Vulkan |
+|---:|---:|---:|---:|---:|
+| 8K | **23.12** ± 0.17 | 20.72 ± 0.27 | 21.99 ± 0.05 | 22.05 ± 0.05 |
+| 16K | **22.65** ± 0.06 | 19.78 ± 0.05 | 21.14 ± 0.06 | 21.13 ± 0.05 |
+| 64K | **20.49** ± 0.10 | 15.62 ± 0.06 | 19.62 ± 0.07 | 19.58 ± 0.04 |
+| 128K | **17.96** ± 0.06 | 12.39 ± 0.06 | 17.40 ± 0.21 | 16.96 ± 0.12 |
 
 ![decode tg128 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-tg128-by-depth.svg)
 
-The shipped-gate column is `GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1`
-(the shipping stages of the two decode gates on this build). Supplemental
-command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
+The `ours HIP` decode column is `GGML_CUDA_MMVQ_FQ=2
+GGML_CUDA_FA_SPARSE_QUANT_KV=1` (the shipping stages of the two decode gates on
+this build). Command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
 <ours-hip>/llama-bench <depth> --pp 0 --tg 128 --reps 5 --kv q8_0 --dev ROCm0
---env GGML_CUDA_MMVQ_FQ=2 --env GGML_CUDA_FA_SPARSE_QUANT_KV=1`. The suite-default
-columns have both gates off, which is why ours-HIP trails Vulkan at 8K there;
-with the shipped gates HIP leads Vulkan at every depth.
+--env GGML_CUDA_MMVQ_FQ=2 --env GGML_CUDA_FA_SPARSE_QUANT_KV=1`. With the gates
+on, HIP leads Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
 
 ### Quality (upstream `llama-perplexity --kl-divergence`, `-c 512 --chunks 4`)
 
@@ -145,14 +146,11 @@ release history, not as a reference point.
   254.6), +4.4 % at 128K (236.6 vs 226.8). At d0 ours HIP is +11.5 % over
   upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (patch 2 is the
   only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
-- **Decode with the shipped gates (`_fq=2` + A1=1) is 9.6–14.3 % above the
-  suite-default gates** on `ours-hip` (23.12 / 22.65 / 20.49 / 17.96 vs 20.23 /
-  20.02 / 18.28 / 16.39 at 8K/16K/64K/128K) and leads Vulkan at every depth
-  (+5.1 / +7.1 / +4.4 / +3.2 %). Without the gates HIP trails at 8K (−8.0 %).
-- **128K decode** (new row, `-r 5`): shipped HIP 17.96 t/s vs upstream HIP
-  12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %); default-gate HIP 16.39
-  (+32.3 % vs upstream). The 64K→128K drop is 12.3 % on ours HIP (20.49→17.96)
-  and 20.7 % on upstream HIP (15.62→12.39).
+- **Decode is measured with the shipped gates on** (`_fq=2` + A1=1): HIP leads
+  Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
+- **128K decode** (new row, `-r 5`): shipped-gate HIP 17.96 t/s vs upstream HIP
+  12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %). The 64K→128K drop is 12.3 %
+  on ours HIP (20.49→17.96) and 20.7 % on upstream HIP (15.62→12.39).
 - **`#33585`** (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape; it is
   a correctness fix, so the base is not pinned to recover the speed.
 - **Prefill is not bandwidth-bound**: 16K prefill moves 38 GB/s of the ~89 GB/s

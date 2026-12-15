@@ -182,6 +182,7 @@ Do **not** invent a benchmark script per question. That is how we ended up with
 ```
 bench/run.py      THE measurement entry point (b/p/op/k/bundle)
 bench/tools/      trace_bins.py and other analysis
+bench/charts/     uv project for BENCHMARKS.md depth charts (matplotlib/seaborn)
 bench/docs/       METHOD, TUNING-ROLES, RELEASE-igpu, HISTORY, device references
 bench/results/    one markdown file per question (evidence + verdict)
 patches/          format-patch series + manifest.tsv
