@@ -4,8 +4,9 @@ Numbers that this fork actually stands behind. Every row names the command that
 produced it, the config it was measured under, and the binary's commit. If a
 number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
-**Last updated: 2026-12-14** (prefill/VK from suite `cfg1214r5` on the 7-patch
-build; HIP decode re-measured on the 8-patch build `fb7c8e979`, 2026-12-14).
+**Last updated: 2026-12-15** (full suite `cfg1215r5` on the rebased 8-patch
+build `bb24a6211` and upstream `330962f16d`, incl. 128K decode; shipped-gate
+decode arm `cfg1215r5-ship-tg128-*`, same day).
 
 ## Host and shape
 
@@ -24,49 +25,46 @@ Every row below is `-r 5` and the suite runs the arms in alternating order per
 depth block, so a monotonic thermal drift cancels instead of loading onto one
 build. Run-to-run variance still exists; the `sd` is reported, not hidden.
 
-## Upstream master vs ours, 2026-12-13
+## Upstream master vs ours, 2026-12-15
 
-Both builds dual-backend (Vulkan + HIP), same upstream base `d6affb538`:
+Both builds dual-backend (Vulkan + HIP), same upstream base `330962f16d`:
 
-- **upstream** — `src/llama-upstream-dual`, no patches
-- **ours** — `src/llama-fork-dual`, `patches/series` (7 patches) on the same base,
-  head `14c8f565c`
+- **upstream** — `src/llama-upstream-dual`, no patches (detached at `330962f16d`),
+  `libggml-hip.so` sha256 `c60d5840…a67808e`
+- **ours** — `src/llama-fork-dual`, `patches/series` (8 patches) on the same base,
+  head `bb24a6211`, `libggml-hip.so` sha256 `d0c5cc87…effc71`
 
-Command: `bench/run.py suite cfg1214r5 --plan bench/suite.json --only prefill,tg`.
+Command: `bench/run.py suite cfg1215r5 --plan bench/suite.json` (full matrix:
+all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K, KLD pairs;
+`-r 5`). Suite arms run with the code's default env (all gates off by default);
+the shipped-gate `ours-hip` decode arm was measured after the suite on the same
+binary. All values are means over 5 reps; sd is ≤ 1.7 % relative on every row.
 
 ### Prefill, `pp2048` (t/s)
 
 | depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours vs upstream (HIP / VK) |
 |---:|---:|---:|---:|---:|---:|
-| 0 | **401.1** | 356.0 | 360.9 | 357.3 | +12.6 % / +1.0 % |
-| 16K | **295.7** | 271.9 | 281.0 | 275.8 | +8.8 % / +1.9 % |
-| 64K | **265.7** | 154.9 | 248.8 | 187.6 | **+71.5 % / +32.6 %** |
-| 128K | **234.3** | 98.8 | 226.1 | 153.9 | **+137.1 % / +46.9 %** |
-
-All rows within ±1.6 % sd except `pp2048@d0` ours HIP (±4.2, 1.0 %).
+| 0 | **391.1** | 350.9 | 356.4 | 360.2 | +11.5 % / −1.0 % |
+| 16K | **298.4** | 269.2 | 281.7 | 278.5 | +10.9 % / +1.1 % |
+| 64K | **267.1** | 153.1 | 254.6 | 188.7 | **+74.5 % / +34.9 %** |
+| 128K | **236.6** | 96.1 | 226.8 | 154.6 | **+146.3 % / +46.7 %** |
 
 ### Decode, `tg128` (t/s)
 
-| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan |
-|---:|---:|---:|---:|---:|
-| 8K | **22.49** | 18.05 | 21.28 | 21.12 |
-| 16K | **22.28** | 15.85 | 20.92 | 20.43 |
-| 64K | **20.20** | 8.55 | 19.18 | 19.59 |
+| depth | ours HIP (shipped gates) | ours HIP (suite default) | upstream HIP | ours Vulkan | upstream Vulkan |
+|---:|---:|---:|---:|---:|---:|
+| 8K | **23.12** | 20.23 | 20.72 | 21.99 | 22.05 |
+| 16K | **22.65** | 20.02 | 19.78 | 21.14 | 21.13 |
+| 64K | **20.49** | 18.28 | 15.62 | 19.62 | 19.58 |
+| 128K | **17.96** | 16.39 | 12.39 | 17.40 | 16.96 |
 
-The ours-HIP column is the current project build (`fb7c8e979`, the 8-patch
-series): three order-reversed rounds per depth, `-r 5`, same profile, sd <= 0.5,
-gate `GGML_CUDA_MMVQ_FQ=2`. The Vulkan and upstream columns are the `cfg1214r5`
-run; the prefill rows above are unchanged by the 8th patch (it declines at
-`ncols_dst != 1`, verified by two order-reversed 16K pairs and one 64K pair). Command: `run.py b abs <tag> <bin> <depth> --pp 0
---tg 128 --dev ROCm0 --reps 5`. Before it, ours HIP read 18.22 / 15.78 / 8.58
-and collapsed with depth.
-
-The collapse was the q8_0 decode falling back to the dense vector kernel: the
-sparse tile is gated off for quantized K/V below a GQA ratio of 12, tuned on
-gfx1100/gfx1201, and this model is GQA 8. On RDNA3.5 the gate now allows GQA 8
-at `n_kv >= 8192`; same-binary A/B with `GGML_CUDA_FA_TILE_DECODE=12` as the
-control gives +11.6 % / +26.9 % / +113.5 % at 8K/16K/64K. Evidence and the trace:
-`bench/results/DECODE-FA-GATE-2026-12-13.md`.
+The shipped-gate column is `GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1`
+(the shipping stages of the two decode gates on this build). Supplemental
+command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
+<ours-hip>/llama-bench <depth> --pp 0 --tg 128 --reps 5 --kv q8_0 --dev ROCm0
+--env GGML_CUDA_MMVQ_FQ=2 --env GGML_CUDA_FA_SPARSE_QUANT_KV=1`. The suite-default
+columns have both gates off, which is why ours-HIP trails Vulkan at 8K there;
+with the shipped gates HIP leads Vulkan at every depth.
 
 ### Quality (upstream `llama-perplexity --kl-divergence`, `-c 512 --chunks 4`)
 
@@ -83,8 +81,9 @@ control gives +11.6 % / +26.9 % / +113.5 % at 8K/16K/64K. Evidence and the trace
 
 The series is numerically identical to upstream on both backends: the patched
 build lands on the same-binary control floor. The two non-zero families are not
-ours — the HIP-vs-Vulkan difference is identical in both builds, and q8_0→q4_0
-is the KV type's own cost. PPL: HIP 5.9507, Vulkan 6.0018.
+ours — the HIP-vs-Vulkan difference is identical in both builds (a backend
+difference, see `bench/docs/METHOD.md` cross-backend note), and q8_0→q4_0 is
+the KV type's own cost. PPL: HIP 5.9507, Vulkan 6.0018.
 
 Commands: `run.py logits` once per (build, kv), then `run.py k --base-kld <file>`
 per pair, which is what `suite --plan` does (`bench/suite.json`, `logits.pairs`).
@@ -124,19 +123,27 @@ release history, not as a reference point.
 
 ## Notes
 
-- **The depth curve is the sparse patches.** Upstream loses 43 % from 16K to 64K
-  on HIP (271.9 → 154.9) and 44 % on Vulkan (275.8 → 153.9); ours loses 10.1 %
-  and 11.5 %. At 128K the split is larger still (upstream HIP 98.8).
-- **HIP leads Vulkan on prefill at every depth** in this build: +4.5 % at 0K,
-  +5.2 % at 16K, +6.8 % at 64K, +3.6 % at 128K. The earlier "Vulkan ahead at
-  64K" reading came from `pp512` and from the tagged build; do not reuse it.
-- **HIP decode is now flat with depth** (20.33 / 20.03 / 18.32 t/s at 8K/16K/64K
-  against Vulkan's 21.28 / 20.92 / 19.18): a consistent 4-5 % gap instead of the
-  old 15 % at 8K and 55 % at 64K. The fix is the 7th patch; the residual is the
-  intrinsic vector-kernel gap and the non-attention kernels (`CHECKLIST.md` §3).
-- `#33585` (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape; it is a
-  correctness fix, so the base is not pinned to recover the speed.
-- Prefill is not bandwidth-bound: 16K prefill moves 38 GB/s of the ~89 GB/s
+- **The depth curve is the sparse patches.** Upstream loses 43.1 % from 16K to
+  64K on HIP (269.2 → 153.1 t/s) and another 37.2 % from 64K to 128K
+  (153.1 → 96.1); ours loses 10.5 % and 11.4 % (298.4 → 267.1 → 236.6). On
+  Vulkan upstream loses 32.2 % / 18.1 % (278.5 → 188.7 → 154.6); ours 9.6 % /
+  10.9 % (281.7 → 254.6 → 226.8).
+- **HIP leads Vulkan on prefill at every depth** in this build: +9.7 % at 0K
+  (391.1 vs 356.4), +5.9 % at 16K (298.4 vs 281.7), +4.9 % at 64K (267.1 vs
+  254.6), +4.4 % at 128K (236.6 vs 226.8). At d0 ours HIP is +11.5 % over
+  upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (patch 2 is the
+  only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
+- **Decode with the shipped gates (`_fq=2` + A1=1) is 9.6–14.3 % above the
+  suite-default gates** on `ours-hip` (23.12 / 22.65 / 20.49 / 17.96 vs 20.23 /
+  20.02 / 18.28 / 16.39 at 8K/16K/64K/128K) and leads Vulkan at every depth
+  (+5.1 / +7.1 / +4.4 / +3.2 %). Without the gates HIP trails at 8K (−8.0 %).
+- **128K decode** (new row, `-r 5`): shipped HIP 17.96 t/s vs upstream HIP
+  12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %); default-gate HIP 16.39
+  (+32.3 % vs upstream). The 64K→128K drop is 12.3 % on ours HIP (20.49→17.96)
+  and 20.7 % on upstream HIP (15.62→12.39).
+- **`#33585`** (HIP q8_0 signedness, upstream) costs ~3.4 % on this shape; it is
+  a correctness fix, so the base is not pinned to recover the speed.
+- **Prefill is not bandwidth-bound**: 16K prefill moves 38 GB/s of the ~89 GB/s
   achievable (`results/MEMORY-BW-SOURCES-2026-12-13.md`), so instruction and
   launch count are the lever.
 - Method history and rejected arms: `bench/results/TUNING-VERDICT-iter9.md`,

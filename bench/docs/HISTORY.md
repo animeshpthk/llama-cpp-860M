@@ -1172,3 +1172,47 @@ invalidate the run.
 Why the patch was worth carrying: +64-72 % prefill at 64K on Vulkan, PPL
 identical, 6155/6155 — the largest single Vulkan number in the project, and the
 reason Vulkan prefill at 128K is +46.9 % over upstream.
+
+## 2026-12-15 — rebase onto 330962f16d, iter15 closes at -ub 512, harness §7, refresh cfg1215r5
+
+- **Upstream moved.** Our Vulkan dequant+transpose patch merged (`51071835c`,
+  PR #34371) and was dropped from the series; dense tile-quant (`fe1563f36`) is
+  now upstream, so patch 9 `hip-fa-sparse-quant-kv` shrank to the sparse-only
+  delta (5 files, +169/-18); #34513 moved `flash_attn_combine_results` to
+  `fattn.cu`, so 4 of `hip-sparse-tile-rdna`'s 9 commits were re-applied there
+  (same 27 hunks, +335/-224). Series rebased to `fork-dual` `bb24a6211` (16
+  commits on `330962f16d`); patches regenerated and apply clean via
+  `igpu_update.sh` on upstream/master `4897f07624`; reference
+  `llama-upstream-dual` rebuilt at the same base. Build rc=0; `FLASH_ATTN_EXT`
+  4546/4546 both gate arms (was 4537; +9 upstream cases), `CONCAT` 253/253.
+- **iter15 (prefill) closed — `-ub 512` stands.** Step 1 op-level: cap J at 16
+  for routed-MoE IQ4_XS ncols<=32 gave 2.588x (qwen4-like) / 2.385x
+  (qwen3-like) at ncols 32, ncols 16/64 null; trace showed J=32 248-VGPR
+  replaced by J=16 176-VGPR (grid Y 2048->3072); wide 256t/I=128 row 1.06x,
+  dropped. Step 2 e2e rejected: ub1024 gate 1 vs ub512 was +5.45 % f / -8.56 %
+  r at 16K, +5.28 % / +1.30 % at 64K (the gate removes the J=32 penalty 1.21-
+  1.26x same-order, but no larger ubatch reliably beats 512 in both orders);
+  gate-null/decode/PPL guards passed. Step 3 coalesced IQ4_XS loader (LDS
+  staging, 30,784 B) was 1.78x SLOWER op-level (3.58 vs 2.01 ms, trace per-call
+  3.89->6.24 ms) and its runtime branch raised gate-0 VGPR 176->232; math was
+  exact (1561/1561 both gates, PPL 7.1085 identical) but performance failed.
+  Both patches reverted; evidence `TUNING-EVIDENCE-iter15.md`.
+- **Harness §7.** `run.py server` (private llama-server, -np/--kvu/--cache-reuse,
+  concurrent /completion, aggregate/per-stream metrics + jsonl), `bench/mmproj.py`
+  (llama-mtmd-cli under run.py's package_busy/gpu_busy guard), `run.py p` now
+  fails loudly on a model without indexer (no header-only txt/summary),
+  `-r` defaults confirmed (b=3, suite=5), suite.json gained 128K decode; fixed
+  `cmd_suite` missing `args.ub` exposed by the first refresh launch.
+- **Bench refresh `cfg1215r5`** (full suite 02:50-05:36 + shipped-gate decode
+  arm, both builds on `330962f16d`): prefill pp2048 HIP 391.1/298.4/267.1/236.6
+  vs upstream 350.9/269.2/153.1/96.1 (+11.5/+10.9/+74.5/+146.3 % at
+  0/16K/64K/128K); Vulkan 356.4/281.7/254.6/226.8 vs 360.2/278.5/188.7/154.6.
+  Decode tg128 shipped gates (`MMVQ_FQ=2` + `FA_SPARSE_QUANT_KV=1`) HIP
+  23.12/22.65/20.49/17.96 vs upstream 20.72/19.78/15.62/12.39 (new 128K row);
+  Vulkan 21.99/21.14/19.62/17.40 vs 22.05/21.13/19.58/16.96. KLD vs upstream
+  at the control floor on both backends; HIP-vs-Vulkan 0.023563 / top-p 93.039 %
+  identical in ours and upstream.
+- **NPU / Zest reference assessment** recorded in
+  `results/NPU-ZEST-REFERENCE-2026-12-15.md`; `METHOD.md` notes that backend
+  changes inherently shift KLD (Vulkan vs HIP too), so a new backend is judged
+  cross-backend, not on the same-binary 0.000000 gate.

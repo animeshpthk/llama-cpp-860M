@@ -14,21 +14,24 @@ History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 ## Headline numbers
 
 Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one dual-backend binary per build,
-same host, same day. Full tables, flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
+upstream base `330962f16d`, same host, same day (2026-12-15). Full tables,
+flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 
 | `pp2048` | ours | upstream master | delta |
 |---|---:|---:|---:|
-| 16K HIP | **295.7** | 271.9 | +8.8 % |
-| 64K HIP | **265.7** | 154.9 | **+71.5 %** |
-| 128K HIP | **234.3** | 98.8 | **+137.1 %** |
-| 64K Vulkan | **248.8** | 187.6 | +32.6 % |
+| 16K HIP | **298.4** | 269.2 | +10.9 % |
+| 64K HIP | **267.1** | 153.1 | **+74.5 %** |
+| 128K HIP | **236.6** | 96.1 | **+146.3 %** |
+| 64K Vulkan | **254.6** | 188.7 | **+34.9 %** |
+| 128K Vulkan | **226.8** | 154.6 | **+46.7 %** |
 
 | other | value |
 |---|---:|
-| decode `tg128` 16K, Vulkan / HIP | 20.92 / **20.03** t/s |
-| decode `tg128` 64K, Vulkan / HIP | 19.18 / **18.32** t/s |
+| decode `tg128` 16K, Vulkan / HIP (shipped gates) | 21.14 / **22.65** t/s |
+| decode `tg128` 64K, Vulkan / HIP (shipped gates) | 19.62 / **20.49** t/s |
+| decode `tg128` 128K, Vulkan / HIP (shipped gates) | 17.40 / **17.96** t/s |
 | KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
-| `FLASH_ATTN_EXT` ops, HIP | 4532/4532 |
+| `FLASH_ATTN_EXT` ops, HIP | 4546/4546 |
 
 ## Branch model
 

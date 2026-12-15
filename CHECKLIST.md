@@ -7,11 +7,13 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-15: **iter15 closed — prefill is at `-ub 512`** (step 1 cap gate
-won op-level 2.6x/2.4x but failed the 2-order e2e accept; step 3 coalesced
-loader was 1.78x slower; `TUNING-EVIDENCE-iter15.md`). Next: harness §7, then
-the final bench refresh (§5) on ours + upstream at `330962f16d` incl. 128K
-decode; then upstreamability assessment. Zest/NPU is reference-only (§11)._
+_State 2026-12-15: **overnight items 1–5 DONE** — series 8 patches rebased on
+`330962f16d` (`bb24a6211`); A1 shipped; iter15 closed with **prefill at
+`-ub 512`** (cap gate failed e2e both-orders; coalesced loader 1.78× slower);
+harness §7 done (`run.py server`, `mmproj.py`, p fix, 128K decode in suite);
+refresh `cfg1215r5` published in `BENCHMARKS.md`/README/HANDOFF. **Next: item
+6 upstreamability assessment, then stop.** §6 multi-stream and NPU §11 are
+queued open areas._
 
 ## Overnight order (owner, 2026-12-14) — do these in order, then stop
 
@@ -48,10 +50,11 @@ the arm compromised if another job overlapped, continue with the rest.
 
 ## 0. Shipped
 
-Series is **7 patches** (the Vulkan FA KV dequant+transpose merged upstream —
-`UPSTREAMED.md`); the **shipped build is the 8-patch `fb7c8e979`**, last patch
-`_fq` (+9.9 / +10.6 / +8.0 % decode, bit-exact). Provenance `STACK.md`, numbers
-`BENCHMARKS.md`. A1 is pending as patch 9 (§1).
+Series is **8 patches** on upstream `330962f16d` (`patches/series`, fork head
+`bb24a6211`; provenance `STACK.md`). Shipping decode gates: `_fq` stage 2
+(`GGML_CUDA_MMVQ_FQ=2`) and A1 (`GGML_CUDA_FA_SPARSE_QUANT_KV=1`); source
+defaults stay 0 per the off-path-identical rule. Numbers: `BENCHMARKS.md`
+(refresh `cfg1215r5`, 2026-12-15, incl. 128K decode and shipped-gate arm).
 
 ## 1. Decode — capping out
 
@@ -112,14 +115,14 @@ memory (compute buffer 510 MiB at 512 → 2039 at 4096).
       Evidence: `results/UBATCH-PENALTY-2026-12-14.md` — 3120 calls at 3.12 ms
       become 1560 at 12.50 ms for the same token count (2× per column), 176 → 248
       VGPRs, no spills.
-- [ ] **Prediction to falsify:** with the row fixed, **`-ub 1024` is ~6 % *faster*
-      than 512**, not 13 % slower, and `-ub 2048` (64 cols/expert, the same tile
-      serving 4× the tokens) may be better still. If it does not come out that
-      way, the ladder explanation is wrong and the ubatch work must be re-derived
-      before any kernel work.
-- [ ] **Then the expert-tile access pattern (§3a)** — 16 rows loaded in one
-      coalesced sweep. Recoverable at `-ub 512` is ~+9 % (0.48 → 0.16 ms/token);
-      more at larger ubatch. This is the only structurally deficient block.
+- [x] **Prediction falsified 2026-12-15:** the cap did remove the J=32 cost
+      (same-order u1024 g1/g0 1.21–1.26×), but absolute ub1024 vs ub512 was
+      order-unstable (+5.45 % f / −8.56 % r at 16K; +5.28 % / +1.30 % at 64K);
+      ub2048 stayed ~−19 %. Default stays `-ub 512`; not carried.
+- [x] **Expert-tile access pattern (§3a) — REJECTED 2026-12-15:** coalesced
+      staging loader built and reviewer-accepted (bit-identical, 1561/1561 both
+      gates, PPL identical) but 1.78× slower op-level (3.58 vs 2.01 ms) and
+      gate-0 VGPR rose 176→232. Prefill is closed at `-ub 512`; no model repack.
 - [ ] **What is *not* worth it:** the concat (0.083 → 0.112 ms/token, 9.5 % of the
       ubatch gap; perfect fix caps at 1 % — iter13 rejected, tile deleted), and
       `-ub 512` has no other ≥2 % item (`results/CONCAT-TILE-2026-12-14.md`).
@@ -263,14 +266,14 @@ around N = 8 (the `n=8` op case is 1.19 TF).
 - **ROCm itself**: 95 % of prefill/closing time is our kernels compiled by clang;
   rebuilding ROCm has no lever, and hipBLASLt is one env A/B.
 
-## 10. Benchmarks — deferred (bottom on purpose)
+## 10. Benchmarks — refresh done; -np row still open
 
-- [ ] **Do not re-run the suite yet.** Refresh at a good stopping point (after the
-      next tag), then update `BENCHMARKS.md`, the README headline and the HANDOFF
-      table in the same session (AGENTS rule 9).
-- [ ] Include: decode 8K/16K/64K stock vs project, the **128K decode row**
-      (probe exists: 15.65/16.27 t/s r=1), prefill at 0/16K/64K/128K, and — once
-      §6 exists — one `-np` aggregate row.
+- [x] **Refresh DONE 2026-12-15** (`cfg1215r5`): full suite on all four builds at
+      `330962f16d` + shipped-gate decode arm `cfg1215r5-ship-tg128-*`;
+      `BENCHMARKS.md`, README headline and HANDOFF updated in the same session.
+      Includes the 128K decode row (-r 5) and the 8 KLD pairs.
+- [ ] Once §6 exists: one `-np` aggregate row via `run.py server` (entry exists,
+      no server-mode measurements taken yet).
 
 ## 11. NPU offload (XDNA) — reference only, queued after the overnight run
 
