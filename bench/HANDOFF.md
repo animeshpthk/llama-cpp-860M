@@ -66,9 +66,11 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
   queued after overnight. Owner: cross-backend KLD drift is unavoidable (even
   Vulkan vs HIP has it); a new backend is judged cross-backend, not on the
   0.000000 same-binary gate.
-- **Next**: upstreamability assessment over the passed patches (CHECKLIST
-  overnight item 6, results doc, no PRs) → stop. §6 multi-stream serving is the
-  next open area after that (server entry now exists).
+- **Upstreamability plan written (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`);
+  overnight order complete — stop.** Top of the plan: prepare `_fq` first, A1
+  after #32741, GDN chunk third; do-not-push list covers the external-author
+  patches. Next open area: §6 multi-stream serving (`run.py server` entry
+  exists), NPU §11 reference queued.
 
 ## Trees
 

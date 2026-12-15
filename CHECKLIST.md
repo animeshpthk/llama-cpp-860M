@@ -7,13 +7,12 @@ open, what is blocked, and what we decided not to revisit.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-_State 2026-12-15: **overnight items 1–5 DONE** — series 8 patches rebased on
-`330962f16d` (`bb24a6211`); A1 shipped; iter15 closed with **prefill at
-`-ub 512`** (cap gate failed e2e both-orders; coalesced loader 1.78× slower);
-harness §7 done (`run.py server`, `mmproj.py`, p fix, 128K decode in suite);
-refresh `cfg1215r5` published in `BENCHMARKS.md`/README/HANDOFF. **Next: item
-6 upstreamability assessment, then stop.** §6 multi-stream and NPU §11 are
-queued open areas._
+_State 2026-12-15: **overnight complete (items 1–6 done) — stopped as
+instructed.** Series 8 patches rebased on `330962f16d` (`bb24a6211`); A1
+shipped; iter15 closed, **prefill at `-ub 512`**; harness §7 done; refresh
+`cfg1215r5` + shipped-gate decode published in `BENCHMARKS.md`/README/HANDOFF;
+upstreamability plan in `results/UPSTREAMABILITY-PLAN-2026-12-15.md`. Next open
+areas: §6 multi-stream serving, §11 NPU reference._
 
 ## Overnight order (owner, 2026-12-14) — do these in order, then stop
 
@@ -240,14 +239,16 @@ around N = 8 (the `n=8` op case is 1.19 TF).
 
 ## 8. Upstreamables — one `pr/<name>` branch each
 
-| patch | class | action |
-|---|---|---|
-| `vulkan-fa-kv-dequant-transpose` | Vulkan-generic | #34371 open, **CLEAN / APPROVED**, 32 CI green; waiting on a maintainer. Do not push or comment. |
-| `hip-fa-sparse-quant-kv` (A1) | CUDA/HIP-generic | the combination #31234 left out ("sparse stays FP16 only") and #33682 did only for MMA. Ports `fe1563f36` + the sparse branch; needs a compile-only `61-virtual` check for the float sibling first, and the env gate dropped or made compile-time. |
-| `sparse-prefill` | Vulkan-generic gate | f0ld's gist on issue #33836; do not open over it. |
-| `hip-sparse-tile-rdna` | RDNA2/3/4 | tracked as #32741. |
-| `hip-gdn-chunk-rdna35` | RDNA3.5 | PR-able (upstream chunked MMA needs ≥2048 tokens and skips `n_head == 4`). |
-| `hip-mmvq-fq-rdna35` | RDNA3.5 | local port of strix's `_fq`; propose only after a full-suite run. |
+Full assessment of all 8 series patches (ownership/credit, prerequisites,
+ranked push order, do-not-push list): `results/UPSTREAMABILITY-PLAN-2026-12-15.md`.
+Short version: prepare **`_fq`** first (self-contained, biggest decode win,
+strix credit, gate cleanup + current-base gate-on KLD/PPL); **A1** next but
+opens only after #32741 for RDNA3.5 (needs the `61-virtual` float-sibling
+compile check, gate cleanup); **GDN chunk** third (strix credit + selector
+reconciliation with upstream's chunked path). Do not open over `sparse-prefill`
+(f0ld's gist/issue) or #32741 (author's PR); decode-tile needs #32741 author
+and re-measure after #31234; iter6/iter7 need isolation/second-part data.
+`vulkan-fa-kv-dequant-transpose` merged (`51071835c`, `UPSTREAMED.md`).
 
 ## 9. Closed — do not re-propose without new evidence
 

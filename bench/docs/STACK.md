@@ -15,7 +15,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 |---:|---|---|---|---|---|---|---|
 | 1 | `vulkan-fa-kv-dequant-transpose` | Vulkan | **ours** | none (always on) | +64–72 % @64K | PPL identical | **MERGED upstream 2026-12-14** (`51071835c`, via PR #34371) — patch and manifest row deleted; now part of the base |
 | 2 | `sparse-prefill` | Vulkan | **f0ld**, gist on issue #33836 (carried by us as `63dea6ee9`); we added the gfx1152 validation | `GGML_VK_FA_SPARSE_PREFILL_DISABLE` | +14.8 % @64K, +21.3 % @128K; issue table +13.7 % @64k | exact path | **no PR** (f0ld checking direction) |
-| 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR** (model family) |
+| 3 | `hip-iter6-dsv4-hc-post` | HIP | **ours** | none | +2.13 % @16K (with #4) | exact | **no PR yet** — existing upstream op; upstreamable after isolated re-measure |
 | 4 | `hip-iter7-gdn-nofuse` | HIP | **ours** | none (removes a fusion) | +2.13 % @16K, +1.72 % @8K, +0.24 % decode | bit-exact | **no PR** (needs another part) |
 | 5 | `hip-sparse-tile-rdna` | HIP | **Carl Philipp Klemm**, PR #32741 (9 commits, carried) | none | 64K `pp512` 152 → 245 t/s (+61 %) | 4K KLD max 4e-6; 8K PPL = dense | **PR #32741** |
 | 6 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
@@ -63,12 +63,12 @@ kernel-shape work; two (5, 6) are algorithmic.
   `test-backend-ops` cases at prompt shapes. Report numbers on the issue with
   approval; never open a PR over the gist.
 
-## 3. `hip-iter6-dsv4-hc-post` — local, model family
+## 3. `hip-iter6-dsv4-hc-post` — ours, existing upstream op
 
 - **Files**: `ggml/src/ggml-cuda/dsv4-hc.cu`, `tests/test-backend-ops.cpp`.
-- **Mechanism**: the DeepSeek-V4-style hyper-connection *post* op is rewritten as one thread per `(i0, token)` with a warp reduction, instead of the generic elementwise form. Pure kernel-shape work on an op that exists only in this model family.
+- **Mechanism**: the DeepSeek-V4-style hyper-connection *post* op is rewritten as one thread per `(i0, token)` with a warp reduction, instead of the generic elementwise form. The op family **is** upstream (`dsv4-hc.cu`, `GGML_OP_DSV4_HC_POST`); the old "model family" note was wrong (corrected 2026-12-15).
 - **Effect**: +2.13 % @16K, measured jointly with #4 (they interact in the same graph region).
-- **Upstreamability**: none today — the op family is not upstream. If the arch lands upstream, this becomes a normal kernel PR.
+- **Upstreamability**: a normal kernel PR once isolated from #4 and re-measured on the current base (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`).
 
 ## 4. `hip-iter7-gdn-nofuse` — local HIP regression fix
 
