@@ -1,15 +1,16 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 22:50**. Task 1 llama-swap HIP root cause fixed; all 10
-profiles smoke 200 on HIP and image requests work; `--fit` smoke/RCA closed
-(hand-sized flags kept); Task 0 closed null; A1b accepted, replay CI green,
-charts linear/zero-origin, docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+Updated **2026-12-15 23:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
+(hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
+Task 0 closed null; A1b accepted, replay CI green, charts linear/zero-origin,
+docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 22:50 IST
+## Compaction block — 2026-12-15 23:45 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -29,10 +30,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state:** harness `main` clean/pushed at `aa0cf4672` before this
-  handoff commit (fit RCA `aa0cf4672`, Task 1 llama-swap fix `a3a789a2b`,
-  Task 0 iter17 `122fae412`; prior A1b `526f1ea9f`, replay-context fix
-  `92b8860c6`, chart v3 `7e5cefa91`, docs audit `375fbb4a9`);
+- **Git/state:** harness `main` clean/pushed at `bf920ce02` before this
+  handoff commit (longctx close `bf920ce02`, fit RCA `aa0cf4672`, Task 1
+  llama-swap fix `a3a789a2b`, Task 0 iter17 `122fae412`; prior A1b `526f1ea9f`,
+  replay-context fix `92b8860c6`, chart v3 `7e5cefa91`, docs audit `375fbb4a9`);
   measured worktree `llama-fork-dual` branch `iter16-a1b` at `89504443d`
   (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
   baseline `bb24a6211`; `llama-upstream-dual` clean `330962f16d`; scratch
@@ -97,14 +98,31 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   vs actual incremental 17,936.59 MiB). **Decision: keep wrapper `--fit off`
   on ROCm and hand-sized `-c`.** Evidence
   `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`.
-- **Next (CHECKLIST current tasks, in order):** 1 remaining: long-context
-  near-200K prompt/decode smoke only (QwenAgentLong 225280 headroom is at the
-  edge; record max viable context/flags); 2 multimodal optimizations (D=72
-  tile attention, bf16-native encoder, image-token prefill). Everything else
-  is in the lower-priority backlog (§6/§7/§8/§10/§5; §11 misc with
-  vLLM/SGLang, video/audio and NPU). Run approved measurement matrices through
-  the **tester subagent** only; never call `vision_describe_image` (native
-  vision via `read` instead).
+- **Task 1 long-context HIP smoke PASSED 2026-12-15 (commit `bf920ce02`):**
+  exact profile flags, cold prompt from `corpus-large.txt` sized via
+  `/tokenize`, `max_tokens=8`, direct server under `MemoryMax=27G`, baseline
+  GTT 111,267,840 B / 24,000,000,000 B, fresh slot dirs, all HTTP 200 no ROCm
+  errors/OOM. **QwenAgentLong** (`-c 225280 -ub 256 --cache-ram 0`, q8_0 KV,
+  `-ot per_layer_token_embd=CPU`, `-lm mmap -lzm on`): 199,515 prompt tokens
+  in 827.19 s (241.20 tok/s) + 8 decode in 382.1 ms (18.32 tok/s); load 16.19
+  s; peak GTT 22,713.87 MiB, headroom **174.31 MiB**, VmHWM 19,685,876 kB.
+  **GrootChat** (`-ctx 262144`, bf16 KV, `-np 2 --kv-unified`,
+  `draft-mtp,ngram-mod`, `--spec-draft-n-max 2`): 199,503 tokens in 1541.72 s
+  (129.40 tok/s) + 8 decode in 762.6 ms (9.18 tok/s), load 7.07 s, peak GTT
+  18,170.45 MiB, headroom **4,717.73 MiB**. **QwenChat 128K control**
+  (`-c 131072 -ub 512 --cache-ram 1024`, q8_0 KV): 125,524 tokens in 453.67 s
+  (276.68 tok/s) + 8 decode in 349.9 ms (20.01 tok/s), load 19.10 s, peak GTT
+  21,415.02 MiB, headroom **1,473.16 MiB**. All cold (`cached_tokens=0`),
+  finish `length` with 8 tokens in reasoning_content. Max viable contexts:
+  225,280 QwenAgentLong, 262,144 GrootChat, 131,072 QwenChat; QwenAgentLong
+  225,280 stays tight vs desktop GTT drift. Evidence
+  `bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`.
+- **Next (CHECKLIST current task):** only §2 multimodal optimizations (D=72
+  tile attention, bf16-native encoder, image-token prefill). Task 1
+  llama-swap is closed; everything else is the lower-priority backlog
+  (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU). Run
+  approved measurement matrices through the **tester subagent** only; never
+  call `vision_describe_image` (native vision via `read` instead).
 
 ## Where we are
 
@@ -173,7 +191,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move — after Task 1 fix (2026-12-15)
+## Next move — after Task 1 completion (2026-12-15)
 
 - **A1b closed; CHECKLIST §1 item removed.** Evidence
   `bench/results/TUNING-EVIDENCE-iter16.md`; patch `get-rows-raw-idx-k.patch`;
@@ -181,19 +199,18 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
   fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
   needs its own op pre-gate.
-- **Task 0 closed null (iter17).** Task 1 almost done: root-cause fixed, all
-  10 profiles smoke 200, multimodality works via llama-swap on HIP, and
+- **Task 0 closed null (iter17); Task 1 COMPLETE 2026-12-15.** Root cause
+  fixed, all 10 profiles smoke 200, multimodality works via llama-swap on HIP,
   `--fit` smoke/RCA closed (keep wrapper `--fit off` on ROCm + hand-sized
-  `-c`; evidence `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`). Remaining
-  CHECKLIST current task: §1 long-context near-200K prompt/decode smoke
-  (`QwenAgentLong` 225280 / `GrootChat` 262144 load/serve with short prompts;
-  QwenAgentLong 225280 load peak GTT is 22,884.5 MiB so verify max viable
-  context and record flags); then §2 multimodal optimizations (D=72 tile
-  attention, bf16-native encoder, image-token prefill). Backlog lower:
-  §6/§7/§8/§10/§5; §11 misc holds vLLM/SGLang, video/audio and NPU. Remember:
-  the approved matrix is run by the `tester` subagent alone;
-  `tuning-loop`/`pr-gate` are the current skill names; never call
-  `vision_describe_image`.
+  `-c`; `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`), and near-200K
+  long-context smoke passed (`bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`;
+  max viable contexts 225,280 / 262,144 / 131,072, with QwenAgentLong 225,280
+  leaving 174.3 MiB GTT headroom at 111 MB baseline). **Only current CHECKLIST
+  task: §2 multimodal optimizations** (D=72 tile attention, bf16-native
+  encoder, image-token prefill). Backlog lower: §6/§7/§8/§10/§5; §11 misc
+  holds vLLM/SGLang, video/audio and NPU. Remember: the approved matrix is run
+  by the `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill
+  names; never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
