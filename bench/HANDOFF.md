@@ -51,11 +51,12 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   guard/profile/27G/KLD-cap/paths unified; `suite.cfg1215r5.json` snapshot
   added; tracked `peak_ops*` binaries removed; `uv.lock` still pending (PyPI
   unreachable, documented in `bench/charts/README.md`).
-- **Next:** CHECKLIST §6 multi-stream serving (`run.py server`; verify gemma-4
-  E4B loads; suite `ours-hip` has 3 gates, decode 0/16K/64K/128K), §11 NPU
-  reference, §8 upstreamables starting `_fq` prep; next full suite refresh
-  measures the 3-gate shipped config (published `cfg1215r5` is pre-A1b
-  baseline; `bench/suite.cfg1215r5.json` preserves the archived plan).
+- **Next (CHECKLIST current tasks, in order):** 0 library tuning knobs;
+  1 fork-dual build working in llama-swap with every configured model loading
+  (all 3 shipped gates on ROCm); 2 multimodality working in HIP (mmproj
+  offload/llama-server, known OOM at `-ub 4096`); 3 HIP 200K+ context
+  load/fit/run smoke. Everything else is in the lower-priority backlog
+  (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
   Run approved measurement matrices through the **tester subagent** only; never
   call `vision_describe_image` (native vision via `read` instead).
 
@@ -134,13 +135,15 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
   fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
   needs its own op pre-gate.
-- **Queued:** §6 multi-stream serving (`run.py server` exists; verify gemma-4
-  E4B loads; suite `ours-hip` now has 3 gates `_fq=2`,
-  `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1` and decode depths
-  0/16K/64K/128K), §11 NPU reference, §8 upstreamables starting `_fq` prep
-  (A1b/GET_ROWS_RAW upstream note added). Remember: the approved matrix is run
-  by the `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill
-  names; never call `vision_describe_image`.
+- **Current tasks (priority order):** (0) check library tuning knobs; (1) get
+  fork-dual build working with llama-swap and verify every configured model
+  loads/serves; (2) get multimodality working in HIP (existing probe: `-ub 512`
+  ROCm image OK, `-ub 4096` mmproj allocation fails); (3) ensure HIP loads,
+  fits and runs 200K+ context (QwenAgentLong 225280 / GrootChat 262144) without
+  full benchmarks. Everything else is lower-priority backlog; §11 misc holds
+  vLLM/SGLang, video/audio and NPU. Remember: the approved matrix is run by the
+  `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill names;
+  never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
