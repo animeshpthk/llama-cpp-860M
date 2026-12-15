@@ -1035,7 +1035,12 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
     // scatter the fresh pooled keys into their rep rows, then gather all n_pool of them by cell:
     // the older pools come from the rows earlier ubatches wrote
     ggml_build_forward_expand(gf, kpool_cache.scatter_pooled(pooled_new, inp_kpool->new_pool_rep));
-    ggml_tensor * pooled = kpool_cache.gather_pooled(inp_kpool->pool_cells);
+    const bool raw = cparams.fused_idx_k_raw && ggml_is_quantized(kpool_cache.pooled_type());
+    ggml_tensor * pooled = raw ? kpool_cache.gather_pooled_raw(inp_kpool->pool_cells)
+                               : kpool_cache.gather_pooled(inp_kpool->pool_cells);
+    if (raw) {
+        res->add_fused_node({LLM_FUSED_OP_IDX_K_RAW, pooled, il});
+    }
     pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_pool);
     cb(pooled, "indexer_k", il);
 
@@ -1102,6 +1107,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_mask(
     ggml_tensor * weights = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_idx_h, n_tokens), 1.0f/sqrtf((float) idx_dim));
     ggml_tensor * score = ggml_lightning_indexer(ctx0, q, pooled, weights, inp_kpool->pool_mask); // [n_pool, n_tokens]
     cb(score, "indexer_score", il);
+    if (cparams.fused_idx_k_raw && ggml_is_quantized(pooled->type)) {
+        res->add_fused_node({LLM_FUSED_OP_IDX_K_RAW, score, il});
+    }
 
     const int64_t n_top_pool = std::min<int64_t>(n_pool, hparams.indexer_top_k / kpool);
     ggml_tensor * top_k = ggml_top_k(ctx0, score, n_top_pool); // [n_top_pool, n_tokens], unordered

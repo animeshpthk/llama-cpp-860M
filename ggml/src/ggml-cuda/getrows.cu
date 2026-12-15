@@ -132,6 +132,45 @@ static __global__ void k_get_rows_float_vec(
     }
 }
 
+template<typename unit_t>
+static __global__ void k_get_rows_raw(
+        const char * __restrict__ src0, const int32_t * __restrict__ src1, char * __restrict__ dst,
+        const int64_t n_units,
+        const int64_t ne10, const int64_t ne11, const uint3 ne12_fdv,
+        const size_t nb01, const size_t nb02, const size_t nb03,
+        const size_t nb1, const size_t nb2, const size_t nb3,
+        const size_t s10, const size_t s11, const size_t s12) {
+
+    ggml_cuda_pdl_lc();
+    ggml_cuda_pdl_sync();
+
+    constexpr int warp_size = 32;
+    constexpr int warps_per_block = CUDA_GET_ROWS_BLOCK_SIZE / warp_size;
+    const int lane = threadIdx.x % warp_size;
+    const int warps = threadIdx.x / warp_size;
+
+    const int64_t i10 = (int64_t) blockIdx.x * warps_per_block + warps;
+    if (i10 >= ne10) {
+        return;
+    }
+
+    for (int64_t z = blockIdx.z; z < ne11*(int64_t)ne12_fdv.z; z += gridDim.z) {
+        const uint2 dm = fast_div_modulo((uint32_t)z, ne12_fdv);
+        const int i11 = dm.x;
+        const int i12 = dm.y;
+
+        const int i01 = src1[i10*s10 + i11*s11 + i12*s12];
+
+        const char * src0_row = src0 + i01*nb01 + i11*nb02 + i12*nb03;
+        char       * dst_row  = dst  + i10*nb1 + i11*nb2 + i12*nb3;
+
+        for (int64_t i = lane; i < n_units; i += warp_size) {
+            const unit_t v = *reinterpret_cast<const unit_t *>(src0_row + i*sizeof(unit_t));
+            *reinterpret_cast<unit_t *>(dst_row + i*sizeof(unit_t)) = v;
+        }
+    }
+}
+
 template<typename grad_t, typename dst_t>
 static __global__ void k_get_rows_back_float(
         const grad_t * __restrict__ grad, const int32_t * __restrict__ rows, dst_t * __restrict__ dst,
@@ -442,6 +481,101 @@ void get_rows_cuda(
         default:
             GGML_ABORT("%s: unsupported dst type: %s\n", __func__, ggml_type_name(dst_type));
     }
+}
+
+static bool get_rows_raw_aligned(
+        const size_t align,
+        const void * src0_d, const void * dst_d,
+        const size_t row_bytes,
+        const size_t nb01, const size_t nb02, const size_t nb03,
+        const size_t nb1, const size_t nb2, const size_t nb3) {
+    return row_bytes % align == 0 &&
+           ((uintptr_t) src0_d) % align == 0 && ((uintptr_t) dst_d) % align == 0 &&
+           nb01 % align == 0 && nb02 % align == 0 && nb03 % align == 0 &&
+           nb1  % align == 0 && nb2  % align == 0 && nb3  % align == 0;
+}
+
+template<typename unit_t>
+static void get_rows_raw_cuda_unit(
+        const void * src0_d, const int32_t * src1_d, void * dst_d,
+        const size_t row_bytes,
+        const size_t nb01, const size_t nb02, const size_t nb03,
+        const int64_t ne10, const int64_t ne11, const int64_t ne12,
+        const size_t nb10, const size_t nb11, const size_t nb12,
+        const size_t nb1, const size_t nb2, const size_t nb3,
+        cudaStream_t stream) {
+    GGML_ASSERT(row_bytes % sizeof(unit_t) == 0);
+    const int64_t n_units = (int64_t) (row_bytes / sizeof(unit_t));
+
+    const dim3 block_dims(CUDA_GET_ROWS_BLOCK_SIZE, 1, 1);
+    const int64_t warps_per_block = CUDA_GET_ROWS_BLOCK_SIZE / 32;
+    const int64_t n_blocks_x = (ne10 + warps_per_block - 1) / warps_per_block;
+    const dim3 block_nums((unsigned) MIN(n_blocks_x, (int64_t) 2147483647), 1, MIN(ne11*ne12, (int64_t) UINT16_MAX));
+
+    const size_t s10 = nb10 / sizeof(int32_t);
+    const size_t s11 = nb11 / sizeof(int32_t);
+    const size_t s12 = nb12 / sizeof(int32_t);
+
+    GGML_ASSERT(ne12 > 0);
+    GGML_ASSERT(ne11 <= std::numeric_limits<uint32_t>::max() / ne12);
+    const uint3 ne12_fdv = init_fastdiv_values(ne12);
+
+    const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params{block_nums, block_dims, 0, stream};
+    ggml_cuda_kernel_launch(k_get_rows_raw<unit_t>, launch_params,
+        (const char *) src0_d, src1_d, (char *) dst_d,
+        n_units, ne10, ne11, ne12_fdv,
+        nb01, nb02, nb03,
+        nb1, nb2, nb3,
+        s10, s11, s12);
+}
+
+void get_rows_raw_cuda(
+        const void * src0_d, ggml_type src0_type, const int32_t * src1_d, void * dst_d,
+        int64_t ne00, size_t nb01, size_t nb02, size_t nb03,
+        int64_t ne10, int64_t ne11, int64_t ne12, size_t nb10, size_t nb11, size_t nb12,
+        size_t nb1, size_t nb2, size_t nb3,
+        cudaStream_t stream) {
+    const size_t row_bytes = ggml_row_size(src0_type, ne00);
+    const int64_t n_rows = ne10 * ne11 * ne12;
+
+    // short rows or a small batch stay on the word/byte copy: the vector path
+    // only pays when there is enough work to fill the device (see the small-row
+    // HIP regression from the get_rows vector path)
+    const bool vec_gate = row_bytes >= 64 && n_rows * (int64_t) row_bytes >= 128*1024;
+
+    if (vec_gate && get_rows_raw_aligned(16, src0_d, dst_d, row_bytes, nb01, nb02, nb03, nb1, nb2, nb3)) {
+        get_rows_raw_cuda_unit<uint4>(src0_d, src1_d, dst_d, row_bytes,
+            nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+    } else if (vec_gate && get_rows_raw_aligned(8, src0_d, dst_d, row_bytes, nb01, nb02, nb03, nb1, nb2, nb3)) {
+        get_rows_raw_cuda_unit<uint2>(src0_d, src1_d, dst_d, row_bytes,
+            nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+    } else if (get_rows_raw_aligned(4, src0_d, dst_d, row_bytes, nb01, nb02, nb03, nb1, nb2, nb3)) {
+        get_rows_raw_cuda_unit<uint32_t>(src0_d, src1_d, dst_d, row_bytes,
+            nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+    } else {
+        get_rows_raw_cuda_unit<uint8_t>(src0_d, src1_d, dst_d, row_bytes,
+            nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+    }
+}
+
+void ggml_cuda_op_get_rows_raw(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+    const ggml_tensor * src0 = dst->src[0];
+    const ggml_tensor * src1 = dst->src[1];
+
+    cudaStream_t stream = ctx.stream();
+
+    GGML_TENSOR_BINARY_OP_LOCALS
+
+    GGML_ASSERT(src1->type == GGML_TYPE_I32);
+    GGML_ASSERT(ne13 == 1);
+
+    GGML_ASSERT(dst->type == src0->type);
+    GGML_ASSERT(src0->nb[0] == ggml_type_size(src0->type));
+    GGML_ASSERT(src1->nb[0] == ggml_type_size(src1->type));
+    GGML_ASSERT(dst->nb[0]  == ggml_type_size(dst->type));
+
+    get_rows_raw_cuda(src0->data, src0->type, (const int32_t *) src1->data, dst->data,
+        ne00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
 }
 
 void ggml_cuda_op_get_rows(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {

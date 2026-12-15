@@ -139,6 +139,8 @@ public:
         ggml_tensor * gather_key_gate(ggml_tensor * idxs) const;
         ggml_tensor * scatter_pooled(ggml_tensor * values, ggml_tensor * idxs) const;
         ggml_tensor * gather_pooled(ggml_tensor * idxs) const;
+        ggml_tensor * gather_pooled_raw(ggml_tensor * idxs) const { return ggml_get_rows_raw(ctx, pooled, idxs); }
+        ggml_type     pooled_type() const { return pooled->type; }
 
     private:
         friend class llama_memory_hybrid_idx_context;

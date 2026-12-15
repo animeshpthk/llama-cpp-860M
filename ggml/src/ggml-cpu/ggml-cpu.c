@@ -2093,6 +2093,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_get_rows(params, tensor);
             } break;
+        case GGML_OP_GET_ROWS_RAW:
+            {
+                ggml_compute_forward_get_rows_raw(params, tensor);
+            } break;
         case GGML_OP_GET_ROWS_BACK:
             {
                 ggml_compute_forward_get_rows_back(params, tensor);
@@ -2566,6 +2570,7 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
                 n_tasks = n_threads;
             } break;
         case GGML_OP_GET_ROWS:
+        case GGML_OP_GET_ROWS_RAW:
             {
                 // waking the other threads costs more than a small lookup, e.g. when this is the only CPU node of an offloaded model
                 n_tasks = ggml_nelements(node) >= 262144 ? n_threads : 1;

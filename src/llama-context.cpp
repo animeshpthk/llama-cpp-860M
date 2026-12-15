@@ -168,6 +168,12 @@ static const llm_fused_op_probe llm_fused_op_conv_2d_dw_probe = {
     /*.n_tokens_per_seq =*/ 1,
 };
 
+static const llm_fused_op_probe llm_fused_op_idx_k_raw_probe = {
+    /*.op               =*/ LLM_FUSED_OP_IDX_K_RAW,
+    /*.name             =*/ "raw indexer K gather",
+    /*.n_tokens_per_seq =*/ 1,
+};
+
 llama_context::llama_context(
         const llama_model & model,
               llama_context_params params) :
@@ -415,6 +421,18 @@ llama_context::llama_context(
         } else {
             LLAMA_LOG_INFO("%s: LLAMA_KV_ROWS_DISABLE set, disabling kv_rows\n", __func__);
             cparams.auto_fkvr = false;
+        }
+    }
+
+    // raw indexer K gather, resolved by the capability probe in resolve_fused_ops()
+    {
+        cparams.fused_idx_k_raw = false;
+        cparams.auto_fikr       = false;
+
+        const char * LLAMA_IDX_K_RAW = getenv("LLAMA_IDX_K_RAW");
+        if (LLAMA_IDX_K_RAW && atoi(LLAMA_IDX_K_RAW) != 0) {
+            cparams.fused_idx_k_raw = true;
+            cparams.auto_fikr       = hparams.indexer_top_k > 0 && hparams.indexer_head_size > 0;
         }
     }
 
@@ -791,6 +809,12 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
     if (cparams.auto_fcdw) {
         resolve(llm_fused_op_conv_2d_dw_probe, cparams.fused_conv_2d_dw);
         cparams.auto_fcdw = false;
+    }
+
+    if (cparams.auto_fikr) {
+        LLAMA_LOG_INFO("%s: resolving raw indexer K gather support:\n", func);
+        resolve(llm_fused_op_idx_k_raw_probe, cparams.fused_idx_k_raw);
+        cparams.auto_fikr = false;
     }
 }
 

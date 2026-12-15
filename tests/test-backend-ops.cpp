@@ -2596,6 +2596,69 @@ struct test_get_rows : public test_case {
 
 };
 
+// GGML_OP_GET_ROWS_RAW
+struct test_get_rows_raw : public test_case {
+    const ggml_type type;
+    const int n; // cols
+    const int m; // rows
+    const int r; // rows to get
+    const int be1; // batch size
+    const int be2; // batch size
+    const bool view_parent; // view into a 2*n wide parent, as the indexer K cache
+
+    std::string vars() override {
+        return VARS_TO_STR7(type, n, m, r, be1, be2, view_parent);
+    }
+
+    test_get_rows_raw(ggml_type type = GGML_TYPE_Q8_0, int n = 128, int m = 8192, int r = 4096, int be1 = 1, int be2 = 1, bool view_parent = false)
+        : type(type), n(n), m(m), r(r), be1(be1), be2(be2), view_parent(view_parent) {}
+
+    double max_err() override {
+        return 0.0;
+    }
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * in;
+        if (view_parent) {
+            ggml_tensor * parent = ggml_new_tensor_4d(ctx, type, 2*n, m, be1, be2);
+            ggml_set_name(parent, "parent");
+            in = ggml_view_4d(ctx, parent, n, m, be1, be2,
+                              parent->nb[1], parent->nb[2], parent->nb[3],
+                              ggml_row_size(type, n));
+            ggml_set_name(in, "in_view");
+        } else {
+            in = ggml_new_tensor_4d(ctx, type, n, m, be1, be2);
+            ggml_set_name(in, "in");
+        }
+
+        ggml_tensor * rows = ggml_new_tensor_3d(ctx, GGML_TYPE_I32, r, be1, be2);
+        ggml_set_name(rows, "rows");
+
+        ggml_tensor * out = ggml_get_rows_raw(ctx, in, rows);
+        ggml_set_name(out, "out");
+
+        return out;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != NULL; t = ggml_get_next_tensor(ctx, t)) {
+            if (ggml_is_view_op(t->op)) {
+                continue;
+            }
+            if (t->type == GGML_TYPE_I32) {
+                // rows
+                std::vector<int> data(ggml_nelements(t));
+                for (size_t i = 0; i < data.size(); i++) {
+                    data[i] = rand() % m;
+                }
+                ggml_backend_tensor_set(t, data.data(), 0, data.size() * sizeof(int));
+            } else {
+                init_tensor_uniform(t);
+            }
+        }
+    }
+};
+
 // GGML_OP_GET_ROWS on a weight also used by GGML_OP_MUL_MAT (tied embeddings)
 // that the preceding mul_mat may have put in the SYCL reorder layout. The
 // mul_mat runs first, so a backend that changes the weight layout in place
@@ -13557,6 +13620,15 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_get_rows(GGML_TYPE_F16, n, 8, 5, 3, 2, false, true, 4));
     }
 
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 8192, 4096, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 8192, 4096, 1, 1, true));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 64, 33, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 64, 1, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q4_0, 128, 64, 17, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_F16, 128, 64, 5, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_F32, 128, 64, 5, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 8, 4, 2, 2, false));
+
     test_cases.emplace_back(new test_get_rows_back(GGML_TYPE_F32, 1, 8, 2, 1, false));
     test_cases.emplace_back(new test_get_rows_back(GGML_TYPE_F32, 1, 70000, 4, 1, false)); // row count > CUDA grid-y limit (65535)
     for (ggml_type type : all_types) {
@@ -17444,6 +17516,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_lightning_indexer(128, 4, 4097, 33, 1, 1, type_K));
     }
 
+    // QSA pooled indexer K after the reshape [128, 1, n_pool]: decode (vec) and tile
+    test_cases.emplace_back(new test_lightning_indexer(128, 4, 4096, 1, 1, 1, GGML_TYPE_Q8_0));
+    test_cases.emplace_back(new test_lightning_indexer(128, 4, 4096, 33, 1, 1, GGML_TYPE_Q8_0));
+
     // Aligned strided views use the fast kernels; unaligned views use the fallback.
     test_cases.emplace_back(new test_lightning_indexer(128, 4, 65, 1, 2, 1, GGML_TYPE_F32, 16));
     for (ggml_type type_K : { GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16 }) {
@@ -17512,6 +17588,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
     test_cases.emplace_back(new test_lightning_indexer(128, 4, 1088, 1024, 1, 1, GGML_TYPE_F32));
     test_cases.emplace_back(new test_lightning_indexer(128, 4, 1088, 1024, 1, 1, GGML_TYPE_Q4_0));
     test_cases.emplace_back(new test_lightning_indexer(128, 4, 1088, 1024, 1, 1, GGML_TYPE_F8_E4M3));
+    // QSA pooled indexer K at 16K decode, q8_0 raw gather vs F32 gather
+    test_cases.emplace_back(new test_lightning_indexer(128, 4, 4096, 1, 1, 1, GGML_TYPE_F32));
+    test_cases.emplace_back(new test_lightning_indexer(128, 4, 4096, 1, 1, 1, GGML_TYPE_Q8_0));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 8192, 4096, 1, 1, false));
     // SWIGLU at a 27B-class FFN width, fused [gate|up] vs split operands
     // note: same bytes either way, so a backend that indexes them differently shows it here
     for (ggml_type type : {GGML_TYPE_F16, GGML_TYPE_F32, GGML_TYPE_BF16}) {
