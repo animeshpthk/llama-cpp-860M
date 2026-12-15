@@ -8,31 +8,12 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Priority order: the **current tasks** at the top come first. Backlog sections
-keep their stable numbers for older references (old `§1`/`§3`/`§4` were folded
-into current tasks 1–2; task 0 library knobs closed null in iter17, old `§2` is
+keep their stable numbers for older references (task 1 llama-swap closed
+2026-12-15 and its section was removed; old `§1`/`§3`/`§4` were folded into
+current tasks 1–2; task 0 library knobs closed null in iter17, old `§2` is
 retired, `§9` is unused — see `bench/docs/HISTORY.md`).
 
 ## Current tasks — priority order
-
-### 1. Get our build working with llama-swap
-
-Done 2026-12-15: HIP crash root cause fixed (`TEMP` env collision; config uses
-`SAMPLING_TEMP`, wrapper `unset TEMP`), all 10 profiles text smoke 200, and
-image requests work via llama-swap on HIP. Evidence:
-`bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
-
-Done 2026-12-15: `--fit` smoke/RCA closed — fit works accurately without `-ot`
-and `-c` (Qwen4 chose `-c 207872`, +5.6 MiB incremental error), but aborts
-(server warning + no-op) on the profiles' `-ot`; decision is to keep hand-sized
-`-c` and wrapper `--fit off` on ROCm. Evidence:
-`bench/results/LLAMA-SWAP-FIT-2026-12-15.md`.
-
-- [ ] **Long context works on HIP:** profiles load/serve on HIP at
-      `QwenAgentLong` (`-c 225280`, `-ub 256`, q8_0 KV) and `GrootChat` (`-c
-      262144`, bf16 KV) — already smoke-tested with a short prompt. Still run
-      one prompt near 200K and decode a few tokens under `MemoryMax=27G` with
-      sysfs GTT headroom, and record maximum viable context + exact flags. No
-      timing matrix needed at this size.
 
 ### 2. Multimodal optimizations (mmproj, formerly §4)
 

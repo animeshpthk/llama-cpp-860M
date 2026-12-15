@@ -2,8 +2,9 @@
 
 Status: root cause fixed; all 10 llama-swap profiles now load and serve on HIP
 via the fork-dual build; multimodality works through llama-swap on HIP.
-Task remaining under CHECKLIST §1: near-200K prompt/decode smoke and the `--fit`
-smoke/root-cause analysis.
+Follow-ups completed 2026-12-15: `--fit` smoke/RCA in
+`LLAMA-SWAP-FIT-2026-12-15.md`; near-200K long-context prompt/decode smoke in
+`LLAMA-SWAP-LONGCTX-2026-12-15.md`.
 
 ## Root cause
 

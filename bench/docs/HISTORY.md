@@ -1401,3 +1401,32 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `ctx_other` measurement fallback, optionally use sysfs GTT for HIP UMA.
   Evidence: `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`; raw artifacts
   ephemeral under `/tmp/opencode/fit-smoke/` and `/tmp/opencode/fit-smoke2/`.
+
+## 2026-12-15 (night) — Task 1 long-context HIP smoke passed; llama-swap complete
+
+- Direct `llama-server` exact profile flags under `MemoryMax=27G`, minimal env
+  (no TEMP), fresh slot dirs, `gpu-first`/`performance`, baseline GTT
+  111,267,840 B / 24,000,000,000 B, cold prompt from `corpus-large.txt` sized via
+  `/tokenize`, `max_tokens=8` streaming off. All three HTTP 200, no ROCm
+  errors/OOM, GTT returned to baseline after TERM.
+- **A QwenAgentLong** (`-c 225280 -ub 256 --cache-ram 0`, q8_0 KV, `-ot
+  per_layer_token_embd=CPU`, `-lm mmap -lzm on`): 199,515 prompt tokens in
+  827.19 s (241.20 tok/s) + 8 decode in 382.1 ms (18.32 tok/s); load 16.19 s;
+  peak GTT 23,817,220,096 B = 22,713.87 MiB (22.182 GiB), headroom **174.31
+  MiB**, VmHWM 19,685,876 kB. Configured context 225,280 is viable but tight
+  (at a 366 MB desktop baseline load alone left 3.7 MiB headroom).
+- **B GrootChat** (`-ctx 262144`, bf16 KV, `-np 2 --kv-unified`, `draft-mtp,
+  ngram-mod`, `--spec-draft-n-max 2`): 199,503 prompt tokens in 1541.72 s
+  (129.40 tok/s) + 8 decode in 762.6 ms (9.18 tok/s); load 7.07 s; peak GTT
+  18,170.45 MiB (17.745 GiB), headroom **4,717.73 MiB**, VmHWM 1,727,200 kB.
+- **C QwenChat 128K control** (`-c 131072 -ub 512 --cache-ram 1024`, q8_0 KV,
+  same tuning/override): 125,524 prompt tokens in 453.67 s (276.68 tok/s) + 8
+  decode in 349.9 ms (20.01 tok/s); load 19.10 s; peak GTT 21,415.02 MiB
+  (20.913 GiB), headroom **1,473.16 MiB**, VmHWM 19,671,020 kB.
+- All `cached_tokens=0` / `cache_n=0` (cold), finish `length` with 8 tokens in
+  reasoning_content; prompt_n matched usage. Max viable contexts recorded:
+  225,280 QwenAgentLong, 262,144 GrootChat, 131,072 QwenChat.
+- Task 1 llama-swap work is complete (root cause/TEMP fix, 10-profile+image
+  smoke, `--fit` RCA, long-context smoke). Evidence:
+  `bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`; raw ephemeral
+  `/tmp/opencode/longctx-smoke2/`.
