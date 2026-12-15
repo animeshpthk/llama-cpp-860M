@@ -35,9 +35,9 @@ flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 
 Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
 
-![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-pp2048-by-depth.svg)
+![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-depth-pp2048.svg)
 
-![decode tg128 by depth](bench/docs/plots/cfg1215r5-tg128-by-depth.svg)
+![decode tg128 by depth](bench/docs/plots/cfg1215r5-depth-tg128.svg)
 
 ## Branch model
 

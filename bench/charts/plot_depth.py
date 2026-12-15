@@ -212,7 +212,7 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     fig.subplots_adjust(left=0.062, right=0.985, top=0.775, bottom=0.18)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{TAG}-{'pp2048' if is_pp else 'tg128'}-by-depth.svg"
+    path = out_dir / f"{TAG}-depth-{'pp2048' if is_pp else 'tg128'}.svg"
     fig.savefig(
         path, format="svg", metadata={"Date": DATE, "Creator": "bench/charts/plot_depth.py"}
     )
