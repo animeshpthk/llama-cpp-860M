@@ -54,14 +54,13 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 - **Next (CHECKLIST current tasks, in order):** 0 library tuning knobs;
   1 fork-dual build working in llama-swap — root-cause HIP OOM crashes across
   Qwen/Gemma profiles, smoke every model/profile with all 3 shipped gates,
-  then the extensions: multimodality in HIP (mmproj offload/`llama-server`,
-  known OOM at `-ub 4096`) and 200K+ context (`--fit` smoke/testing + root-cause
-  analysis, load/fit/run for QwenAgentLong 225280 and GrootChat 262144 with
-  `--fit off` / GTT checks, max viable context). Everything else is in the
-  lower-priority backlog (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang,
-  video/audio and NPU). Run approved measurement matrices through the
-  **tester subagent** only; never call `vision_describe_image` (native vision
-  via `read` instead).
+  multimodality works in HIP (mmproj offload/`llama-server`), long context
+  works on HIP (200K+ load/fit/run), and `--fit` smoke/testing + root-cause
+  analysis; 2 multimodal optimizations (D=72 tile attention, bf16-native
+  encoder, image-token prefill). Everything else is in the lower-priority
+  backlog (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
+  Run approved measurement matrices through the **tester subagent** only; never
+  call `vision_describe_image` (native vision via `read` instead).
 
 ## Where we are
 
@@ -140,15 +139,13 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   needs its own op pre-gate.
 - **Current tasks (priority order):** (0) check library tuning knobs; (1) get
   fork-dual build working with llama-swap — root-cause HIP OOM crashes across
-  Qwen/Gemma profiles, smoke all models/profiles; extensions under the same
-  task: (1c) multimodality in HIP (existing probe: `-ub 512` ROCm image OK,
-  `-ub 4096` mmproj allocation fails) and (1d) 200K+ context with `--fit`
-  smoke/testing + root-cause analysis and load/fit/run proof (QwenAgentLong
-  225280 / GrootChat 262144), no full benchmarks. Everything else is
-  lower-priority backlog; §11 misc holds vLLM/SGLang, video/audio and NPU.
-  Remember: the approved matrix is run by the `tester` subagent alone;
-  `tuning-loop`/`pr-gate` are the current skill names; never call
-  `vision_describe_image`.
+  Qwen/Gemma profiles, smoke all models/profiles, multimodality works in HIP,
+  long context works on HIP (200K+ load/fit/run), and `--fit` smoke/testing +
+  root-cause analysis; (2) multimodal optimizations (D=72 tile attention,
+  bf16-native encoder, image-token prefill). Everything else is lower-priority
+  backlog; §11 misc holds vLLM/SGLang, video/audio and NPU. Remember: the
+  approved matrix is run by the `tester` subagent alone; `tuning-loop`/`pr-gate`
+  are the current skill names; never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh

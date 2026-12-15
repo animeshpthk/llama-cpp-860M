@@ -7,9 +7,9 @@ file holds open work and blockers only. Delete an item when it is done.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-Priority order: the four **current tasks** at the top come first. Backlog
-sections keep their stable numbers for older references (`§2` was retired; `§1`
-and `§3`/`§4` were folded into current tasks 0 and 2; `§9` is unused — see
+Priority order: the **current tasks** at the top come first. Backlog sections
+keep their stable numbers for older references (old `§1`/`§3`/`§4` were folded
+into current tasks 0–2, old `§2` is retired, `§9` is unused — see
 `bench/docs/HISTORY.md`).
 
 ## Current tasks — priority order
@@ -20,63 +20,56 @@ and `§3`/`§4` were folded into current tasks 0 and 2; `§9` is unused — see
       prefill slice at `-ub 512`. A/B `ROCBLAS_USE_HIPBLASLT=1`,
       `GGML_CUDA_FORCE_CUBLAS=1`, `GPU_MAX_HW_QUEUES`.
 
-### 1. Get our build working with llama-swap (HIP multimodal + 200K+ context are extensions of this)
+### 1. Get our build working with llama-swap
 
-Qwen configs crash on HIP through llama-swap (ROCm OOM during model/slot load),
-so multimodal bring-up and long-context fitting are part of the same
-integration workstream (`1a`–`1d`).
-
-- [ ] **1a. Root-cause the HIP crashes in llama-swap:** reproduce every
-      configured profile on `DEVICE=ROCm0`, capture the exact OOM/abort site,
-      sysfs GTT and whether another compiler process or slot restore is
-      resident; separate wrapper/flag/env bugs from loader/fit bugs. Current
-      logs show `ROCm error: out of memory` at `ggml-cuda.cu:113` in
+- [ ] **Root-cause the HIP crashes in llama-swap:** reproduce every configured
+      profile on `DEVICE=ROCm0`, capture the exact OOM/abort site, sysfs GTT and
+      whether another process or slot restore is resident; separate
+      wrapper/flag/env bugs from loader/fit bugs. Current logs show `ROCm error:
+      out of memory` at `ggml-cuda.cu:113` in
       `ggml_backend_alloc_ctx_tensors_from_buft` across QwenChat,
       QwenAgentLong, QwenCasual, QwenVision, QwenVisionShort and Gemma
       profiles; `QwenCasual` also logs `common_fit_params ...:
       tensor_buft_overrides already set by user, abort`; only QwenJudge and
       GrootChat completed the earlier smoke.
-- [ ] **1b. Load/serve smoke through llama-swap:** point the wrapper/server at
-      the current fork-dual build with all three shipped ROCm gates
-      (`GGML_CUDA_MMVQ_FQ=2`, `GGML_CUDA_FA_SPARSE_QUANT_KV=1`,
-      `LLAMA_IDX_K_RAW=1`) and test every configured model/profile loads,
-      serves and unloads cleanly (`/v1/models`, health, chat/completion,
-      unload/reload, slot save/restore). Check both `DEVICE=ROCm0` and the
-      default `Vulkan0`; record failures and exact flags/env.
-- [ ] **1c. Multimodality in HIP:** `llama-mtmd-cli` with `-ub 512
-      --device ROCm0` already encodes an image (Qwen4, 1024 image tokens,
-      2050 ms encode), but `-ub 4096` (effective `n_ubatch = 2048`) aborts
-      allocating the 860.98 MiB mmproj weights; CPU fallback works
-      (`bench/results/MMPROJ-PROBE-2026-12-14.md`). Make HIP mmproj offload load
-      and process images through `llama-server`/llama-swap for Qwen4
-      (`QwenVision`, `QwenVisionShort`) and Gemma4 (`GemmaChat`, `GemmaE4B*`)
-      without `--no-mmproj-offload`; check greedy/text output on a fixed image.
-      Then: **D=72 → tile attention** (tile kernel has D=72 F16 instance but
-      selector sends 40/72 to vec; selector change, not new kernel);
-      **bf16-native encoder** (`mtmd-graph.cpp:355` builds F32 for BF16
-      checkpoint; gate on greedy token equality over a fixed image set); and
-      **image-token prefill** (split 2D non-causal mask vs 1024-vs-2048 batch
-      size; one arm).
-- [ ] **1d. 200K+ context on HIP — `--fit` smoke/testing + root-cause
-      analysis + load/fit/run:** targets `QwenAgentLong` (`-c 225280`,
-      `-ub 256`, q8_0 KV) and `GrootChat` (`-c 262144`, bf16 KV), with
-      `QwenChat` 128K as control, `-ot per_layer_token_embd=CPU` and the
-      `MemoryMax=27G` guard.
-      - **`--fit` smoke:** run the long-context profiles with `--fit on` (the
-        wrapper currently forces it off on ROCm) and capture fit log lines,
-        projected-vs-actual GTT, and abort/skip behavior.
-      - **`--fit` root-cause analysis:** verify the UMA `hipMemGetInfo`
-        over-report (22.35 GiB "free" while most is in use), the `-ot`
-        `tensor_buft_overrides` abort, fit-target interaction, and whether
-        mmproj/spec-draft extra contexts are accounted for; compare against
-        sysfs `mem_info_gtt_used`. Decide whether the fix is in the fit pass or
-        hand-sized flags, and record the evidence.
-      - **Load/fit/run proof:** with the working fit configuration (or
-        `--fit off` if fit stays broken), prove each profile loads, fits and
-        runs above 200K (quantized KV where configured, mmap/lazy, sysfs GTT
-        headroom check; one prompt near 200K and a few decoded tokens). Record
-        maximum viable context and exact flags; no timing matrix needed at this
-        size.
+- [ ] **Load/serve smoke:** point wrapper/server at the current fork-dual build
+      with all three shipped ROCm gates (`GGML_CUDA_MMVQ_FQ=2`,
+      `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1`) and verify every
+      configured model/profile loads, serves and unloads cleanly (`/v1/models`,
+      health, chat/completion, unload/reload, slot save/restore) on both
+      `ROCm0` and `Vulkan0`; record exact flags/env for any failure.
+- [ ] **Multimodality works in HIP:** make HIP mmproj offload load and process
+      images through `llama-server`/llama-swap for Qwen4 (`QwenVision`,
+      `QwenVisionShort`) and Gemma4 (`GemmaChat`, `GemmaE4B*`) without
+      `--no-mmproj-offload`; check greedy/text output on a fixed image. Known
+      probe: `-ub 512 --device ROCm0` encodes Qwen4 images (1024 tokens, 2050 ms)
+      but `-ub 4096` aborts allocating the 860.98 MiB mmproj weights; CPU
+      fallback works (`bench/results/MMPROJ-PROBE-2026-12-14.md`).
+- [ ] **Long context works on HIP:** prove load/fit/run above 200K with
+      `QwenAgentLong` (`-c 225280`, `-ub 256`, q8_0 KV) and `GrootChat` (`-c
+      262144`, bf16 KV), with `QwenChat` 128K as control, `-ot
+      per_layer_token_embd=CPU` and `MemoryMax=27G`; check sysfs GTT headroom,
+      run one prompt near 200K and decode a few tokens, and record maximum
+      viable context + exact flags. No timing matrix needed at this size.
+- [ ] **`--fit` smoke, testing and root-cause analysis (long context):** run
+      the long-context profiles with `--fit on` (wrapper currently forces it off
+      on ROCm) and capture fit logs, projected-vs-actual GTT, abort/skip
+      behavior. RCA the UMA `hipMemGetInfo` over-report (22.35 GiB "free" while
+      in use), the `-ot` `tensor_buft_overrides` abort, fit-target and
+      mmproj/spec-draft extra-context accounting; compare with sysfs
+      `mem_info_gtt_used`. Decide whether the fix is in the fit pass or
+      hand-sized flags, and record the evidence.
+
+### 2. Multimodal optimizations (mmproj, formerly §4)
+
+- [ ] **D=72 → tile attention.** Tile kernel has a D=72 F16 instance
+      (`fattn-tile.cu:129`) but the selector sends 40/72 to vec (`fattn.cu:863`);
+      vision towers are far below peak. Selector change, not a new kernel.
+- [ ] **bf16-native encoder.** `mtmd-graph.cpp:355` builds the graph in F32 while
+      the checkpoint is BF16. Perturbs values — gate on greedy token equality
+      over a fixed image set, not faith.
+- [ ] **Image-token prefill**: split the mask-vs-batch-size gap between the 2D
+      non-causal mask and the 1024-vs-2048 batch size. One arm.
 
 ## Backlog — lower priority (stable section numbers)
 
