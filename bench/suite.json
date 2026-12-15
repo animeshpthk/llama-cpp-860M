@@ -13,7 +13,8 @@
       "dev": "ROCm0",
       "env": [
         "GGML_CUDA_MMVQ_FQ=2",
-        "GGML_CUDA_FA_SPARSE_QUANT_KV=1"
+        "GGML_CUDA_FA_SPARSE_QUANT_KV=1",
+        "LLAMA_IDX_K_RAW=1"
       ]
     },
     {

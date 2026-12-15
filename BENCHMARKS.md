@@ -6,7 +6,8 @@ number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
 **Last updated: 2026-12-15** (full suite `cfg1215r5` on the rebased 8-patch
 build `bb24a6211` and upstream `330962f16d`, incl. 128K decode; shipped-gate
-decode arm `cfg1215r5-ship-tg128-*`, same day).
+decode arm `cfg1215r5-ship-tg128-*`, same day; A1b raw indexer K gather
+accepted and measured on `i16-*`, see the A1b section).
 
 ## Host and shape
 
@@ -74,7 +75,9 @@ suite refreshes measure that configuration directly. All values are means over
 
 The `ours HIP` decode column is `GGML_CUDA_MMVQ_FQ=2
 GGML_CUDA_FA_SPARSE_QUANT_KV=1` (the shipping stages of the two decode gates on
-this build). Command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
+this build; `cfg1215r5` predates A1b, whose `LLAMA_IDX_K_RAW=1` gate is now in
+`bench/suite.json` for future refreshes and whose delta is in the A1b section
+below). Command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
 <ours-hip>/llama-bench <depth> --pp 0 --tg 128 --reps 5 --kv q8_0 --dev ROCm0
 --env GGML_CUDA_MMVQ_FQ=2 --env GGML_CUDA_FA_SPARSE_QUANT_KV=1`. With the gates
 on, HIP leads Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
@@ -100,6 +103,50 @@ the KV type's own cost. PPL: HIP 5.9507, Vulkan 6.0018.
 
 Commands: `run.py logits` once per (build, kv), then `run.py k --base-kld <file>`
 per pair, which is what `suite --plan` does (`bench/suite.json`, `logits.pairs`).
+
+## A1b — raw indexer K gather (accepted 2026-12-15)
+
+Build: `llama-fork-dual` branch `iter16-a1b` (`699cb10cf` + `4245fa2a5`
+production, test-only perf-registration dedupe `89504443d`), baseline
+`bb24a6211` (upstream `330962f16d` + 8 patches). One binary, shipped gates
+fixed on both arms; env `LLAMA_IDX_K_RAW=0` (off, default) vs `=1` (raw
+gather + quantized indexer). Raw runs: `i16-*` in `$BENCH_ROOT/results/runs/`.
+Evidence: `bench/results/TUNING-EVIDENCE-iter16.md`.
+
+Command per depth/round/arm:
+`bench/run.py b abs i16-<depth>-r<r>-<off|on> <ours-hip>/llama-bench <depth>
+--pp 0 --tg 128 --reps 5 --kv q8_0 --dev ROCm0 --env GGML_CUDA_MMVQ_FQ=2
+--env GGML_CUDA_FA_SPARSE_QUANT_KV=1 --env LLAMA_IDX_K_RAW={0,1}` (prefill:
+`--pp 2048 --tg 0`; Vulkan/F16 guards analogous with `--dev Vulkan0` / `--kv
+f16`). Order-reversed rounds; rates are t/s means of 5 reps, prefill ± 95 % CI.
+
+| shape | rounds | off | on | delta |
+|---|---:|---:|---:|---:|
+| decode `tg128` @ 8K | 7 | 22.95 | 22.94 | no regression (median **+0.69 %**; 5/7 positive; one isolated r2-on outlier −4.89 %, side means equal) |
+| decode `tg128` @ 16K | 5 | 22.46 | 22.96 | **+2.24 % mean**, +1.77 % median (all 5 positive: +0.31/+1.62/+3.28/+1.77/+4.22 %) |
+| decode `tg128` @ 64K | 3 | 20.44 | 21.85 | **+6.85 % mean**, +6.39 % median (+7.84/+6.39/+6.37 %, both orders) |
+| prefill `pp2048` @ 16K | 1 | 296.04 ± 3.62 | **298.91 ± 0.59** | +0.97 % |
+| prefill `pp2048` @ 64K | 1 | 264.88 ± 0.75 | **267.95 ± 1.11** | +1.16 % |
+| F16 KV `tg128` @ 16K (inert) | 1 | 22.74 ± 0.12 | 22.86 ± 0.01 | +0.53 % (noise) |
+| Vulkan `tg128` @ 16K (fallback) | 1 | 21.01 ± 0.03 | 20.91 ± 0.03 | −0.48 % (probe disables raw path, no raw node/copy) |
+
+- **Quality**: KLD q8_0 `-c 512 --chunks 4` same binary `=0` vs `=1`: mean
+  **−0.000009**, max **0.000001**, top-p **100.000 %** (the same-binary HIP
+  control floor); PPL `--ub 1 --ctx 12288 --chunks 1`: **4.7690 ± 0.14651**
+  identical on both arms (pass wall 515.89 → 499.71 s, +3.14 % single run).
+- **Mechanism (16K decode traces `i16-dec16k-off/on`)**: `k_get_rows`
+  2558→1279 calls (137.3→3.6 ms), new `k_get_rows_raw` 1279 calls / 43.6 ms
+  (34.1 µs vs old pooled ~104.5 µs), `lightning_indexer_kernel_vec` q8_0
+  36.1→18.9 µs/call (46.2→24.2 ms); median decode bin 40.1→39.2 ms (+2.3 %
+  kernel-time rate), gather+indexer chain 1.434→0.558 ms/token (−0.876 ms).
+  Op perf: `GET_ROWS_RAW` 21.22 µs (74.08 GB/s), `LIGHTNING_INDEXER` q8_0
+  13.82 µs vs F32 27.84 µs.
+- **Acceptance**: 64K clears ≥2 % both orders; 16K is +2.24 % mean over 5
+  rounds but the weaker order pairing is below 2 %, accepted under the plan's
+  pre-registered exception (exact quality, strictly fewer bytes/work, prefill
+  no loss, smaller pooled activation; not a serving-capacity claim).
+- **Gate**: `LLAMA_IDX_K_RAW=1` added to `bench/suite.json` `ours-hip` env
+  for future suite refreshes; code default remains 0 (off path identical).
 
 ## How these were measured
 
@@ -146,8 +193,10 @@ release history, not as a reference point.
   254.6), +4.4 % at 128K (236.6 vs 226.8). At d0 ours HIP is +11.5 % over
   upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (patch 2 is the
   only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
-- **Decode is measured with the shipped gates on** (`_fq=2` + A1=1): HIP leads
-  Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
+- **Decode is measured with the shipped gates on** (`_fq=2` +
+  `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5` rows; future suite
+  refreshes also enable A1b `LLAMA_IDX_K_RAW=1`): HIP leads Vulkan at every
+  depth (+5.1 / +7.1 / +4.4 / +3.2 %).
 - **128K decode** (new row, `-r 5`): shipped-gate HIP 17.96 t/s vs upstream HIP
   12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %). The 64K→128K drop is 12.3 %
   on ours HIP (20.49→17.96) and 20.7 % on upstream HIP (15.62→12.39).

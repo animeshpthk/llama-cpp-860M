@@ -30,8 +30,14 @@ flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 | decode `tg128` 16K, Vulkan / HIP (shipped gates) | 21.14 / **22.65** t/s |
 | decode `tg128` 64K, Vulkan / HIP (shipped gates) | 19.62 / **20.49** t/s |
 | decode `tg128` 128K, Vulkan / HIP (shipped gates) | 17.40 / **17.96** t/s |
+| decode `tg128` 16K / 64K, HIP + A1b (on `bb24a6211`, 2026-12-15) | **22.96 / 21.85** t/s |
 | KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
 | `FLASH_ATTN_EXT` ops, HIP | 4546/4546 |
+
+The A1b row is the shipped gates + `LLAMA_IDX_K_RAW=1` (5 order-reversed
+rounds at 16K, 3 at 64K; mean +2.24 % / +6.85 %, evidence
+`bench/results/TUNING-EVIDENCE-iter16.md`); the matrix above is `cfg1215r5`
+before A1b.
 
 Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
 
@@ -69,6 +75,10 @@ Source worktrees live in `src/` and are separate from `main`.
    GQA 8 on RDNA3.5 (depth-scaling)
 7. `hip-mmvq-fq-rdna35.patch` — fused activation quantize in the matvec
    (decode +9.9 / +10.6 / +8.0 %)
+8. `hip-fa-sparse-quant-kv.patch` — q8_0 K/V read in the sparse tile on
+   RDNA3.5 (decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K)
+9. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
+   indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K, bit-exact)
 
 The Vulkan dequant+transpose fast path merged upstream (`51071835c`, see
 `bench/docs/UPSTREAMED.md`) and is no longer carried.

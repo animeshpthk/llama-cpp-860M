@@ -1216,3 +1216,41 @@ reason Vulkan prefill at 128K is +46.9 % over upstream.
   `results/NPU-ZEST-REFERENCE-2026-12-15.md`; `METHOD.md` notes that backend
   changes inherently shift KLD (Vulkan vs HIP too), so a new backend is judged
   cross-backend, not on the same-binary 0.000000 gate.
+
+## 2026-12-15 (evening) — A1b accepted: generic `GET_ROWS_RAW` + raw indexer K gather
+
+- **What landed.** `patches/get-rows-raw-idx-k.patch` (3 commits, 16 files
+  +397/−5, series entry 9) adds generic `GGML_OP_GET_ROWS_RAW` /
+  `ggml_get_rows_raw` (row-byte copy preserving type; CPU reference + meta
+  split + CUDA/HIP kernel with alignment/occupancy gates), and wires the Qwen4
+  QSA pooled K gather to it behind `LLAMA_IDX_K_RAW=1` when the indexer cache
+  is quantized and `resolve_fused_ops` confirms the raw gather + quantized
+  `lightning_indexer` stay on the layer device. Default gate 0 (off path
+  identical); shipped config enables `=1` in `bench/suite.json` alongside
+  `_fq=2` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1`. Reviewer verdict: revise
+  (exact comparison, uint4 case) then accept on `4245fa2a5`.
+- **Evidence** (`results/TUNING-EVIDENCE-iter16.md`; raw runs `i16-*`).
+  Correctness `GET_ROWS_RAW` 9/9, `LIGHTNING_INDEXER` q8_0 1/1 vec + 1/1 tile,
+  full 294/294, `GET_ROWS` 242/242. Ops: raw gather 21.22 µs (74.1 GB/s),
+  q8_0 indexer 13.82 µs vs F32 27.84 µs. HIP decode shipped-gate pairing:
+  64K **+6.4–7.8 %** over 3 order-reversed rounds; 16K 5 rounds all positive,
+  **mean +2.24 %** (median +1.77 %, pre-registered 3 rounds +0.31/+1.62/+3.28
+  %, two added +1.77/+4.22 %); 8K no regression over 7 rounds (median +0.69 %,
+  side means equal, one isolated outlier); prefill `pp2048` +0.97 % @16K and
+  +1.16 % @64K; F16 flat. Trace 16K: pooled dequant gather 137.3→43.6 ms and
+  q8_0 indexer 46.2→24.2 ms over 128 bins, median bin 40.1→39.2 ms (+2.3 %
+  kernel rate), chain 1.434→0.558 ms/token. Quality: KLD −0.000009 mean /
+  1e-6 max / top-p 100 % (control floor), PPL ub1 12288 4.7690 identical.
+  Vulkan stage-1 probe logs not supported/disabled, 16K pair flat.
+- **Acceptance note.** 64K clears the 2 % bar; 16K weaker order pairing is
+  below 2 % (mean +2.24 % over 5 rounds), accepted under the plan's
+  pre-registered exception: exact quality, bytes/work strictly removed,
+  prefill no loss, smaller pooled activation (not a serving-slot capacity
+  claim; the ~6 MB/layer at 64K saving is below the 100 MB rule). Vulkan
+  stage 2 (raw shader) is optional follow-up. Test-only commit `89504443d`
+  removed duplicate `lightning_indexer` perf registrations so `run.py op`
+  selects one row.
+- **Docs.** `BENCHMARKS.md` A1b section + notes, `README.md` payload/headline
+  row, `STACK.md` row 10 + section, `suite.json` third gate; published
+  `cfg1215r5` matrix remains the pre-A1b baseline and the next suite refresh
+  measures the three-gate shipped config.

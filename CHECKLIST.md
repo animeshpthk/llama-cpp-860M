@@ -9,11 +9,6 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 
 ## 1. Decode
 
-- [ ] **A1b — raw indexer K gather (iter16) — in flight, resume 15:30.** Stage 1
-      built on `iter16-a1b` `4245fa2a5`, reviewer accepted, correctness passes,
-      op gates pass; decode 64K strong / 16K mixed. Remaining gates and
-      accept/reject next steps are in `bench/HANDOFF.md`; plan/verdict in
-      `results/TUNING-PLAN-iter16.md` and `TUNING-VERDICT-iter16.md`.
 - [ ] **vLLM/SGLang**: not a near-term lever (no PyTorch ROCm wheel for gfx1152;
       FA kernels are CDNA-shaped). Revisit only if serving on this box matters
       more than single-stream.
@@ -82,6 +77,9 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 - [ ] **A1**: open only after `#32741` lands for RDNA3.5; needs the `61-virtual`
       float-sibling compile check, gate dropped/made compile-time, decode-shaped
       PPL/KLD, check `#30792` overlap.
+- [ ] **A1b (`get-rows-raw-idx-k`)**: accepted locally 2026-12-15 (evidence
+      `results/TUNING-EVIDENCE-iter16.md`); new generic `GGML_OP_GET_ROWS_RAW`
+      needs a cross-backend story before an upstream PR — queue after `_fq`/A1.
 - [ ] **GDN chunk**: strix credit + reconcile with upstream's existing chunked
       GDN gates (≥2048, skips `n_head == 4`); KLD shape `--chunks 1 --ub 512`.
 - [ ] **After those**: isolate/re-measure `dsv4-hc-post`; `gdn-nofuse` needs a

@@ -22,9 +22,11 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 7 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
 | 8 | `_fq` (shipped `fb7c8e979`) | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
 | 9 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=0` | decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K | bit-exact (`ppl --ub 1` identical) | **no PR** (sparse complement of the merged dense tile-quant) |
+| 10 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (default 0) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
 
-Backend split: Vulkan carries 2, HIP carries 7. Seven of the nine are device or
-kernel-shape work; two (5, 6) are algorithmic.
+Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
+8 (rows 3–10). Eight of the ten rows are device or kernel-shape work; two (5,
+6) are algorithmic.
 
 ## 1. `vulkan-fa-kv-dequant-transpose` — MERGED as `51071835c` (was PR #34371)
 
@@ -118,6 +120,50 @@ kernel-shape work; two (5, 6) are algorithmic.
 - **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).
 - **Memory**: not demonstrated. The f16 scratch is per FA node; the all-layers hypothesis (~2.7 GiB at 128K) is refuted by the GTT sign, the one-buffer case (~134 MB) is below the sampler noise.
 - **Upstreamability**: the combination the merged dense tile-quant work left out ("sparse stays FP16 only"); needs a `61-virtual` compile check for the `!FAST_FP16_AVAILABLE` sibling before submission, and the gate dropped or made compile-time.
+
+## 10. `get-rows-raw-idx-k` — ours, generic core op + Qwen4 pooled gather
+
+- **Files** (16 files, +397/−5): `ggml/include/ggml.h`, `ggml/src/ggml.c`
+  (new `GGML_OP_GET_ROWS_RAW` + `ggml_get_rows_raw`), `ggml-backend-meta.cpp`,
+  `ggml-cpu/{ggml-cpu.c,ggml-cpu.cpp,ops.cpp,ops.h}` (CPU reference),
+  `ggml-cuda/{getrows.cu,getrows.cuh,ggml-cuda.cu}` (HIP raw-copy kernel with
+  uint4/uint2 alignment+occupancy gates and uint32/uint8 tails),
+  `src/llama-{context.cpp,cparams.h,graph.h}`, `src/llama-memory-hybrid-idx.h`,
+  `src/models/qwen4exp.cpp`, `tests/test-backend-ops.cpp`.
+- **Mechanism**: `GET_ROWS_RAW` copies selected rows of `src0` as raw row bytes,
+  preserving `src0->type`, instead of `GET_ROWS`' F32 dequantisation. The QSA
+  indexer's pooled K gather uses it when `LLAMA_IDX_K_RAW=1`, the indexer cache
+  is quantized, and `resolve_fused_ops` confirms both the raw gather and the
+  quantized `lightning_indexer` are on the layer device. The indexer
+  dequantises q8_0 K in-register; the old path read 0.557 MB q8_0, wrote
+  2.097 MB F32 and read it back per layer at 16K — the raw path moves
+  1.67 MB (−65 %, ~30.8 MB/token across 10 layers). Unsupported backends
+  (Vulkan stage 1) fall back to the F32 gather with no extra copy; the off
+  path builds no raw nodes.
+- **Effect**: HIP decode shipped-config pairing, `LLAMA_IDX_K_RAW=0` vs `=1`:
+  **64K +6.4/+6.4/+7.8 %** (3 order-reversed rounds); **16K +0.31/+1.62/+3.28
+  %** (pre-registered 3 rounds) and **+1.77/+4.22 %** (2 extra rounds, mean
+  +2.24 %, median +1.77 %); 8K no regression (7 rounds, median +0.69 %, side
+  means equal); prefill `pp2048` +0.97 % @16K / +1.16 % @64K; F16 KV flat;
+  Vulkan fallback flat. Trace 16K: pooled dequant gather 137.3→43.6 ms,
+  quantized indexer 46.2→24.2 ms over 128 decode bins, median bin
+  40.1→39.2 ms (+2.3 % kernel-time rate). Op: raw gather 21.22 µs (74 GB/s),
+  indexer q8_0 13.82 µs vs F32 27.84 µs.
+- **Numerics**: KLD q8_0 c512/chunks4 same-binary **−0.000009 mean, 1e-6 max,
+  top-p 100 %** (control floor); decode PPL `--ub 1 --ctx 12288` **4.7690 ±
+  0.14651** identical both arms.
+- **Gate**: `LLAMA_IDX_K_RAW` — 0 off (default, off path identical), 1 on.
+  Shipped config enables `=1` in `bench/suite.json` `ours-hip` env alongside
+  `_fq=2` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1`. Vulkan stage 2 (raw shader)
+  is not implemented; the probe logs "not supported, set to disabled".
+- **Acceptance note**: 16K weaker order pairing is below 2 %; accepted under
+  the plan's exception (exact/control floor, strictly fewer bytes/work in the
+  trace, prefill no loss, transient pooled activation 136 B/row vs 512 B/row,
+  though the ~6 MB/layer-at-64K saving is not a serving-slot capacity claim).
+  Evidence: `results/TUNING-EVIDENCE-iter16.md`.
+- **Upstreamability**: generic core op + reused quantized indexer; no upstream
+  PR yet (prior-art search found no same-type gather op). Needs a cross-backend
+  op story (Vulkan/Metal/SYCL fallback or implementations) before proposing.
 
 ## Rules this stack follows
 
