@@ -1322,6 +1322,8 @@ def cmd_server(args) -> None:
         argv.append("--kv-unified")
     if args.cache_reuse > 0:
         argv += ["--cache-reuse", str(args.cache_reuse)]
+    if getattr(args, "lv", None) is not None:
+        argv += ["-lv", str(args.lv)]
     argv += ["--host", "127.0.0.1", "--port", str(port)]
 
     n_chars = max(64, int(args.pp * SERVER_CPT))
@@ -1725,6 +1727,12 @@ def main() -> None:
         type=float,
         default=0.0,
         help="sleep N s after health (post-load plateau) and before shutdown (idle plateau)",
+    )
+    sv.add_argument(
+        "--lv",
+        type=int,
+        default=None,
+        help="llama-server log verbosity (-lv N), e.g. 4 to log buffer breakdown lines",
     )
     sv.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
     sv.add_argument(
