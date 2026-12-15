@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="660" viewBox="0 0 1160 660" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" role="img" aria-label="Prefill pp2048 by depth — cfg1215r5 (2026-12-15)">
+<rect width="1160" height="660" fill="#ffffff"/>
+<text x="44" y="40" font-size="24" font-weight="700" fill="#222222">Prefill pp2048 by depth — cfg1215r5 (2026-12-15)</text>
+<text x="44" y="66" font-size="13.5" fill="#555555">Qwen4-35B-A3B UD-IQ4_XS · q8_0 KV · -fa on · -r 5 · higher is better</text>
+<text x="72" y="104" font-size="16" font-weight="700" fill="#222222">HIP</text>
+<line x1="72" y1="386.00" x2="542" y2="386.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="390.00" font-size="12" fill="#555555" text-anchor="end">0</text>
+<line x1="72" y1="326.00" x2="542" y2="326.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="330.00" font-size="12" fill="#555555" text-anchor="end">100</text>
+<line x1="72" y1="266.00" x2="542" y2="266.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="270.00" font-size="12" fill="#555555" text-anchor="end">200</text>
+<line x1="72" y1="206.00" x2="542" y2="206.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="210.00" font-size="12" fill="#555555" text-anchor="end">300</text>
+<line x1="72" y1="146.00" x2="542" y2="146.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="150.00" font-size="12" fill="#555555" text-anchor="end">400</text>
+<line x1="72" y1="116" x2="72" y2="386" stroke="#888888" stroke-width="1.2"/>
+<line x1="72" y1="386" x2="542" y2="386" stroke="#888888" stroke-width="1.2"/>
+<text transform="translate(20,251.0) rotate(-90)" font-size="12.5" fill="#555555" text-anchor="middle">tokens / s</text>
+<line x1="114.00" y1="386" x2="114.00" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="114.00" y="408" font-size="12.5" fill="#222222" text-anchor="middle">0</text>
+<line x1="242.67" y1="386" x2="242.67" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="242.67" y="408" font-size="12.5" fill="#222222" text-anchor="middle">16K</text>
+<line x1="371.33" y1="386" x2="371.33" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="371.33" y="408" font-size="12.5" fill="#222222" text-anchor="middle">64K</text>
+<line x1="500.00" y1="386" x2="500.00" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="500.00" y="408" font-size="12.5" fill="#222222" text-anchor="middle">128K</text>
+<text x="307.00" y="430" font-size="12.5" fill="#555555" text-anchor="middle">KV depth (tokens)</text>
+<polyline points="114.00,151.34 242.67,206.96 371.33,225.74 500.00,244.04" fill="none" stroke="#d95f02" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="114.00" cy="151.34" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="114.00" y1="153.26" x2="114.00" y2="149.42" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="108.00" y1="153.26" x2="120.00" y2="153.26" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="108.00" y1="149.42" x2="120.00" y2="149.42" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="242.67" cy="206.96" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="242.67" y1="207.32" x2="242.67" y2="206.60" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="236.67" y1="207.32" x2="248.67" y2="207.32" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="236.67" y1="206.60" x2="248.67" y2="206.60" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="371.33" cy="225.74" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="371.33" y1="226.40" x2="371.33" y2="225.08" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="365.33" y1="226.40" x2="377.33" y2="226.40" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="365.33" y1="225.08" x2="377.33" y2="225.08" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="500.00" cy="244.04" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="500.00" y1="245.06" x2="500.00" y2="243.02" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="494.00" y1="245.06" x2="506.00" y2="245.06" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="494.00" y1="243.02" x2="506.00" y2="243.02" stroke="#d95f02" stroke-width="1.5"/>
+<polyline points="114.00,175.46 242.67,224.48 371.33,294.14 500.00,328.34" fill="none" stroke="#1f77b4" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5"/>
+<circle cx="114.00" cy="175.46" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="114.00" y1="177.20" x2="114.00" y2="173.72" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="108.00" y1="177.20" x2="120.00" y2="177.20" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="108.00" y1="173.72" x2="120.00" y2="173.72" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="242.67" cy="224.48" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="242.67" y1="225.38" x2="242.67" y2="223.58" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="236.67" y1="225.38" x2="248.67" y2="225.38" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="236.67" y1="223.58" x2="248.67" y2="223.58" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="371.33" cy="294.14" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="371.33" y1="294.86" x2="371.33" y2="293.42" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="365.33" y1="294.86" x2="377.33" y2="294.86" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="365.33" y1="293.42" x2="377.33" y2="293.42" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="500.00" cy="328.34" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="500.00" y1="328.58" x2="500.00" y2="328.10" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="494.00" y1="328.58" x2="506.00" y2="328.58" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="494.00" y1="328.10" x2="506.00" y2="328.10" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="84" y1="356.00" x2="112" y2="356.00" stroke="#d95f02" stroke-width="2.8"/>
+<circle cx="98" cy="356.00" r="4" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<text x="120" y="360.00" font-size="11.5" fill="#222222">ours (8 patches)</text>
+<line x1="84" y1="374.00" x2="112" y2="374.00" stroke="#1f77b4" stroke-width="2.2" stroke-dasharray="7 5"/>
+<circle cx="98" cy="374.00" r="4" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<text x="120" y="378.00" font-size="11.5" fill="#222222">upstream master</text>
+<text x="72" y="460" font-size="12.5" font-weight="700" fill="#222222">95 % CI half-width (± tokens / s)</text>
+<line x1="72" y1="575.00" x2="542" y2="575.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="579.00" font-size="11" fill="#555555" text-anchor="end">0</text>
+<line x1="72" y1="545.00" x2="542" y2="545.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="549.00" font-size="11" fill="#555555" text-anchor="end">1</text>
+<line x1="72" y1="515.00" x2="542" y2="515.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="519.00" font-size="11" fill="#555555" text-anchor="end">2</text>
+<line x1="72" y1="485.00" x2="542" y2="485.00" stroke="#dddddd" stroke-width="1"/>
+<text x="62" y="489.00" font-size="11" fill="#555555" text-anchor="end">3</text>
+<line x1="72" y1="470" x2="72" y2="575" stroke="#888888" stroke-width="1.2"/>
+<line x1="72" y1="575" x2="542" y2="575" stroke="#888888" stroke-width="1.2"/>
+<line x1="114.00" y1="575" x2="114.00" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="114.00" y="593" font-size="11.5" fill="#222222" text-anchor="middle">0</text>
+<line x1="242.67" y1="575" x2="242.67" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="242.67" y="593" font-size="11.5" fill="#222222" text-anchor="middle">16K</text>
+<line x1="371.33" y1="575" x2="371.33" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="371.33" y="593" font-size="11.5" fill="#222222" text-anchor="middle">64K</text>
+<line x1="500.00" y1="575" x2="500.00" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="500.00" y="593" font-size="11.5" fill="#222222" text-anchor="middle">128K</text>
+<rect x="99.00" y="479.00" width="13.00" height="96.00" fill="#d95f02" opacity="0.88"/>
+<text x="105.50" y="475.00" font-size="9.5" fill="#d95f02" text-anchor="middle">3.2</text>
+<rect x="227.67" y="557.00" width="13.00" height="18.00" fill="#d95f02" opacity="0.88"/>
+<text x="234.17" y="553.00" font-size="9.5" fill="#d95f02" text-anchor="middle">0.6</text>
+<rect x="356.33" y="542.00" width="13.00" height="33.00" fill="#d95f02" opacity="0.88"/>
+<text x="362.83" y="538.00" font-size="9.5" fill="#d95f02" text-anchor="middle">1.1</text>
+<rect x="485.00" y="524.00" width="13.00" height="51.00" fill="#d95f02" opacity="0.88"/>
+<text x="491.50" y="520.00" font-size="9.5" fill="#d95f02" text-anchor="middle">1.7</text>
+<rect x="116.00" y="488.00" width="13.00" height="87.00" fill="#1f77b4" opacity="0.88"/>
+<text x="122.50" y="484.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">2.9</text>
+<rect x="244.67" y="530.00" width="13.00" height="45.00" fill="#1f77b4" opacity="0.88"/>
+<text x="251.17" y="526.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">1.5</text>
+<rect x="373.33" y="539.00" width="13.00" height="36.00" fill="#1f77b4" opacity="0.88"/>
+<text x="379.83" y="535.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">1.2</text>
+<rect x="502.00" y="563.00" width="13.00" height="12.00" fill="#1f77b4" opacity="0.88"/>
+<text x="508.50" y="559.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">0.4</text>
+<text x="618" y="104" font-size="16" font-weight="700" fill="#222222">Vulkan</text>
+<line x1="618" y1="386.00" x2="1088" y2="386.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="390.00" font-size="12" fill="#555555" text-anchor="end">0</text>
+<line x1="618" y1="326.00" x2="1088" y2="326.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="330.00" font-size="12" fill="#555555" text-anchor="end">100</text>
+<line x1="618" y1="266.00" x2="1088" y2="266.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="270.00" font-size="12" fill="#555555" text-anchor="end">200</text>
+<line x1="618" y1="206.00" x2="1088" y2="206.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="210.00" font-size="12" fill="#555555" text-anchor="end">300</text>
+<line x1="618" y1="146.00" x2="1088" y2="146.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="150.00" font-size="12" fill="#555555" text-anchor="end">400</text>
+<line x1="618" y1="116" x2="618" y2="386" stroke="#888888" stroke-width="1.2"/>
+<line x1="618" y1="386" x2="1088" y2="386" stroke="#888888" stroke-width="1.2"/>
+<text transform="translate(566,251.0) rotate(-90)" font-size="12.5" fill="#555555" text-anchor="middle">tokens / s</text>
+<line x1="660.00" y1="386" x2="660.00" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="660.00" y="408" font-size="12.5" fill="#222222" text-anchor="middle">0</text>
+<line x1="788.67" y1="386" x2="788.67" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="788.67" y="408" font-size="12.5" fill="#222222" text-anchor="middle">16K</text>
+<line x1="917.33" y1="386" x2="917.33" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="917.33" y="408" font-size="12.5" fill="#222222" text-anchor="middle">64K</text>
+<line x1="1046.00" y1="386" x2="1046.00" y2="391" stroke="#888888" stroke-width="1"/>
+<text x="1046.00" y="408" font-size="12.5" fill="#222222" text-anchor="middle">128K</text>
+<text x="853.00" y="430" font-size="12.5" fill="#555555" text-anchor="middle">KV depth (tokens)</text>
+<polyline points="660.00,172.16 788.67,216.98 917.33,233.24 1046.00,249.92" fill="none" stroke="#d95f02" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="660.00" cy="172.16" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="660.00" y1="172.76" x2="660.00" y2="171.56" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="654.00" y1="172.76" x2="666.00" y2="172.76" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="654.00" y1="171.56" x2="666.00" y2="171.56" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="788.67" cy="216.98" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="788.67" y1="217.34" x2="788.67" y2="216.62" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="782.67" y1="217.34" x2="794.67" y2="217.34" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="782.67" y1="216.62" x2="794.67" y2="216.62" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="917.33" cy="233.24" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="917.33" y1="233.60" x2="917.33" y2="232.88" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="911.33" y1="233.60" x2="923.33" y2="233.60" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="911.33" y1="232.88" x2="923.33" y2="232.88" stroke="#d95f02" stroke-width="1.5"/>
+<circle cx="1046.00" cy="249.92" r="5" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<line x1="1046.00" y1="250.40" x2="1046.00" y2="249.44" stroke="#d95f02" stroke-width="1.5" opacity="0.95"/>
+<line x1="1040.00" y1="250.40" x2="1052.00" y2="250.40" stroke="#d95f02" stroke-width="1.5"/>
+<line x1="1040.00" y1="249.44" x2="1052.00" y2="249.44" stroke="#d95f02" stroke-width="1.5"/>
+<polyline points="660.00,169.88 788.67,218.90 917.33,272.78 1046.00,293.24" fill="none" stroke="#1f77b4" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5"/>
+<circle cx="660.00" cy="169.88" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="660.00" y1="170.78" x2="660.00" y2="168.98" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="654.00" y1="170.78" x2="666.00" y2="170.78" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="654.00" y1="168.98" x2="666.00" y2="168.98" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="788.67" cy="218.90" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="788.67" y1="219.44" x2="788.67" y2="218.36" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="782.67" y1="219.44" x2="794.67" y2="219.44" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="782.67" y1="218.36" x2="794.67" y2="218.36" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="917.33" cy="272.78" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="917.33" y1="273.80" x2="917.33" y2="271.76" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="911.33" y1="273.80" x2="923.33" y2="273.80" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="911.33" y1="271.76" x2="923.33" y2="271.76" stroke="#1f77b4" stroke-width="1.5"/>
+<circle cx="1046.00" cy="293.24" r="5" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="1046.00" y1="295.10" x2="1046.00" y2="291.38" stroke="#1f77b4" stroke-width="1.5" opacity="0.95"/>
+<line x1="1040.00" y1="295.10" x2="1052.00" y2="295.10" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="1040.00" y1="291.38" x2="1052.00" y2="291.38" stroke="#1f77b4" stroke-width="1.5"/>
+<line x1="630" y1="356.00" x2="658" y2="356.00" stroke="#d95f02" stroke-width="2.8"/>
+<circle cx="644" cy="356.00" r="4" fill="#ffffff" stroke="#d95f02" stroke-width="1.8"/>
+<text x="666" y="360.00" font-size="11.5" fill="#222222">ours (8 patches)</text>
+<line x1="630" y1="374.00" x2="658" y2="374.00" stroke="#1f77b4" stroke-width="2.2" stroke-dasharray="7 5"/>
+<circle cx="644" cy="374.00" r="4" fill="#ffffff" stroke="#1f77b4" stroke-width="1.5"/>
+<text x="666" y="378.00" font-size="11.5" fill="#222222">upstream master</text>
+<text x="618" y="460" font-size="12.5" font-weight="700" fill="#222222">95 % CI half-width (± tokens / s)</text>
+<line x1="618" y1="575.00" x2="1088" y2="575.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="579.00" font-size="11" fill="#555555" text-anchor="end">0</text>
+<line x1="618" y1="545.00" x2="1088" y2="545.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="549.00" font-size="11" fill="#555555" text-anchor="end">1</text>
+<line x1="618" y1="515.00" x2="1088" y2="515.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="519.00" font-size="11" fill="#555555" text-anchor="end">2</text>
+<line x1="618" y1="485.00" x2="1088" y2="485.00" stroke="#dddddd" stroke-width="1"/>
+<text x="608" y="489.00" font-size="11" fill="#555555" text-anchor="end">3</text>
+<line x1="618" y1="470" x2="618" y2="575" stroke="#888888" stroke-width="1.2"/>
+<line x1="618" y1="575" x2="1088" y2="575" stroke="#888888" stroke-width="1.2"/>
+<line x1="660.00" y1="575" x2="660.00" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="660.00" y="593" font-size="11.5" fill="#222222" text-anchor="middle">0</text>
+<line x1="788.67" y1="575" x2="788.67" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="788.67" y="593" font-size="11.5" fill="#222222" text-anchor="middle">16K</text>
+<line x1="917.33" y1="575" x2="917.33" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="917.33" y="593" font-size="11.5" fill="#222222" text-anchor="middle">64K</text>
+<line x1="1046.00" y1="575" x2="1046.00" y2="579" stroke="#888888" stroke-width="1"/>
+<text x="1046.00" y="593" font-size="11.5" fill="#222222" text-anchor="middle">128K</text>
+<rect x="645.00" y="545.00" width="13.00" height="30.00" fill="#d95f02" opacity="0.88"/>
+<text x="651.50" y="541.00" font-size="9.5" fill="#d95f02" text-anchor="middle">1.0</text>
+<rect x="773.67" y="557.00" width="13.00" height="18.00" fill="#d95f02" opacity="0.88"/>
+<text x="780.17" y="553.00" font-size="9.5" fill="#d95f02" text-anchor="middle">0.6</text>
+<rect x="902.33" y="557.00" width="13.00" height="18.00" fill="#d95f02" opacity="0.88"/>
+<text x="908.83" y="553.00" font-size="9.5" fill="#d95f02" text-anchor="middle">0.6</text>
+<rect x="1031.00" y="551.00" width="13.00" height="24.00" fill="#d95f02" opacity="0.88"/>
+<text x="1037.50" y="547.00" font-size="9.5" fill="#d95f02" text-anchor="middle">0.8</text>
+<rect x="662.00" y="530.00" width="13.00" height="45.00" fill="#1f77b4" opacity="0.88"/>
+<text x="668.50" y="526.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">1.5</text>
+<rect x="790.67" y="548.00" width="13.00" height="27.00" fill="#1f77b4" opacity="0.88"/>
+<text x="797.17" y="544.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">0.9</text>
+<rect x="919.33" y="524.00" width="13.00" height="51.00" fill="#1f77b4" opacity="0.88"/>
+<text x="925.83" y="520.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">1.7</text>
+<rect x="1048.00" y="482.00" width="13.00" height="93.00" fill="#1f77b4" opacity="0.88"/>
+<text x="1054.50" y="478.00" font-size="9.5" fill="#1f77b4" text-anchor="middle">3.1</text>
+<text x="44" y="642" font-size="11" fill="#666666">Points: mean of 5 reps; error bars and lower strips: 95 % CI half-width t(0.975,4)·sd/√5 = 1.242·sd (n = 5). Source: BENCHMARKS.md §Upstream master vs ours — bench/run.py suite cfg1215r5 --plan bench/suite.json</text>
+</svg>

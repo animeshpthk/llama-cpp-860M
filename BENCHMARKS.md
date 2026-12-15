@@ -25,6 +25,13 @@ Every row below is `-r 5` and the suite runs the arms in alternating order per
 depth block, so a monotonic thermal drift cancels instead of loading onto one
 build. Run-to-run variance still exists; the `sd` is reported, not hidden.
 
+**Confidence intervals.** Cells read `mean ± 95 % CI` where the CI is the
+confidence interval of the mean from the 5 reps:
+`t(0.975,4) · sd / √5 = 1.242 · sd` (`sd` is the per-row sample standard
+deviation stored in `summary.tsv`, `n = 5`). It covers rep-to-rep variance inside
+one run, not drift between runs; the alternating order cancels the latter. The
+charts below show the same 95 % CI as error bars.
+
 ## Upstream master vs ours, 2026-12-15
 
 Both builds dual-backend (Vulkan + HIP), same upstream base `330962f16d`:
@@ -38,25 +45,30 @@ Command: `bench/run.py suite cfg1215r5 --plan bench/suite.json` (full matrix:
 all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K, KLD pairs;
 `-r 5`). Suite arms run with the code's default env (all gates off by default);
 the shipped-gate `ours-hip` decode arm was measured after the suite on the same
-binary. All values are means over 5 reps; sd is ≤ 1.7 % relative on every row.
+binary. All values are means over 5 reps with 95 % CI (see above); the relative
+sd is ≤ 1.7 % on every row.
 
 ### Prefill, `pp2048` (t/s)
 
 | depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours vs upstream (HIP / VK) |
 |---:|---:|---:|---:|---:|---:|
-| 0 | **391.1** | 350.9 | 356.4 | 360.2 | +11.5 % / −1.0 % |
-| 16K | **298.4** | 269.2 | 281.7 | 278.5 | +10.9 % / +1.1 % |
-| 64K | **267.1** | 153.1 | 254.6 | 188.7 | **+74.5 % / +34.9 %** |
-| 128K | **236.6** | 96.1 | 226.8 | 154.6 | **+146.3 % / +46.7 %** |
+| 0 | **391.1** ± 3.2 | 350.9 ± 2.9 | 356.4 ± 1.0 | 360.2 ± 1.5 | +11.5 % / −1.0 % |
+| 16K | **298.4** ± 0.6 | 269.2 ± 1.5 | 281.7 ± 0.6 | 278.5 ± 0.9 | +10.9 % / +1.1 % |
+| 64K | **267.1** ± 1.1 | 153.1 ± 1.2 | 254.6 ± 0.6 | 188.7 ± 1.7 | **+74.5 % / +34.9 %** |
+| 128K | **236.6** ± 1.7 | 96.1 ± 0.4 | 226.8 ± 0.8 | 154.6 ± 3.1 | **+146.3 % / +46.7 %** |
+
+![prefill pp2048 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-pp2048-by-depth.svg)
 
 ### Decode, `tg128` (t/s)
 
 | depth | ours HIP (shipped gates) | ours HIP (suite default) | upstream HIP | ours Vulkan | upstream Vulkan |
 |---:|---:|---:|---:|---:|---:|
-| 8K | **23.12** | 20.23 | 20.72 | 21.99 | 22.05 |
-| 16K | **22.65** | 20.02 | 19.78 | 21.14 | 21.13 |
-| 64K | **20.49** | 18.28 | 15.62 | 19.62 | 19.58 |
-| 128K | **17.96** | 16.39 | 12.39 | 17.40 | 16.96 |
+| 8K | **23.12** ± 0.17 | 20.23 ± 0.21 | 20.72 ± 0.27 | 21.99 ± 0.05 | 22.05 ± 0.05 |
+| 16K | **22.65** ± 0.06 | 20.02 ± 0.04 | 19.78 ± 0.05 | 21.14 ± 0.06 | 21.13 ± 0.05 |
+| 64K | **20.49** ± 0.10 | 18.28 ± 0.06 | 15.62 ± 0.06 | 19.62 ± 0.07 | 19.58 ± 0.04 |
+| 128K | **17.96** ± 0.06 | 16.39 ± 0.11 | 12.39 ± 0.06 | 17.40 ± 0.21 | 16.96 ± 0.12 |
+
+![decode tg128 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-tg128-by-depth.svg)
 
 The shipped-gate column is `GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1`
 (the shipping stages of the two decode gates on this build). Supplemental

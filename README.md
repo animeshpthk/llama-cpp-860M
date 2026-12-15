@@ -33,6 +33,12 @@ flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
 | KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
 | `FLASH_ATTN_EXT` ops, HIP | 4546/4546 |
 
+Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
+
+![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-pp2048-by-depth.svg)
+
+![decode tg128 by depth](bench/docs/plots/cfg1215r5-tg128-by-depth.svg)
+
 ## Branch model
 
 | branch | role |
