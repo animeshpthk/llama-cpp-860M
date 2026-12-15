@@ -9,7 +9,7 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
 
 ## Compaction block — 2026-12-15 11:30 IST
 
-- **Next scheduled action:** 15:30 IST automation `aut_2772de99b001wrNRUyoE65r4`
+- **Next scheduled action:** 15:30 IST automation `aut_2772de99b001wrNRUyoYVE65r4`
   (session `ses_dab37881affewheAYXR1rECLL1`) resumes **A1b iter16**; do not start
   GPU work before it fires. 09:30/11:25 automations are done. At 11:25 we wound
   down with stage 1 accepted and decode measured; remaining gates are listed in
