@@ -1,14 +1,15 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 19:20**. Task 1 root cause fixed and all 10 llama-swap
-profiles smoke 200 on HIP; Task 0 closed null; A1b accepted, replay CI green,
-charts linear/zero-origin, docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+Updated **2026-12-15 19:25**. Task 1 llama-swap HIP root cause fixed; all 10
+profiles smoke 200 on HIP and image requests work; Task 0 closed null; A1b
+accepted, replay CI green, charts linear/zero-origin, docs audit applied; no
+benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 19:20 IST
+## Compaction block — 2026-12-15 19:25 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -28,15 +29,19 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state:** harness `main` clean/pushed at `375fbb4a9` before this
-  handoff commit (A1b `526f1ea9f`, replay-context fix `92b8860c6`, chart v3
-  `7e5cefa91`, docs audit `375fbb4a9`); measured worktree `llama-fork-dual`
-  branch `iter16-a1b` at `89504443d` (clean; production `4245fa2a5`; dual
-  build 10:12 + test target 15:32), baseline `bb24a6211`;
-  `llama-upstream-dual` clean `330962f16d`; scratch `../igpu-build` removed.
-  No bench/build/jobs running. `igpu rebase check` is green on `92b8860c6`
-  (9 patches, 19 commits replay on upstream/master `603610e1d6`); latest
-  `sync-master` on `375fbb4a9` is green.
+- **Git/state:** harness `main` clean/pushed at `a3a789a2b` (Task 0 iter17
+  `122fae412`, Task 1 llama-swap fix `a3a789a2b`; prior A1b `526f1ea9f`,
+  replay-context fix `92b8860c6`, chart v3 `7e5cefa91`, docs audit `375fbb4a9`);
+  measured worktree `llama-fork-dual` branch `iter16-a1b` at `89504443d`
+  (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
+  baseline `bb24a6211`; `llama-upstream-dual` clean `330962f16d`; scratch
+  `../igpu-build` removed. `/var/home/fine/llama-swap/config/config.yaml` and
+  `llama-slot-wrapper.sh` carry the Task 1 machine-local fixes (originals in
+  `/tmp/opencode/*.pre-task1`); `llama-swap.service` active via systemd (health
+  OK, no model loaded); `/var/home/fine/llama-swap/bench/direct/dist/rocm/lib`
+  no longer has `libmtmd.so.1`. No bench/build/jobs running. `igpu rebase check`
+  is green on `92b8860c6` (9 patches, 19 commits replay on upstream/master
+  `603610e1d6`); latest `sync-master` on `375fbb4a9` is green.
 - **Docs/charts:** `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
   (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column dropped. Charts are
   single-panel per metric with 4 series, CI error bars, **both axes at 0 and
@@ -57,16 +62,24 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   `GPU_MAX_HW_QUEUES=1` −0.39 %, `=8` +0.85 % (only one direction ≥1 %, above
   max 4) -> keep default 4; `GGML_CUDA_FORCE_CUBLAS` compile-time only (env
   inert, no build). No suite/config change.
-- **Task 1 llama-swap HIP FIXED 2026-12-15:** root cause was config env
-  `TEMP=<sampling temp>` colliding with standard temp-dir `TEMP` seen by
-  ROCm/libstdc++; HIP failed with `hipMemsetAsync`/`hipStreamCreateWithFlags`
-  OOM. Config keys renamed `TEMP` -> `SAMPLING_TEMP`, wrapper passes
-  `--temp` then `unset TEMP`; also added missing `LLAMA_IDX_K_RAW=1`, fixed
-  health curl `-fsS`, set all 10 profiles `DEVICE=ROCm0`, removed stale bundle
-  `libmtmd.so.1` and added `libmtmd` to `rocm_closure.py` DENY. Smoke: all 10
-  profiles text 200 (plus reload), image requests through llama-swap on HIP
-  work (QwenVisionShort answered "pattern"; GemmaE4B image prompt reached
-  image path). Evidence `bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
+- **Task 1 llama-swap HIP FIXED 2026-12-15 (commit `a3a789a2b`):** root cause
+  was config env `TEMP=<sampling temp>` colliding with standard temp-dir `TEMP`
+  seen by ROCm/libstdc++/libLLVM; HIP failed with `hipMemsetAsync` /
+  `hipStreamCreateWithFlags` OOM. Minimal env + `TEMP=1.0` reproduces; config
+  env minus `TEMP` or `TEMP=/tmp` loads (`llama-swap-diag4`). Machine-local
+  config keys renamed `TEMP` -> `SAMPLING_TEMP`; wrapper passes
+  `--temp "${SAMPLING_TEMP:-${TEMP:-1.0}}"` then `unset TEMP`; added missing
+  `LLAMA_IDX_K_RAW=1`, fixed wrapper health `curl -fsS`, set all 10 profiles
+  `DEVICE=ROCm0`, removed stale bundle `libmtmd.so.1` and added `libmtmd` to
+  `rocm_closure.py` DENY. Smoke (`/tmp/opencode/llama-swap-smoke3/`): all 10
+  profiles text HTTP 200 sequentially + reload; image requests through
+  llama-swap/HIP HTTP 200 (`QwenVisionShort` returned `"pattern"`; GemmaE4B
+  exercised image tokens 150 vs 19 text-only, 8-token cap stayed in reasoning).
+  Minor logs: `QwenCasual` stale slot restore fallback (HTTP 400 then fresh
+  slot); `QwenVision` logged 248 MiB mmproj warmup alloc warning yet loaded
+  and served. Evidence `bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
+  `llama-swap.service` restarted clean, health OK, no model loaded; systemd
+  user manager healthy (manual supervisor stopped).
 - **Next (CHECKLIST current tasks, in order):** 1 remaining: long-context
   near-200K prompt/decode smoke and `--fit` smoke/testing + root-cause
   analysis; 2 multimodal optimizations (D=72 tile attention, bf16-native
@@ -142,7 +155,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move — after A1b (2026-12-15)
+## Next move — after Task 1 fix (2026-12-15)
 
 - **A1b closed; CHECKLIST §1 item removed.** Evidence
   `bench/results/TUNING-EVIDENCE-iter16.md`; patch `get-rows-raw-idx-k.patch`;
@@ -150,16 +163,17 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
   fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
   needs its own op pre-gate.
-- **Current tasks (priority order):** (0 closed null, iter17) check library
-  tuning knobs; (1) get fork-dual build working with llama-swap — root-cause
-  HIP OOM crashes across Qwen/Gemma profiles, smoke all models/profiles,
-  multimodality works in HIP, long context works on HIP (200K+ load/fit/run),
-  and `--fit` smoke/testing + root-cause analysis; (2) multimodal optimizations
-  (D=72 tile attention, bf16-native encoder, image-token prefill). Everything
-  else is lower-priority backlog; §11 misc holds vLLM/SGLang, video/audio and
-  NPU. Remember: the approved matrix is run by the `tester` subagent alone;
-  `tuning-loop`/`pr-gate` are the current skill names; never call
-  `vision_describe_image`.
+- **Task 0 closed null (iter17).** Task 1 mostly done: root-cause fixed, all
+  10 profiles smoke 200, multimodality works via llama-swap on HIP. Remaining
+  CHECKLIST current tasks: §1 long-context near-200K prompt/decode smoke
+  (`QwenAgentLong` 225280 / `GrootChat` 262144 already load/serve with short
+  prompts) and `--fit` smoke/testing + RCA (wrapper currently forces off on
+  ROCm; known `-ot` abort + UMA `hipMemGetInfo` over-report); then §2
+  multimodal optimizations (D=72 tile attention, bf16-native encoder,
+  image-token prefill). Backlog lower: §6/§7/§8/§10/§5; §11 misc holds
+  vLLM/SGLang, video/audio and NPU. Remember: the approved matrix is run by the
+  `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill names;
+  never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
@@ -174,6 +188,16 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
+
+- **Never export sampling temperature as env `TEMP`.** llama-swap config env
+  keys are passed straight to `llama-server`; `TEMP` is a standard temp-dir
+  variable for libstdc++/ROCm/libLLVM and causes HIP `out of memory` during
+  model load / mmproj stream creation. Use `SAMPLING_TEMP` (wrapper maps it to
+  `--temp` and unsets `TEMP` before launch). `llama-swap` wrapper config is
+  machine-local (`/var/home/fine/llama-swap/{config/config.yaml,llama-slot-wrapper.sh}`).
+- **The ROCm bundle must not contain build libraries.** We removed stale
+  `libmtmd.so.1` and added `libmtmd` to `rocm_closure.py` DENY; `LD_LIBRARY_PATH`
+  shadows `$ORIGIN` (see also the existing libggml/libllama trap).
 
 - A trace's per-token numbers must come from decode-only bins: summing a whole
   `tg` trace includes the depth-fill prefill and inflates per-token costs ~20×.
