@@ -11,7 +11,7 @@ Priority order: the **current tasks** at the top come first. Backlog sections
 keep their stable numbers for older references (task 1 llama-swap closed
 2026-12-15 and its section was removed; old `§1`/`§3`/`§4` were folded into
 current tasks 1–2; task 0 library knobs closed null in iter17, old `§2` is
-retired, `§9` is unused — see `bench/docs/HISTORY.md`).
+retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
 
 ## Current tasks — priority order
 
@@ -67,6 +67,20 @@ retired, `§9` is unused — see `bench/docs/HISTORY.md`).
       second AMD part; decode-tile asks the `#32741` author and re-measures after
       `#31234`. Do not open over `sparse-prefill` (f0ld's gist/issue) or `#32741`
       (author's PR). Full assessment: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`.
+
+### 9. Prefill attention (pp2048 0→16K cliff)
+
+- [ ] **Delay/retune sparse tile selection on RDNA3.5 prefill.** Profile
+      `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`: at `pp2048@d16384`
+      flash_attn is 411 ms/ub (36 ms at d0; ~78 % of the +480 ms slowdown).
+      At `n_kv≈10752` `fattn.cu:1105-1125` / RDNA3 heuristic
+      `fattn.cu:387-396` flips from dense `flash_attn_ext_f16` (181 ms/ub at
+      10240) to sparse `flash_attn_tile` + combine + mask→indices (391 ms/ub),
+      then plateaus 405–412 ms through 20K. Dense extrapolates to ~310 ms/ub
+      at 16K; hypothesis: delay sparse tile on RDNA3.5 prefill until its real
+      break-even could recover ~5–6 % e2e at 16K (not remove intrinsic dense
+      scaling) with no 64K regression. Needs planner/prior-art check before
+      implementation, then paired 16K + 64K e2e/traces; no code change yet.
 
 ### 10. Benchmarks
 
