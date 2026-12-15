@@ -1520,3 +1520,38 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `bench/results/TUNING-EVIDENCE-iter19.md`; plan/implement/verdict alongside.
   A ratio-8 heuristic would capture the 12K/14K gains but gives no 16K gain and
   is not shipped; remaining 16K cost is the sparse-tile plateau + indexer/top-k.
+
+## 2026-12-16 (early) — Task 5 memory diagnostics + Patch A mmproj compute release
+
+- **D1 128K breakdown (`run.py server ... --ctx 131072 --lv 4`):** ROCm model
+  18,655.56 MiB; QSA q8_0 KV 1360.00 + indexer KV 340.00; RS 63.09; rotation
+  5.16; sched compute 571.20; baseline 115.7; CPU_Mapped 333.44+20,752.42
+  host mmap (not GTT); accounted 21,110.71 vs sysfs peak 21,387.9 MiB (277.2
+  unaccounted HIP runtime/allocator). `GGML_CUDA_POOL_DEBUG=1` vs default:
+  peak -31.0 / hold tail -41.0 MiB (small; no text pool patch).
+- **D3 mmproj (8K ctx, ub512):** weights 860.98; mtmd compute 248.10 + CPU
+  24.93; main compute 509.95; peak GTT 21,443.8; post-encode plateau 21,044.7.
+  Pool debug tail 20,927.5 (-117.2) but encode +15.5 %, total +41.1 % (not a
+  perf option). 128K+mmproj arithmetic 22,497.0 of 22,888.2 MiB before encode
+  scratch; combined 128K ub512 load not attempted.
+- **Patch A (`MTMD_RELEASE_COMPUTE=1`, branch `iter19-mem-mmproj-release`
+  `c78c33b48` on `fca76e14b`, 7 files +80/-4):** reviewer accept; adds
+  `ggml_gallocr_free_buffers`/`ggml_backend_sched_free_compute_buffers`,
+  release after top-level public encode; default off. Matrix: embeddings
+  img1024 sha256 `eb42c835...` identical off/on (8,388,616 B, cmp 0), greedy
+  responses identical on all 4 fixed images, `--no-mmproj-offload` identical,
+  text KLD control floor -9e-6/max 1e-6/top-p 100 %. GTT post-encode plateau
+  drops **250.0 MiB** in every clean-baseline round (21,044.7 -> 20,794.7;
+  matches 248.10 MiB compute buffer), A/A null 0.0. Hot encode mean +0.38 % /
+  median +0.32 % (mixed signs); hot total_ms mean +1.47 % / median +2.04 % at
+  the pre-registered 2 % boundary, driven by prompt-eval drift (null A/A
+  round means +1.24/-0.66 %, per-rep spread ~5 %); cold encode -5.8 %.
+  Disposition: bit-exact + 250 MiB idle return proven; keep Patch A
+  experimental/default-off pending owner confirmation of the capacity
+  exception (re-reserve means not literally "strictly removes work"); not in
+  series/manifest/STACK/upstream. Evidence
+  `bench/results/MEMORY-EVIDENCE-2026-12-16.md`; plan/implement/verdict
+  alongside.
+- **Harness:** `GttSampler`/`--gtt-trace` on run.py b/server + mmproj.py,
+  server `--hold-s` and `--lv N` (`d91b0c70f`, `a38025629`). D2 full 128K
+  prompt fill remains scheduled for the next block start (~8-10 min).

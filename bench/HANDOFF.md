@@ -1,25 +1,65 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 03:18**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 05:29**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
-pp2048 d0 vs d16K profile recorded and sparse-tile threshold candidate added to
-CHECKLIST §3; iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock
-encode +2.78 %, clock-ramp harness fix) and kept experimental default-off; solid
-red 256×256 gives `Red` on both gates (upstream #34457 not reproduced here);
-**Task 2 quality infrastructure DONE 2026-12-16** (run.py KLD pair env
-inheritance + streaming per-batch log-softmax in `tools/kld-stream` branch);
-Task 7 doc-drift checker done; task 1 deferred by owner to Misc/look-later until
-manual override; Task 3 sparse-tile break-even is next actionable; Task 0
-closed null; A1b accepted, replay CI green, charts linear/zero-origin, docs
-audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
++2.78 %, clock-ramp harness fix) and kept experimental default-off, deferred to
+Misc/look-later by owner; solid red 256×256 gives `Red` on both gates (upstream
+#34457 not reproduced here); **Task 2 quality infrastructure DONE** (run.py KLD
+pair env inheritance + streaming per-batch log-softmax in `tools/kld-stream`);
+**Task 7 doc-drift checker DONE** (`check_docs.py`); **Task 3 iter19 closed
+no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
+default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
+retention; Patch A mmproj compute release measured -250.0 MiB plateau, bit-exact,
+kept experimental default-off pending owner capacity-exception confirmation);
+Task 0 closed null; A1b accepted, replay CI green, charts linear/zero-origin,
+docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 03:18 IST
+## Compaction block — 2026-12-16 05:29 IST
 
+- **iter19 Task 3 — closed no-win at 16K headline; default change dropped.**
+  Plan/implement/verdict/evidence `TUNING-{PLAN,IMPLEMENT,VERDICT,EVIDENCE}-iter19.md`.
+  Corrected profile labels: dense->sparse flip at n_kv 8192->8704
+  (`4*n_kv_max=8204`), not 10.24K->10.75K (profile doc annotated). Implemented
+  `GGML_CUDA_FA_TILE_PREFILL_RATIO` (default 9 on RDNA3.5 prefill `Q->ne[1]>8`,
+  `=4` control, `=1000` dense) at `2c940ef` on branch `iter19-fa-sparse-prefill`
+  (review accepted). Ops 4546/4546 default and ratio4. Sweep pp2048 -r5 dense
+  vs sparse: d12288 +4.32 %, d14336 +5.84 %, d16384 -1.97 %, d20480 -5.73 %.
+  Paired 16K 3 order-reversed rounds: -1.65/-0.68/-0.72 % (mean -1.01 %, all
+  negative) -> fails 2 % bar and direction. No 64K/decode/KLD run (plan stop
+  rule). Patch not shipped; branch deleted; worktree restored.
+- **Task 5 memory diagnostics DONE (D2 full 128K fill still pending).**
+  `MEMORY-EVIDENCE-2026-12-16.md`; plan `MEMORY-PLAN-2026-12-16.md`.
+  D1 128K q8_0: model 18655.56; QSA KV 1360 + indexer KV 340; RS 63.09;
+  rotation 5.16; compute 571.20; baseline 115.7; CPU_Mapped 333.44+20752.42
+  host mmap; accounted 21110.71 vs sysfs peak 21387.9 MiB (277.2 unaccounted
+  HIP runtime/allocator). Pool debug vs default: peak -31.0 / tail -41.0 MiB
+  (no text pool patch). D3 8K mmproj: weights 860.98; mtmd compute 248.10
+  (+CPU 24.93); main compute 509.95; peak 21443.8; post-encode plateau
+  21044.7; pool debug tail -117.2 MiB but encode +15.5 %/total +41.1 % (not
+  usable). 128K+mmproj arithmetic 22497.0 of 22888.2 MiB before encode scratch;
+  no combined 128K ub512 load. D2 full 128K fill (`--pp 125500 --tg 8
+  --gtt-trace --hold-s 10 --lv 4`, ~8-10 min) queued for next block start.
+- **Task 5 Patch A mmproj compute release — measured pass, experimental
+  default-off pending owner.** Branch `iter19-mem-mmproj-release` at `c78c33b48`
+  on `fca76e14b` (7 files +80/-4; reviewer accept, `MEMORY-VERDICT-A-2026-12-16.md`),
+  gate `MTMD_RELEASE_COMPUTE=1` (unset/0 off). Adds
+  `ggml_gallocr_free_buffers` + `ggml_backend_sched_free_compute_buffers`,
+  release after top-level public encode (`mtmd_encode*`/`batch`), re-reserve on
+  next encode. Matrix: embeddings img1024 sha `eb42c835...` identical off/on,
+  greedy responses identical 4/4 fixed images, `--no-mmproj-offload` identical,
+  text KLD control floor -9e-6/max1e-6/top-p 100 %. GTT post-encode plateau
+  drop **250.0 MiB** clean rounds (21044.7->20794.7; A/A null 0). Hot encode
+  mean +0.38 %/median +0.32 % (flat); total_ms mean +1.47 %/median +2.04 % at
+  the 2 % line driven by prompt-eval drift (null A/A +1.24/-0.66 %, rep spread
+  ~5 %); cold encode -5.8 %. Keep default off, not in series/manifest/STACK
+  until owner accepts capacity exception (re-reserve not literally strictly
+  removes work).
 - **Task 2 quality infrastructure DONE (2026-12-16 early).** `bench/run.py`:
   `merge_env` makes KLD suite pairs/quality runs inherit each build's gate env
   on base/test with pair-env overrides; `logits`/`k` gained `--ub`. Verified
@@ -81,16 +121,16 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state (2026-12-16 02:58):** harness `main` clean/pushed after this
-  handoff commit (preceding iter18 evidence/docs `66ef1e19d`, harness
-  `c59f075c8`, same-day checklist renumbering `6fbd9b0a2`, clamping audit
-  `6df023f9e`, pre-iter18 handoff `54d60a42d`; older state in HISTORY).
-  Measured worktree `llama-fork-dual` is
-  now branch `iter18-bf16-mmproj` at `784d22660` (clean; production
-  `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`; `build/bin` built at
-  that tip) with baseline `iter16-a1b` at `89504443d` and baseline-dbg
-  `/tmp/opencode/iter18-base-dbg/bin` at `7d5bc543d`; `llama-upstream-dual`
-  clean `330962f16d`. `/var/home/fine/llama-swap/config/config.yaml` and
+- **Git/state (2026-12-16 05:29):** harness `main` clean/pushed after this
+  handoff/docs commit (earlier today: task2 `c18fee5bc`, docs/task7
+  `d03728881`, GTT harness `d91b0c70f`, server `--lv` `a38025629`, iter19
+  docs/evidence `4d09846b6`, Patch A verdict `637533eda`; older state in
+  HISTORY). Measured worktree `llama-fork-dual` is on branch
+  `iter19-mem-mmproj-release` at `c78c33b48` (clean; build/bin rebuilt at
+  04:33; Patch A default off) with `tools/kld-stream` at `fca76e14b`
+  (streaming perplexity) and baseline `iter16-a1b` `89504443d`;
+  `iter19-fa-sparse-prefill` rejected branch deleted; `iter18-bf16-mmproj`
+  at `784d22660` preserved; `llama-upstream-dual` clean `330962f16d`. `/var/home/fine/llama-swap/config/config.yaml` and
   `llama-slot-wrapper.sh` carry the Task 1 machine-local fixes (originals in
   `/tmp/opencode/*.pre-task1`); `llama-swap.service` active via systemd (health
   OK, no model loaded); bundle `libmtmd.so.1` removed. No bench/build/jobs
@@ -185,14 +225,12 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   true break-even -> ~80–100 ms/ub, ~5–6 % e2e at 16K, no 64K regression;
   needs planner/prior-art then paired 16K+64K. Evidence
   `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`.
-- **Next (CHECKLIST):** task 2 DONE, task 7 DONE; task 1 deferred by owner to
-  Misc/look-at-later until manual override. Next actionable is task 3 prefill
-  sparse-tile break-even sweep (planner iter19 in flight: dense 12K/14K/16K/20K
-  measurement with separate prefill/decode gates, then paired 16K/64K e2e).
-  Backlog 4–10 follows (serving, memory/capacity, benchmarks, upstreamables,
-  model experiments, misc). Run approved measurement matrices through the
-  **tester subagent** only; never call `vision_describe_image` (native vision
-  via `read` instead).
+- **Next (CHECKLIST):** task 2/3/7 DONE; task 1 deferred to §10 until owner
+  override; task 5 diagnostics + Patch A done (owner confirmation pending).
+  Next actionable: **D2 full 128K fill at block start** (start of 09:30 block,
+  ~8–10 min), then HIP `kv_rows`/Patch B arm (#33992) or gate-on KLD table §6,
+  serving §4, upstreamables §8. Run approved measurement matrices through the
+  **tester subagent** only; never call `vision_describe_image`.
 
 ## Where we are
 
@@ -261,21 +299,20 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move — after iter18 (2026-12-16)
+## Next move — after 2026-12-16 early block (05:30)
 
-- **iter18 BF16 mmproj — experimental default-off.** Evidence
-  `bench/results/TUNING-EVIDENCE-iter18.md`; greedy equality fails 4/4,
-  warm encode +2.78 %, cold encode +4.33 % (ramp-limited), e2e <2 %; branch
-  `iter18-bf16-mmproj` kept for investigation only. Solid-red 256×256 check
-  answers Red on both gates (#34457 not reproduced here). Validate with
-  synthetic known-ground-truth images before drop/upstream.
-- **Next actionable: CHECKLIST task 2 (quality infrastructure)** — fix
-  `run.py` KLD pair env inheritance so test side inherits gate env, then
-  streaming log-softmax in `llama-perplexity` to unlock true 12K decode-path
-  full-vocab KLD.
-- **Then:** task 3 prefill sparse-tile break-even sweep (profile says dense
-  only measured to 10.24K; measure dense 12K/14K/16K/20K first, prefill/decode
-  gates separate, paired 16K/64K), then serving task 4, memory task 5, etc.
+- **At 09:30 block start:** run D2 full 128K prompt fill first (`run.py server
+  mem128-fill "$BIN/llama-server" --np 1 --ctx 131072 --pp 125500 --tg 8
+  --reps 1 --gtt-trace --hold-s 10 --lv 4`, ~8–10 min; use current worktree
+  binary; gate default off) to confirm full-mask residency/peak. Then either
+  implement/test Patch B (adopt PR #33992 arm + env gate; memory plan already
+  has prior art) or do task 6 gate-on KLD table now that run.py env inheritance
+  is fixed and streaming perplexity is on `tools/kld-stream` (`run.py k/logits
+  --ub`). Patch A is ready for tester/owner review; do not add to series until
+  owner accepts the capacity exception.
+- **Remaining backlog:** serving §4 (`-kvu` matrix + Gemma4 E4B), gate-on KLD
+  table §6, upstreamables §8 (clamping audit first), model experiments §9, misc
+  §10 (iter18 BF16 deferred by owner until manual override).
 - **Bench refresh:** published `cfg1215r5` is pre-A1b baseline; next
   `run.py suite` refresh measures the 3-gate shipped config and updates
   `BENCHMARKS.md`, `README.md` headline and charts (fresh `--suffix`).
@@ -284,7 +321,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 | tree | role |
 |---|---|
-| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` on `iter16-a1b` `89504443d` (tool-only streaming log-softmax; clean; build/bin rebuilt at tip 2026-12-16 03:18; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved) |
+| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter19-mem-mmproj-release` at `c78c33b48` on `fca76e14b` (`tools/kld-stream`, streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt at tip 2026-12-16 04:33; Patch A gate default off; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
@@ -322,6 +359,13 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   codegen even when off — iter15 step 3 raised gate-0 VGPR 176→232; verify
   gate-off in the trace VGPR/Scratch, prefer `if constexpr`/separate
   instantiation.
+- **Sysfs GTT sampler trap:** `mem_info_gtt_used` frees driver memory lazily
+  after a process exits; rapid back-to-back mmproj runs showed baseline shifts
+  (115.7 → 259.8 → 384.3 MiB in r6/r7, `MEMORY-EVIDENCE-2026-12-16.md`), so
+  read the 0.1 s samples / verify baseline and prefer spaced runs. `tail_median`
+  includes process teardown; server `--hold-s 10 --lv 4` gives clean
+  post-load/post-request plateaus and buffer breakdown lines (default server
+  verbosity 3 hides `load_tensors`/`kv_cache` INFO lines).
 - `run.py suite` runs with each build's `env` from `suite.json`; `suite.json`
   now puts the three decode gates (`GGML_CUDA_MMVQ_FQ=2`,
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1`) on `ours-hip` so

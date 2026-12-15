@@ -8,27 +8,13 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
-sections are removed. Task 1 (iter18 BF16 mmproj) is deferred to §10 Misc/look
-at later until the owner manually overrides; task 2 is done and removed. The
-next actionable work is §3.
+sections 2, 3 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to §10
+Misc/look at later until the owner manually overrides. Next actionable: §5
+(D2 full 128K fill / Patch B arm or owner decision on Patch A), then §4 and §6.
 
 ## Current tasks — priority order
 
 ## Backlog — lower priority (priority order)
-
-### 3. Prefill attention (pp2048 0→16K cliff)
-
-- [ ] **RDNA3.5 prefill sparse-tile break-even sweep.** Profile:
-      `flash_attn` 36.3→411.1 ms/ub; at `n_kv≈10752` dense
-      `flash_attn_ext_f16` (181 ms/ub at 10240) flips to sparse
-      `flash_attn_tile` (378.2 tile + ~13–15 combine/mask→indices = 391) and
-      plateaus 405–412 through 20K. Dense is only measured to 10.24K — "dense
-      better until ~20K" is extrapolation, true break-even unknown. First
-      measure dense at **12K/14K/16K/20K** with prefill and decode gates
-      separately, then planner/prior-art and paired 16K/64K e2e with
-      same-binary control. Helpers are only ~13–15 ms/ub: the threshold is the
-      lever, not helper micro-opt. Potential ~5–6 % e2e at 16K if dense wins
-      there, with no 64K regression.
 
 ### 4. Multi-stream serving
 
@@ -45,48 +31,46 @@ next actionable work is §3.
 
 ### 5. Memory / capacity
 
-- [ ] **128K component breakdown.** Measure compute buffer, HIP pool, KV,
-      mmproj weights and scratch at 128K; existing evidence is only partial
-      (8K logs, ub512/2048 sizes and long-context totals, not a 128K
-      decomposition). Apply AGENTS rule 11: bit-exact + strictly removes work
-      + returns **≥100 MB** GTT/VRAM.
+- [ ] **D2 full 128K prompt fill (schedule at a block start, ~8–10 min).**
+      `run.py server mem128-fill "$BIN/llama-server" --np 1 --ctx 131072
+      --pp 125500 --tg 8 --reps 1 --gtt-trace --hold-s 10 --lv 4`: confirms
+      whether the full F16 QSA mask/scratch is live at 128K and gives the
+      request-time peak (D1 load/2K-request peak already 21,387.9 MiB;
+      components in `MEMORY-EVIDENCE-2026-12-16.md`). Do not start near a block
+      end.
 - [ ] **HIP `kv_rows` / full F16 mask.** HIP's `fused_kv_rows` probe fails
       (NVIDIA `turing_mma_available` path only), so the fallback materializes a
       full F16 `[n_kv, n_tokens]` mask per layer: ~16.8 MB/layer at 16K,
       67 MB at 64K, **134 MB/layer at 128K prefill ub512**, then compacts it
       with mask→indices. The row-list/group path (`sel_group`,
-      `qsa_top_k_rows`) exists but is inert on HIP. Supporting fused
-      `kv_rows`/row-list on HIP is potentially the largest scratch saving and
-      generic enough to upstream, but it is the riskiest kernel work: planner/
-      prior-art and capability validation first. Alternative: fuse
-      mask→indices to avoid the full mask allocation.
-- [ ] **Free/offload mmproj compute buffer after encoding.** The ROCm mmproj
-      compute buffer is 248.10 MiB (+ CPU 24.93 MiB) and lives for the model
-      lifetime; there is no release path today. Measure peak/plateau GTT first;
-      release/re-reserve may cost per-image warmup or multi-turn images. Rule
-      11 applies (≥100 MB).
-- [ ] **HIP pool retention.** `GGML_HIP_NO_VMM` defaults ON, so the legacy
-      pool caches up to 256 freed buffers until context destruction or
-      allocation-failure flush. Compare sysfs GTT against logged buffers
-      (`GGML_CUDA_POOL_DEBUG=1`) over the request lifecycle; ties into the 128K
-      breakdown.
+      `qsa_top_k_rows`) exists but is inert on HIP. `MEMORY-PLAN-2026-12-16.md`:
+      adopt open PR #33992 as an arm (row-list mask 18+4.5 MiB vs 128 MiB at
+      128K, ~105.5 MiB mask + 4 MiB scratch saving at 128K; <100 MB at 64K;
+      not bit-exact → strict KLD gate may reject); fuse mask→indices only as
+      bit-exact fallback after D2 confirms mask residency and B is rejected.
+      Planner/prior-art already done in the memory plan; implementer/reviewer/
+      tester still required.
+- [ ] **mmproj compute release (Patch A) — measured pass, owner confirmation
+      pending; keep experimental default off.** Branch
+      `iter19-mem-mmproj-release` at `c78c33b48` (on `fca76e14b`); gate
+      `MTMD_RELEASE_COMPUTE=1`; `MEMORY-EVIDENCE-2026-12-16.md`: embeddings sha
+      `eb42c835...` identical off/on, greedy equal on all 4 fixed images,
+      `--no-mmproj-offload` identical, text KLD control floor; GTT post-encode
+      plateau -250.0 MiB every clean round; hot encode mean +0.38 %/median
+      +0.32 % (flat); hot total_ms median +2.04 % at the 2 % line with null
+      A/A noise ±1.2 %; cold encode -5.8 %. Capacity exception (re-reserve is
+      not literally "strictly removes work") needs owner sign-off before adding
+      to `patches/series`/manifest/STACK/upstream.
 
 ### 6. Benchmarks
 
 - [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at
       shapes that actually exercise the decode-only gates (`_fq`, A1 sparse
-      quant, A1b), after fixing task 2's runner env inheritance; true 12K
-      decode-path full-vocab KLD also needs the streaming log-softmax patch.
+      quant, A1b). Runner env inheritance is fixed (`c18fee5bc`); streaming
+      perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits-cap
+      and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`).
 - [ ] Once §4 exists: **one `-np` aggregate row** via `run.py server` (entry
       exists; no server-mode measurements yet).
-
-### 7. Harness and tooling (remaining)
-
-- [ ] **Doc-drift check and audit cleanup.** Add `check_docs.py` so README and
-      `BENCHMARKS.md` cannot drift; clean observed drifts (TUNING-ROLES A1
-      withdrawn memory example, DECODE-BUDGET engram attribution vs iter14
-      trace, manifest "453 launches deleted" vs 292/token, old "patch 9"
-      references).
 
 ### 8. Upstreamables — one `pr/<name>` branch each
 

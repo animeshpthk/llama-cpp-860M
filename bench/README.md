@@ -36,6 +36,7 @@ bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-sha
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
                                     # multi-stream server: N concurrent requests per rep
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
+                                    # --lv N: llama-server verbosity (4 logs buffer breakdown)
 ```
 
 `server` runs a private `llama-server` on a free loopback port (`-np N`,
