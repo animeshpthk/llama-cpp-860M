@@ -1490,3 +1490,33 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   correction, manifest/STACK `_fq` 292 launches/token (was 453), old patch 9
   references now entry 8. Task 1 (iter18 BF16) deferred to CHECKLIST §10 by
   owner until manual override.
+
+## 2026-12-16 (early) — iter19 prefill sparse-tile break-even: default change dropped
+
+- **Plan correction:** the 2026-12-15 `pp2048` d16K profile's `trace_bins.py`
+  n_kv labels were shifted by 4 warmup bins (actual n_kv = label-2048 for bins
+  >=4); the HIP dense->sparse flip is at n_kv 8192->8704 (`4*n_kv_max=8204`),
+  not 10.24K->10.75K. Profile doc corrected.
+- **Implementation:** branch `iter19-fa-sparse-prefill` at `2c940ef` on
+  `fca76e14b` (`tools/kld-stream`) added `GGML_CUDA_FA_TILE_PREFILL_RATIO`
+  (default 9 on RDNA3.5 prefill `Q->ne[1]>8`; `=4` old predicate, `=1000`
+  dense) in `fattn.cu` +12/-1; reviewer accepted for matrix.
+- **Tests:** `FLASH_ATTN_EXT` 4546/4546 at default and ratio 4; 16K traces
+  confirm dense/ctrl/cand kernel selection (dense/cand 400 dense
+  `flash_attn_ext_f16`, ctrl 200 dense fill + 200 sparse tile/combine/mask).
+- **Sweep (pp2048 `tg0 -r5`, dense ratio1000 vs sparse ratio4):** d12288
+  301.67 vs 314.71 t/s (**dense +4.32 %**); d14336 301.75 vs 319.36
+  (**+5.84 %**); d16384 299.41 vs 293.50 (**dense -1.97 %**); d20480 289.10
+  vs 272.53 (**dense -5.73 %**). Crossover is between d14K and d16K, not the
+  ~19.1K linear extrapolation.
+- **Paired 16K (3 order-reversed rounds, ctrl ratio4 vs default9):** r1
+  -1.65 %, r2 -0.68 %, r3 -0.72 % (mean -1.01 %, all negative). 16K dense
+  fails both the >=2 % bar and direction; pre-registered 1.5-2 % exception not
+  applicable. 64K/decode guards and 16K PPL/KLD were not run per plan stop rule
+  (no candidate to ship).
+- **Outcome:** closed no-win at the 16K headline; default change dropped, not
+  added to series/manifest/STACK/suite/BENCHMARKS; worktree restored to
+  `tools/kld-stream` (`fca76e14b`, rebuilt). Evidence
+  `bench/results/TUNING-EVIDENCE-iter19.md`; plan/implement/verdict alongside.
+  A ratio-8 heuristic would capture the 12K/14K gains but gives no 16K gain and
+  is not shipped; remaining 16K cost is the sparse-tile plateau + indexer/top-k.
