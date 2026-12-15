@@ -8,47 +8,102 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Priority order: the **current tasks** at the top come first. Backlog sections
-keep their stable numbers for older references (task 1 llama-swap closed
-2026-12-15 and its section was removed; old `§1`/`§3`/`§4` were folded into
-current tasks 1–2; task 0 library knobs closed null in iter17, old `§2` is
-retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
+keep their stable numbers for older references (old task 1 llama-swap closed
+2026-12-15 and was removed; task 0 library knobs closed null in iter17; old
+`§2` is retired; `§9` is prefill attention; `§12` memory/capacity was added
+2026-12-16 — see `bench/docs/HISTORY.md`).
 
 ## Current tasks — priority order
 
-### 2. Multimodal optimizations (mmproj, formerly §4)
+### 1. Quality infrastructure (act first, audit feedback 2026-12-16)
 
-- [ ] **D=72 → tile attention.** Tile kernel has a D=72 F16 instance
-      (`fattn-tile.cu:129`) but the selector sends 40/72 to vec (`fattn.cu:863`);
-      vision towers are far below peak. Selector change, not a new kernel.
-- [ ] **bf16-native encoder.** `mtmd-graph.cpp:355` builds the graph in F32 while
-      the checkpoint is BF16. Perturbs values — gate on greedy token equality
-      over a fixed image set, not faith.
-- [ ] **Image-token prefill**: split the mask-vs-batch-size gap between the 2D
-      non-causal mask and the 1024-vs-2048 batch size. One arm.
+- [ ] **Fix KLD pair env inheritance in `bench/run.py`.** `run_pairs` passes
+      only `pair.get("env")` to the test side, not the build env used for the
+      saved logits, so a claimed "gates on" KLD table can actually measure
+      gates off. Make the test side inherit gate env consistently with the
+      reference/config, and verify with a real KLD pair before publishing a
+      gate-on table.
+- [ ] **Stream log-softmax per batch in `llama-perplexity` (moved from §7).**
+      `tools/perplexity/perplexity.cpp` reserves `n_ctx * n_vocab * 4` f32
+      logits when `num_batches > 1` and writes only the last half; moving
+      `process_logits` inside the batch loop cuts capacity and live logits
+      (11.4 GiB at 12,288; 16K OOM), lifts the full-vocab context cap, and
+      enables a true 12K decode-path full-vocab KLD. Tool-only; must leave PPL
+      bit-identical; upstreamable.
+
+### 2. Multimodal optimizations (mmproj)
+
+- [ ] **bf16-native encoder (iter18, active).** `MTMD_BF16_GRAPH` gated graph;
+      plan `bench/results/TUNING-PLAN-iter18.md`. Gate on exact greedy
+      token-ID equality over the fixed image set, no NaN/Inf, text KLD
+      control, and `MUL_MAT`/`NORM`/`FLASH_ATTN_EXT` tests. Falls back to the
+      upstream cast-order change (#34737) if greedy equality or the speed bar
+      fails.
 
 ## Backlog — lower priority (stable section numbers)
+
+### 9. Prefill attention (pp2048 0→16K cliff)
+
+- [ ] **RDNA3.5 prefill sparse-tile break-even sweep.** Profile:
+      `flash_attn` 36.3→411.1 ms/ub; at `n_kv≈10752` dense
+      `flash_attn_ext_f16` (181 ms/ub at 10240) flips to sparse
+      `flash_attn_tile` (378.2 tile + ~13–15 combine/mask→indices = 391) and
+      plateaus 405–412 through 20K. Dense is only measured to 10.24K — "dense
+      better until ~20K" is extrapolation, true break-even unknown. First
+      measure dense at **12K/14K/16K/20K** with prefill and decode gates
+      separately, then planner/prior-art and paired 16K/64K e2e with
+      same-binary control. Helpers are only ~13–15 ms/ub: the threshold is the
+      lever, not helper micro-opt. Potential ~5–6 % e2e at 16K if dense wins
+      there, with no 64K regression.
 
 ### 6. Multi-stream serving
 
 - [ ] **The `-kvu` question, measured not assumed**: 4 arms, `np=4` ×
       `{per-slot, --kvu}` (`run.py server --kvu` forwards `--kv-unified`) ×
-      `{repeated prefix, distinct prefixes}` via `run.py server` — aggregate t/s,
-      per-stream latency and prefix-hit time are three metrics; one t/s number
-      conflates them.
+      `{repeated prefix, distinct prefixes}` via `run.py server` — aggregate
+      t/s, per-stream latency and prefix-hit time are three metrics; one t/s
+      number conflates them. Frame as capacity/aggregate/prefix questions;
+      launch overhead is already closed (`HIP graphs` default on, ~1 %).
 - [ ] **Model choice:** `gemma-4 E4B` (QAT Q4_K_XL) is intended for multi-stream;
       verify it loads in this tree before planning. Q4_K is covered by `_fq`
       stage 2; `#34122` (producer-side q8_1) is a no-op on Qwen4 but real on
       gemma4 — candidate once a serving model is fixed.
 
-### 7. Harness and tooling
+### 12. Memory / capacity (new 2026-12-16)
 
-- [ ] **Perplexity tool: stream the log-softmax per batch instead of buffering
-      the window.** `tools/perplexity/perplexity.cpp` reserves
-      `n_ctx * n_vocab * 4` f32 logits when `num_batches > 1` and writes the last
-      half; moving `process_logits` inside the batch loop cuts both capacity and
-      live logits and lifts the full-vocab context cap (also needed for a true 12K
-      decode-path full-vocab KLD; see `bench/docs/METHOD.md`). Tool-only, must
-      leave PPL bit-identical; upstreamable.
+- [ ] **128K component breakdown.** Measure compute buffer, HIP pool, KV,
+      mmproj weights and scratch at 128K; existing evidence is only partial
+      (8K logs, ub512/2048 sizes and long-context totals, not a 128K
+      decomposition). Apply AGENTS rule 11: bit-exact + strictly removes work
+      + returns **≥100 MB** GTT/VRAM.
+- [ ] **HIP `kv_rows` / full F16 mask.** HIP's `fused_kv_rows` probe fails
+      (NVIDIA `turing_mma_available` path only), so the fallback materializes a
+      full F16 `[n_kv, n_tokens]` mask per layer: ~16.8 MB/layer at 16K,
+      67 MB at 64K, **134 MB/layer at 128K prefill ub512**, then compacts it
+      with mask→indices. The row-list/group path (`sel_group`,
+      `qsa_top_k_rows`) exists but is inert on HIP. Supporting fused
+      `kv_rows`/row-list on HIP is potentially the largest scratch saving and
+      generic enough to upstream, but it is the riskiest kernel work: planner/
+      prior-art and capability validation first. Alternative: fuse
+      mask→indices to avoid the full mask allocation.
+- [ ] **Free/offload mmproj compute buffer after encoding.** The ROCm mmproj
+      compute buffer is 248.10 MiB (+ CPU 24.93 MiB) and lives for the model
+      lifetime; there is no release path today. Measure peak/plateau GTT first;
+      release/re-reserve may cost per-image warmup or multi-turn images. Rule
+      11 applies (≥100 MB).
+- [ ] **HIP pool retention.** `GGML_HIP_NO_VMM` defaults ON, so the legacy
+      pool caches up to 256 freed buffers until context destruction or
+      allocation-failure flush. Compare sysfs GTT against logged buffers
+      (`GGML_CUDA_POOL_DEBUG=1`) over the request lifecycle; ties into the 128K
+      breakdown.
+
+### 7. Harness and tooling (remaining)
+
+- [ ] **Doc-drift check and audit cleanup.** Add `check_docs.py` so README and
+      `BENCHMARKS.md` cannot drift; clean observed drifts (TUNING-ROLES A1
+      withdrawn memory example, DECODE-BUDGET engram attribution vs iter14
+      trace, manifest "453 launches deleted" vs 292/token, old "patch 9"
+      references). Streaming log-softmax moved to current task 1.
 
 ### 8. Upstreamables — one `pr/<name>` branch each
 
@@ -61,6 +116,8 @@ retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
 - [ ] **A1b (`get-rows-raw-idx-k`)**: accepted locally 2026-12-15 (evidence
       `bench/results/TUNING-EVIDENCE-iter16.md`); new generic `GGML_OP_GET_ROWS_RAW`
       needs a cross-backend story before an upstream PR — queue after `_fq`/A1.
+      Optional Vulkan raw-shader stage 2 remains unstarted (needs its own op
+      pre-gate).
 - [ ] **GDN chunk**: strix credit + reconcile with upstream's existing chunked
       GDN gates (≥2048, skips `n_head == 4`); KLD shape `--chunks 1 --ub 512`.
 - [ ] **After those**: isolate/re-measure `dsv4-hc-post`; `gdn-nofuse` needs a
@@ -68,22 +125,12 @@ retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
       `#31234`. Do not open over `sparse-prefill` (f0ld's gist/issue) or `#32741`
       (author's PR). Full assessment: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`.
 
-### 9. Prefill attention (pp2048 0→16K cliff)
-
-- [ ] **Delay/retune sparse tile selection on RDNA3.5 prefill.** Profile
-      `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`: at `pp2048@d16384`
-      flash_attn is 411 ms/ub (36 ms at d0; ~78 % of the +480 ms slowdown).
-      At `n_kv≈10752` `fattn.cu:1105-1125` / RDNA3 heuristic
-      `fattn.cu:387-396` flips from dense `flash_attn_ext_f16` (181 ms/ub at
-      10240) to sparse `flash_attn_tile` + combine + mask→indices (391 ms/ub),
-      then plateaus 405–412 ms through 20K. Dense extrapolates to ~310 ms/ub
-      at 16K; hypothesis: delay sparse tile on RDNA3.5 prefill until its real
-      break-even could recover ~5–6 % e2e at 16K (not remove intrinsic dense
-      scaling) with no 64K regression. Needs planner/prior-art check before
-      implementation, then paired 16K + 64K e2e/traces; no code change yet.
-
 ### 10. Benchmarks
 
+- [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at
+      shapes that actually exercise the decode-only gates (`_fq`, A1 sparse
+      quant, A1b), after fixing task 1's runner env inheritance; true 12K
+      decode-path full-vocab KLD also needs the streaming log-softmax patch.
 - [ ] Once §6 exists: **one `-np` aggregate row** via `run.py server` (entry
       exists; no server-mode measurements yet).
 
@@ -93,9 +140,12 @@ retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
       Lower bpw changes every weight, so no equivalence proof exists. Re-open
       only as a *separate* GGUF with a documented trade, never as a tuning patch;
       same-bits relayout does not fall under this block.
-- [ ] **Engram**: file-backed lazy mmap (not anonymous RAM, not `-ot`); its
-      decode cost is random-access latency. A file-footprint decision only;
-      last (measurements in `bench/docs/HISTORY.md`).
+- [ ] **Engram page-fault diagnostic (low priority).** Lazy file-backed mmap is
+      already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`);
+      file-backed reclaimable page cache is not RSS. Measure major/minor page
+      faults before any footprint decision; do not quote the old ~1.9 ms/token
+      (4.3 %) engram attribution — iter14 trace assigned those kernels to
+      indexer K gather and sparse-tile listed rows.
 
 ### 11. Misc / look at later — reference only
 
@@ -103,12 +153,17 @@ retired, `§9` is now prefill attention — see `bench/docs/HISTORY.md`).
       wheel for gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on
       this box matters more than single-stream.
 - [ ] **Video/audio (mmproj)**: capacity-bound, not kernel-bound; low priority.
-- [ ] **NPU offload (XDNA) — reference only, queued:** XRT bring-up on this host
-      (amdxdna present, XRT absent) → build reference plugin against our headers
-      or pin b12109 → paired Vulkan+NPU prefill vs Vulkan on Qwen4 (`-ub 2048`,
-      `ZEST_MAX_COPY_GB` 1/2/4, `ZEST_TRACE=1`) → KLD drift cross-backend (owner
-      2026-12-15: backend changes inherently move KLD; judge against the
-      same-config baseline, not the 0.000000 same-binary gate). Not adoptable
-      as-is; our own XDNA path would be the target (shared buffer + on-NPU unpack
-      for zero weight duplication). Assessment, roofline, formats, probe details
-      and kill criteria: `bench/results/NPU-ZEST-REFERENCE-2026-12-15.md`.
+- [ ] **NPU offload (XDNA) — queued reference only.** Amdahl at pp2048@16K:
+      dense non-expert matmuls are 32 % of the step; 4–6× on that share gives
+      **+31–36 % prefill** (infinite NPU +47 %; experts needed for more).
+      Caveats: Zest duplicates weights into BFP16 (~5 GB dense subset; IQ4_XS
+      falls back to BFP16, experts need ~34 GB 9-bit copies); copies must fit on
+      this UMA box without hurting the engram page cache; Zest is **Vulkan-only**
+      (cannot sit next to HIP — would require a Vulkan path); zero-copy shared
+      allocation unverified; cross-backend KLD is judged against the same-config
+      baseline (owner 2026-12-15), not the 0.000000 same-binary gate. Not
+      adoptable as-is; queued bring-up: XRT on this host (amdxdna present, XRT
+      absent) → reference plugin against our headers or pin b12109 → paired
+      Vulkan+NPU prefill vs Vulkan on Qwen4 (`-ub 2048`, `ZEST_MAX_COPY_GB`
+      1/2/4, `ZEST_TRACE=1`) → cross-backend KLD drift. Kill criteria and
+      details: `bench/results/NPU-ZEST-REFERENCE-2026-12-15.md`.
