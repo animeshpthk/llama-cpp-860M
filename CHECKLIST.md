@@ -114,6 +114,19 @@ active BF16 vision tower work.
 
 ### 8. Upstreamables — one `pr/<name>` branch each
 
+- [ ] **Clamping / f16-saturation audit before upstreaming.** PR #34371 added
+      the ±65504 clamp in `dequant_transpose.comp`'s shared `store4()` for all
+      six transpose KV types, including both layouts and the zero-fill path;
+      the merged commit `51071835c` has it and upstream still uses
+      `packHalf2x16(clamp(..., ±65504))` in the packed-store version. The GDN
+      chunk patch has the NaN-safe `gdnc_f32_to_f16_sat()` helper. This is
+      consistent in the new transpose path, but **not repo-wide**: pre-existing
+      generic Vulkan dequant/`get_rows_quant` and other f16 casts do not
+      systematically clamp, and no dedicated overflow-input regression test was
+      added. Before upstreaming remaining patches, audit the f16/f16-scratch
+      cast/store paths each patch touches (including shared helpers) for
+      overflow/NaN behavior, add overflow tests or document why not applicable,
+      and do not claim repo-wide consistency from #34371 alone.
 - [ ] **Prepare `_fq` first** (self-contained, largest decode win): strix credit,
       compile-time/shipped-stage gate instead of the 0/1/2/3 env matrix,
       current-base gate-on decode-shaped KLD/PPL + gfx1151 datapoint.
