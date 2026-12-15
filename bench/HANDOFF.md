@@ -1,19 +1,42 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 00:05**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 03:00**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 pp2048 d0 vs d16K profile recorded and sparse-tile threshold candidate added to
-CHECKLIST §9; next task is §2 multimodal optimizations; Task 0 closed null;
-A1b accepted, replay CI green, charts linear/zero-origin, docs audit applied;
+CHECKLIST §3; iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock
+encode +2.78 %, clock-ramp harness fix) and kept experimental default-off;
+Task 2 quality infrastructure is next actionable; Task 0 closed null; A1b
+accepted, replay CI green, charts linear/zero-origin, docs audit applied;
 no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 00:05 IST
+## Compaction block — 2026-12-16 03:00 IST
 
+- **iter18 / Task 1 BF16 mmproj — experimental, default-off (2026-12-16).**
+  Plan/verdict/evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter18.md`.
+  Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` +
+  `784d22660`, test-only `e1bf075c3`; baseline-dbg `7d5bc543d`); off path
+  byte-identical (base==off embeddings sha), `MTMD_BF16_GRAPH` default off and
+  not in `suite.json`/series/manifest/upstream. Greedy equality FAILS 4/4 fixed
+  images (`img1024` token 5) while off==base exact; on embeddings finite/BF16-
+  representable, rel L2 3.64 %, cosine 0.99934, max abs 0.051; text KLD control
+  floor −0.000009/1e-6/top-p 100 % (text-only) and ops NORM 108/108,
+  NORM_MUL_ADD 102/102, BF16 MUL_MAT 22/22, FA 4546/4546, mtmd tests pass.
+  Clock ramp found: cold single-image encode after 18–20 s load runs ~2.3 GHz
+  mean; `--warmup-images 1` second image runs steady ~2.95–2.97 GHz. Cold
+  encode +4.33 % (3 rounds, noisy; total R3 negative) vs hot encode **+2.78 %**
+  (2.62–2.98 % positive both directions) and hot two-image total ~0.3–0.6 %
+  (e2e 2 % bar fails; projected 13–16 % encode did not materialize). Owner
+  decision: keep patch experimental default-off; official Qwen4 weights BF16
+  but cannot run here, F32 baseline not proven gold standard (upstream #34457);
+  validate with 20–50 PIL synthetic known-ground-truth images temp=0 gate
+  off/on scoring correctness; drop unless equal/better. Harness commit
+  `c59f075c8`: `bench/mmproj.py --warmup-images/--clock-trace`, timestamped
+  `ClockSampler`, METHOD clock-ramp trap.
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
   `patches/get-rows-raw-idx-k.patch` (3 commits, 16 files +397/−5,
@@ -32,21 +55,21 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state:** harness `main` clean/pushed at `c820fd877` before this
-  handoff commit (checklist §9 `c820fd877`, pp2048 profile `00b4a368b`,
-  longctx close `bf920ce02`, fit RCA `aa0cf4672`, Task 1 llama-swap fix
-  `a3a789a2b`, Task 0 iter17 `122fae412`; prior A1b `526f1ea9f`,
-  replay-context fix `92b8860c6`, chart v3 `7e5cefa91`, docs audit `375fbb4a9`);
-  measured worktree `llama-fork-dual` branch `iter16-a1b` at `89504443d`
-  (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
-  baseline `bb24a6211`; `llama-upstream-dual` clean `330962f16d`; scratch
-  `../igpu-build` removed. `/var/home/fine/llama-swap/config/config.yaml` and
+- **Git/state (2026-12-16 03:00):** harness `main` clean/pushed after this
+  docs commit (preceding harness `c59f075c8`; earlier same day checklist
+  renumbering `6fbd9b0a2`, clamping audit `6df023f9e`, pre-iter18 handoff
+  `54d60a42d`; older state in HISTORY). Measured worktree `llama-fork-dual` is
+  now branch `iter18-bf16-mmproj` at `784d22660` (clean; production
+  `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`; `build/bin` built at
+  that tip) with baseline `iter16-a1b` at `89504443d` and baseline-dbg
+  `/tmp/opencode/iter18-base-dbg/bin` at `7d5bc543d`; `llama-upstream-dual`
+  clean `330962f16d`. `/var/home/fine/llama-swap/config/config.yaml` and
   `llama-slot-wrapper.sh` carry the Task 1 machine-local fixes (originals in
   `/tmp/opencode/*.pre-task1`); `llama-swap.service` active via systemd (health
-  OK, no model loaded); `/var/home/fine/llama-swap/bench/direct/dist/rocm/lib`
-  no longer has `libmtmd.so.1`. No bench/build/jobs running. `igpu rebase check`
-  is green on `92b8860c6` (9 patches, 19 commits replay on upstream/master
-  `603610e1d6`); latest `sync-master` on `375fbb4a9` is green.
+  OK, no model loaded); bundle `libmtmd.so.1` removed. No bench/build/jobs
+  running. `igpu rebase check` was green on `92b8860c6` (9 patches, 19 commits
+  replay on upstream/master `603610e1d6`); latest `sync-master` on `375fbb4a9`
+  green.
 - **Docs/charts:** `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
   (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column dropped. Charts are
   single-panel per metric with 4 series, CI error bars, **both axes at 0 and
@@ -135,13 +158,15 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   true break-even -> ~80–100 ms/ub, ~5–6 % e2e at 16K, no 64K regression;
   needs planner/prior-art then paired 16K+64K. Evidence
   `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`.
-- **Next (CHECKLIST current task):** §2 multimodal optimizations (D=72 tile
-  attention, bf16-native encoder, image-token prefill). Backlog §9 holds the
-  prefill sparse-tile threshold candidate (planner/prior-art first). Task 1
-  llama-swap is closed; everything else is the lower-priority backlog
-  (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU). Run
-  approved measurement matrices through the **tester subagent** only; never
-  call `vision_describe_image` (native vision via `read` instead).
+- **Next (CHECKLIST):** task 1 is the parked experimental BF16 mmproj patch
+  (default off; needs independent synthetic-ground-truth quality evidence
+  before drop/upstream); task 2 quality infrastructure (KLD pair env
+  inheritance, streaming log-softmax) is next actionable; task 3 is the
+  prefill sparse-tile break-even sweep (measure dense 12K/14K/16K/20K first).
+  Backlog 4–10 follows (serving, memory, benchmarks, harness, upstreamables,
+  model experiments, misc). Run approved measurement matrices through the
+  **tester subagent** only; never call `vision_describe_image` (native vision
+  via `read` instead).
 
 ## Where we are
 
@@ -210,39 +235,29 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move — after Task 1 completion (2026-12-15)
+## Next move — after iter18 (2026-12-16)
 
-- **A1b closed; CHECKLIST §1 item removed.** Evidence
-  `bench/results/TUNING-EVIDENCE-iter16.md`; patch `get-rows-raw-idx-k.patch`;
-  accepted with 64K +6.4–7.8 %, 16K mean +2.24 % (plan exception, trace
-  +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
-  fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
-  needs its own op pre-gate.
-- **Task 0 closed null (iter17); Task 1 COMPLETE 2026-12-15.** Root cause
-  fixed, all 10 profiles smoke 200, multimodality works via llama-swap on HIP,
-  `--fit` smoke/RCA closed (keep wrapper `--fit off` on ROCm + hand-sized
-  `-c`; `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`), and near-200K
-  long-context smoke passed (`bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`;
-  max viable contexts 225,280 / 262,144 / 131,072, with QwenAgentLong 225,280
-  leaving 174.3 MiB GTT headroom at 111 MB baseline). **Current CHECKLIST task:
-  §2 multimodal optimizations** (D=72 tile attention, bf16-native encoder,
-  image-token prefill). Prefill 0→16K profile is recorded
-  (`bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`): sparse tile switch at
-  n_kv≈10752 accounts for ~78 % of the d0→d16K slowdown; backlog §9 holds the
-  untested ~5–6 % 16K threshold hypothesis. Backlog lower: §6/§7/§8/§10/§5;
-  §11 misc holds vLLM/SGLang, video/audio and NPU. Remember: the approved
-  matrix is run by the `tester` subagent alone; `tuning-loop`/`pr-gate` are
-  the current skill names; never call `vision_describe_image`.
-- **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
-  `run.py suite` refresh measures the 3-gate shipped config and should update
-  `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
-  cache-busted filenames or hard-refresh).
+- **iter18 BF16 mmproj — experimental default-off.** Evidence
+  `bench/results/TUNING-EVIDENCE-iter18.md`; greedy equality fails 4/4,
+  warm encode +2.78 %, cold encode +4.33 % (ramp-limited), e2e <2 %; branch
+  `iter18-bf16-mmproj` kept for investigation only. Validate with synthetic
+  known-ground-truth images before drop/upstream.
+- **Next actionable: CHECKLIST task 2 (quality infrastructure)** — fix
+  `run.py` KLD pair env inheritance so test side inherits gate env, then
+  streaming log-softmax in `llama-perplexity` to unlock true 12K decode-path
+  full-vocab KLD.
+- **Then:** task 3 prefill sparse-tile break-even sweep (profile says dense
+  only measured to 10.24K; measure dense 12K/14K/16K/20K first, prefill/decode
+  gates separate, paired 16K/64K), then serving task 4, memory task 5, etc.
+- **Bench refresh:** published `cfg1215r5` is pre-A1b baseline; next
+  `run.py suite` refresh measures the 3-gate shipped config and updates
+  `BENCHMARKS.md`, `README.md` headline and charts (fresh `--suffix`).
 
 ## Trees
 
 | tree | role |
 |---|---|
-| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter16-a1b` at `89504443d` on `bb24a6211` (production A1b `4245fa2a5` + test-only perf dedupe; clean; dual build 2026-12-15 10:12, test-backend-ops rebuilt 15:32; `bb24a6211` is the baseline commit) |
+| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`; clean; build/bin rebuilt at tip 2026-12-16; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit) |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 

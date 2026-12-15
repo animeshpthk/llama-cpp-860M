@@ -1430,3 +1430,34 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   smoke, `--fit` RCA, long-context smoke). Evidence:
   `bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`; raw ephemeral
   `/tmp/opencode/longctx-smoke2/`.
+
+## 2026-12-16 — iter18 BF16 vision graph measured; kept experimental default-off
+
+- **Mechanism:** env-gated `MTMD_BF16_GRAPH=1` in `mtmd-graph.cpp` (vision +
+  CUDA/HIP + BF16 linear weights + FA + preflight fallback), HIP BF16 MUL_MAT
+  dst, BF16 NORM/fusion, Q/K/V attention boundary casts; off path byte-identical
+  (base == off embeddings sha). Branch `iter18-bf16-mmproj` at `784d22660`
+  (production `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`
+  `MTMD_DEBUG_TOKENS`; baseline-dbg `7d5bc543d`).
+- **Quality:** exact greedy 64-token equality against baseline-dbg FAILS on
+  all four fixed images (`img1024` diverges at token 5), while off == base
+  exactly. On-embeddings finite/BF16-representable, mean abs 0.00109, max abs
+  0.051, per-token rel L2 median 2.8 %, overall rel L2 3.64 %, cosine 0.99934
+  (literal final BF16 round would be 0.17 %). Text KLD control floor
+  −0.000009/max 1e-6/top-p 100 % is text-only (perplexity does not load
+  mmproj). Ops: NORM 108/108, NORM_MUL_ADD 102/102, BF16 MUL_MAT 22/22,
+  FA 4546/4546; mtmd impl/C-API pass.
+- **Clock finding / harness (`c59f075c8`):** single-image cold encode starts
+  after ~18–20 s load on the clock ramp (~2.3 GHz mean, max ~2.7 during encode;
+  decode reaches ~2.9). `--warmup-images 1` puts the second image at steady
+  ~2.95–2.97 GHz; `--clock-trace` records timestamped 0.1 s sclk. Cold encode
+  +4.33 % (3 rounds, noisy; total flips sign R3); hot max-clock encode **+2.78 %**
+  (2.62–2.98 % positive both directions); hot two-image total ~0.3–0.6 %
+  (fails 2 % e2e bar; expected 13–16 % encode did not materialize).
+- **Decision:** under plan gates not accepted. Keep patch **experimental,
+  default-off**, not in suite/series/manifest/upstream. Official Qwen4 weights
+  are BF16 but cannot be run here; F32 baseline is not proven gold standard
+  (upstream #34457). Validate before drop/upstream with 20–50 PIL synthetic
+  images of known ground truth (colors/shapes/counts/text), temp=0 gate off/on,
+  scoring correctness; drop if not equal/better. Evidence
+  `bench/results/TUNING-EVIDENCE-iter18.md` (plan/verdict alongside).

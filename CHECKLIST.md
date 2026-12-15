@@ -8,19 +8,32 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Sections are numbered in priority order 1–10 (renumbered 2026-12-16); older
-docs that cite previous section numbers are historical. Current task 1 is the
-active BF16 vision tower work.
+docs that cite previous section numbers are historical. Task 1 is the parked
+experimental BF16 vision patch awaiting independent quality evidence; task 2 is
+the next actionable work.
 
 ## Current tasks — priority order
 
-### 1. Multimodal optimizations (mmproj) — active
+### 1. Multimodal optimizations (mmproj) — experimental patch parked
 
-- [ ] **bf16-native encoder (iter18, active).** `MTMD_BF16_GRAPH` gated graph;
-      plan `bench/results/TUNING-PLAN-iter18.md`. Gate on exact greedy
-      token-ID equality over the fixed image set, no NaN/Inf, text KLD
-      control, and `MUL_MAT`/`NORM`/`FLASH_ATTN_EXT` tests. Falls back to the
-      upstream cast-order change (#34737) if greedy equality or the speed bar
-      fails.
+- [ ] **bf16-native encoder (iter18) — keep experimental, gate default off.**
+      Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` +
+      `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and
+      not in `suite.json`, series, manifest, or upstream. Evidence
+      `bench/results/TUNING-EVIDENCE-iter18.md`: exact greedy gate fails on
+      4/4 fixed images (off == base exact; on embeddings rel L2 3.64 %, cosine
+      0.99934, finite); op/KLD controls pass; cold encode +4.3 % but noisy;
+      hot max-clock encode **+2.78 %** (2.62–2.98 % positive both directions)
+      with two-image total only ~0.3–0.6 % (e2e bar fails). Official Qwen4
+      weights are BF16 but cannot be run here as a reference, and the F32
+      baseline is not proven gold standard (upstream #34457); drift may be
+      expected BF16 rounding across elementwise ops, not a reference fix.
+      **Before dropping or upstreaming:** generate 20–50 PIL synthetic images
+      with known ground truth (colors/shapes/counts/text) plus fixed real
+      images, run gate off/on at `temp=0`, score task correctness (not text
+      equality); drop if not equal/better, or propose upstream with a tolerance
+      gate only if evidence justifies the ~2.8 % encode gain. Until then leave
+      the gate off.
 
 ### 2. Quality infrastructure (next; required for gate-on evidence)
 
