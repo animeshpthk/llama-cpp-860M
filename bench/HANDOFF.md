@@ -1,13 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 17:25**. A1b accepted, replay CI green, charts linear/zero-origin,
+Updated **2026-12-15 17:30**. A1b accepted, replay CI green, charts linear/zero-origin,
 and docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 17:25 IST
+## Compaction block — 2026-12-15 17:30 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -27,11 +27,15 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state:** harness `main` clean/pushed after the A1b docs commit;
-  measured worktree `llama-fork-dual` branch `iter16-a1b` at `89504443d`
-  (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
-  baseline `bb24a6211`; `llama-upstream-dual` clean `330962f16d`; scratch
-  `../igpu-build` removed. No bench/build jobs running.
+- **Git/state:** harness `main` clean/pushed at `375fbb4a9` before this
+  handoff commit (A1b `526f1ea9f`, replay-context fix `92b8860c6`, chart v3
+  `7e5cefa91`, docs audit `375fbb4a9`); measured worktree `llama-fork-dual`
+  branch `iter16-a1b` at `89504443d` (clean; production `4245fa2a5`; dual
+  build 10:12 + test target 15:32), baseline `bb24a6211`;
+  `llama-upstream-dual` clean `330962f16d`; scratch `../igpu-build` removed.
+  No bench/build/jobs running. `igpu rebase check` is green on `92b8860c6`
+  (9 patches, 19 commits replay on upstream/master `603610e1d6`); latest
+  `sync-master` on `375fbb4a9` is green.
 - **Docs/charts:** `BENCHMARKS.md`/`README.md` tables show `mean ± 95 % CI`
   (t(0.975,4)*sd/sqrt(5), n=5), suite-default decode column dropped. Charts are
   single-panel per metric with 4 series, CI error bars, **both axes at 0 and
@@ -40,14 +44,20 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   renderer `bench/charts/plot_depth.py` (`--suffix`), offline fallback documented
   in that README (PyPI unreachable here; `uv.lock` pending). Next suite decode
   ticks are 0/16K/64K/128K (8K dropped) to align with prefill.
-- **Docs audit 2026-12-15:** release workflow restored on main, stale
-  TUNING-ROLES/skills/hardware/HIP docs refreshed, `tuning-loop`/`pr-gate` skills
-  renamed (no Vulkan-only `vk-` prefix), guard/profile/27G/KLD-cap/paths unified,
-  `suite.cfg1215r5.json` snapshot added, tracked `peak_ops*` binaries removed.
+- **Docs audit 2026-12-15 (`375fbb4a9`):** `.github/workflows/build-igpu.yml`
+  restored to main and `igpu_update.sh` fails loudly if missing; stale
+  TUNING-ROLES/skills/hardware/HIP/method/host docs refreshed;
+  `tuning-loop`/`pr-gate` skills renamed (no Vulkan-only `vk-` prefix);
+  guard/profile/27G/KLD-cap/paths unified; `suite.cfg1215r5.json` snapshot
+  added; tracked `peak_ops*` binaries removed; `uv.lock` still pending (PyPI
+  unreachable, documented in `bench/charts/README.md`).
 - **Next:** CHECKLIST §6 multi-stream serving (`run.py server`; verify gemma-4
   E4B loads; suite `ours-hip` has 3 gates, decode 0/16K/64K/128K), §11 NPU
   reference, §8 upstreamables starting `_fq` prep; next full suite refresh
-  measures the 3-gate shipped config (published `cfg1215r5` is pre-A1b baseline).
+  measures the 3-gate shipped config (published `cfg1215r5` is pre-A1b
+  baseline; `bench/suite.cfg1215r5.json` preserves the archived plan).
+  Run approved measurement matrices through the **tester subagent** only; never
+  call `vision_describe_image` (native vision via `read` instead).
 
 ## Where we are
 
@@ -126,8 +136,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   needs its own op pre-gate.
 - **Queued:** §6 multi-stream serving (`run.py server` exists; verify gemma-4
   E4B loads; suite `ours-hip` now has 3 gates `_fq=2`,
-  `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1`), §11 NPU reference,
-  §8 upstreamables starting `_fq` prep (A1b/GET_ROWS_RAW upstream note added).
+  `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1` and decode depths
+  0/16K/64K/128K), §11 NPU reference, §8 upstreamables starting `_fq` prep
+  (A1b/GET_ROWS_RAW upstream note added). Remember: the approved matrix is run
+  by the `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill
+  names; never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
@@ -137,9 +150,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 | tree | role |
 |---|---|
-| `llama-swap/bench/direct/src/llama-fork-dual` | **the measured build** — branch `iter16-a1b` at `89504443d` on `bb24a6211` (production A1b `4245fa2a5` + test-only perf dedupe; clean; dual build 2026-12-15 10:12, test-backend-ops rebuilt 15:32; `bb24a6211` is the baseline commit) |
-| `llama-swap/bench/direct/src/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
-| `llama-swap/bench/direct/src/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
+| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter16-a1b` at `89504443d` on `bb24a6211` (production A1b `4245fa2a5` + test-only perf dedupe; clean; dual build 2026-12-15 10:12, test-backend-ops rebuilt 15:32; `bb24a6211` is the baseline commit) |
+| `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
+| `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
 
@@ -159,9 +172,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 - `run.py suite` runs with each build's `env` from `suite.json`; `suite.json`
   now puts the three decode gates (`GGML_CUDA_MMVQ_FQ=2`,
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1`) on `ours-hip` so
-  future suite refreshes measure the gates-on shipped config. The published
-  `cfg1215r5` HIP decode rows are the earlier two-gate shipped arm
-  `cfg1215r5-ship-tg128-*`.
+  future suite refreshes measure the gates-on shipped config; decode depths
+  are now 0/16K/64K/128K (8K dropped to align with prefill ticks). The
+  published `cfg1215r5` HIP decode rows are the earlier two-gate shipped arm
+  `cfg1215r5-ship-tg128-*` (8K row; archived plan `bench/suite.cfg1215r5.json`).
 - Free models (`opencode/*-free`, `openrouter` free, Copilot `auto`) are for
   mechanical work only — never a measurement, never a review that must find a
   defect.
