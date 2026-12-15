@@ -14,31 +14,32 @@ shipped; iter15 closed, **prefill at `-ub 512`**; harness §7 done; refresh
 upstreamability plan in `results/UPSTREAMABILITY-PLAN-2026-12-15.md`. Next open
 areas: §6 multi-stream serving, §11 NPU reference._
 
-## Overnight order (owner, 2026-12-14) — do these in order, then stop
+## Overnight order (owner, 2026-12-14) — COMPLETE 2026-12-15, stopped at 7
 
-1. **iter14 / A1 — DONE**: shipped as patch 9 (`patches/hip-fa-sparse-quant-kv.patch`),
-   verdict `results/FA-SPARSE-QUANT-KV-2026-12-14.md`. +1.1–2.5 % decode, bit-exact,
+1. **iter14 / A1 — DONE**: patch 9 `hip-fa-sparse-quant-kv`, verdict
+   `results/FA-SPARSE-QUANT-KV-2026-12-14.md`. +1.1–2.5 % decode, bit-exact,
    memory not demonstrated.
-2. **Rebase onto current upstream** (`330962f16d`) — **in flight**: `hip-sparse-tile-rdna`
-   conflicts with the upstream FA refactor (`6b6061a68`, #34513 moved ~840 lines out
-   of `fattn-common.cuh`), and A1 must shrink because the dense tile-quant commit is
-   now upstream. Resolve faithfully, rebuild, re-run `FLASH_ATTN_EXT`/`CONCAT` tests.
-   Then **rebuild `llama-upstream-dual` at the same new base** — the refresh compares
-   ours vs base and the base has moved a long way (including our merged Vulkan patch).
-3. **iter15 prefill**: `J = 32` op-level (10 min) → if ≥1.8×, `-ub 1024` e2e →
-   expert-tile access pattern (§3a).
-4. **Harness work, before the refresh** (§7): server-mode entry, `mmproj.py` with
-   `package_busy()`, the `run.py p` fix for models without an indexer, the `-r` default.
-5. **Bench refresh** — full suite, `-r 5`, **on both the rebased fork build and the
-   upstream reference build at the same base**, including the **128K decode row**
-   (add it to `tg_depths`; ours-hip + upstream-hip at least). Update `BENCHMARKS.md`,
-   the README headline and the HANDOFF table in the same session (AGENTS rule 9).
-6. **Upstreamability assessment** — a subagent reviews every passed patch and
-   produces a plan naming which are worth pushing upstream, why, what each needs
-   (gate removed / compile-time, tests, credit), and in what order. Output as a
-   results doc; no PRs opened.
-7. **Stop.** Leave HANDOFF/CHECKLIST reviewable. No multi-stream work and no
-   follow-on benchmark: §6 is open and its bottlenecks are unknown.
+2. **Rebase — DONE**: series 8 patches onto upstream `330962f16d`, `fork-dual`
+   `bb24a6211` (16 commits), patches regenerated + verified via `igpu_update.sh`
+   on upstream/master `4897f07624`. `hip-sparse-tile-rdna` 4 hunks re-applied in
+   `fattn.cu` (#34513); A1 reduced to sparse-only (#31234 upstream);
+   `hip-mmvq-fq` +2 includes. `llama-upstream-dual` rebuilt at the same base
+   (`330962f16d`). Build rc=0, FLASH_ATTN_EXT 4546/4546 both gates, CONCAT
+   253/253.
+3. **iter15 prefill — DONE, closed at `-ub 512`**: op-level cap gate 2.59×/2.38×
+   but e2e rejected (ub1024 +5.45 % f / −8.56 % r at 16K); wide row 1.06×
+   dropped; coalesced loader 1.78× slower (gate-0 VGPR 176→232) rejected.
+   Evidence `results/TUNING-EVIDENCE-iter15.md`.
+4. **Harness §7 — DONE** (`53a356d6d`, `897f5f389`): `run.py server`,
+   `bench/mmproj.py` under the guard, `run.py p` no-indexer fails loudly, `-r`
+   defaults confirmed; `suite.json` + 128K decode; suite `args.ub` fix.
+5. **Bench refresh — DONE** (`cfg1215r5`, 2026-12-15): full suite on 4 builds at
+   `330962f16d` incl. 128K decode + KLD pairs + shipped-gate decode arm
+   (`cfg1215r5-ship-tg128-*`); `BENCHMARKS.md`/README/HANDOFF updated same
+   session (`6d1e1f895`).
+6. **Upstreamability assessment — DONE**: `results/UPSTREAMABILITY-PLAN-2026-12-15.md`
+   (`113e5d69a`); no PRs opened/commented; STACK `dsv4-hc` correction.
+7. **Stopped** as instructed; next open areas are §6 multi-stream and §11 NPU.
 
 Cost note: free models on `opencode` / `openrouter` and Copilot `auto` for
 mechanical work (docs, tables, transcription) — TUNING-ROLES "Model assignment";
