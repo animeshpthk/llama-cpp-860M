@@ -2613,6 +2613,10 @@ struct test_get_rows_raw : public test_case {
     test_get_rows_raw(ggml_type type = GGML_TYPE_Q8_0, int n = 128, int m = 8192, int r = 4096, int be1 = 1, int be2 = 1, bool view_parent = false)
         : type(type), n(n), m(m), r(r), be1(be1), be2(be2), view_parent(view_parent) {}
 
+    double max_nmse_err() override {
+        return 0.0;
+    }
+
     double max_err() override {
         return 0.0;
     }
@@ -13626,6 +13630,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 64, 1, 1, 1, false));
     test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q4_0, 128, 64, 17, 1, 1, false));
     test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_F16, 128, 64, 5, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_F16, 128, 2048, 2048, 1, 1, false));
     test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_F32, 128, 64, 5, 1, 1, false));
     test_cases.emplace_back(new test_get_rows_raw(GGML_TYPE_Q8_0, 128, 8, 4, 2, 2, false));
 
