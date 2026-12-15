@@ -37,7 +37,7 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
   has those two env gates on `ours-hip`. Charts are **one single-panel chart per
   metric** with all 4 series (ours/upstream x HIP/Vulkan), seaborn theme,
   Okabe-Ito colors, CI error bars on the curves, at
-  `bench/docs/plots/cfg1215r5-depth-pp2048.svg` / `-depth-tg128.svg`
+  `bench/docs/plots/cfg1215r5-depth-pp2048-v2.svg` / `-tg128-v2.svg`
   (cache-busted names; old `-by-depth.svg` deleted). Renderer + uv project:
   `bench/charts/plot_depth.py`, `bench/charts/pyproject.toml`. PyPI is
   unreachable here, so the SVGs were rendered with the local

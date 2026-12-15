@@ -106,7 +106,7 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     ylabel = "tokens / s"
     footnote_1 = (
         "Points: mean of 5 reps; error bars: 95 % CI of the mean (t(0.975,4)·sd/√5, n = 5); "
-        "y-axis is scaled to the data range."
+        "y-axis starts at 0."
     )
     footnote_2 = (
         "Source: BENCHMARKS.md — bench/run.py suite cfg1215r5 --plan bench/suite.json"
@@ -145,9 +145,8 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
         for v, c in zip(vals, cis, strict=True)
         for sgn in (1, -1)
     ]
-    lo, hi = min(all_vals), max(all_vals)
-    pad = 0.08 * (hi - lo)
-    ax.set_ylim(max(0.0, lo - pad), hi + pad)
+    hi = max(all_vals)
+    ax.set_ylim(0, hi * 1.10)
     ax.set_xlim(-0.3, len(depths) - 0.7)
     ax.set_xticks(xs)
     ax.set_xticklabels(depths, fontsize=12.5)
@@ -212,7 +211,7 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     fig.subplots_adjust(left=0.062, right=0.985, top=0.775, bottom=0.18)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{TAG}-depth-{'pp2048' if is_pp else 'tg128'}.svg"
+    path = out_dir / f"{TAG}-depth-{'pp2048' if is_pp else 'tg128'}-v2.svg"
     fig.savefig(
         path, format="svg", metadata={"Date": DATE, "Creator": "bench/charts/plot_depth.py"}
     )

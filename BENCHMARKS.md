@@ -59,7 +59,7 @@ suite refreshes measure that configuration directly. All values are means over
 | 64K | **267.1** ± 1.1 | 153.1 ± 1.2 | 254.6 ± 0.6 | 188.7 ± 1.7 | **+74.5 % / +34.9 %** |
 | 128K | **236.6** ± 1.7 | 96.1 ± 0.4 | 226.8 ± 0.8 | 154.6 ± 3.1 | **+146.3 % / +46.7 %** |
 
-![prefill pp2048 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-pp2048.svg)
+![prefill pp2048 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-pp2048-v2.svg)
 
 ### Decode, `tg128` (t/s)
 
@@ -70,7 +70,7 @@ suite refreshes measure that configuration directly. All values are means over
 | 64K | **20.49** ± 0.10 | 15.62 ± 0.06 | 19.62 ± 0.07 | 19.58 ± 0.04 |
 | 128K | **17.96** ± 0.06 | 12.39 ± 0.06 | 17.40 ± 0.21 | 16.96 ± 0.12 |
 
-![decode tg128 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-tg128.svg)
+![decode tg128 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-tg128-v2.svg)
 
 The `ours HIP` decode column is `GGML_CUDA_MMVQ_FQ=2
 GGML_CUDA_FA_SPARSE_QUANT_KV=1` (the shipping stages of the two decode gates on
