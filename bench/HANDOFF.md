@@ -37,7 +37,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   are **one single-panel chart per metric** with all 4 series
   (ours/upstream × HIP/Vulkan), seaborn theme, Okabe-Ito colors, CI error bars
   on curves, zero-based y-axis, at
-  `bench/docs/plots/cfg1215r5-depth-{pp2048,tg128}-v2.svg` (cache-busted names).
+  `bench/docs/plots/cfg1215r5-depth-{pp2048,tg128}-v3.svg` (cache-busted names).
   Renderer + uv project `bench/charts/plot_depth.py` / `pyproject.toml`; PyPI
   unreachable so rendered with `/home/fine/AI-slop/mplib/.venv/bin/python`;
   `uv sync`/lock still needed. User prefs: never call `vision_describe_image`

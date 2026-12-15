@@ -41,9 +41,9 @@ before A1b.
 
 Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
 
-![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-depth-pp2048-v2.svg)
+![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-depth-pp2048-v3.svg)
 
-![decode tg128 by depth](bench/docs/plots/cfg1215r5-depth-tg128-v2.svg)
+![decode tg128 by depth](bench/docs/plots/cfg1215r5-depth-tg128-v3.svg)
 
 ## Branch model
 

@@ -4,7 +4,8 @@
 What: produces two single-panel SVG figures from the `cfg1215r5` matrix
 (`pp2048` and `tg128`, all four series: ours/upstream on HIP and Vulkan, with
 mean ± 95 % CI) embedded in BENCHMARKS.md and README.md. Uses matplotlib with
-a seaborn theme/palette; 95 % CI is drawn as error bars on the curves.
+a seaborn theme/palette; 95 % CI is drawn as error bars on the curves. Both
+axes start at 0 and the depth (x) axis is linear in tokens.
 
 When to use: after publishing or updating a benchmark matrix in BENCHMARKS.md.
 Update the DATA block below to the same numbers as the tables (BENCHMARKS.md
@@ -20,6 +21,7 @@ UD-IQ4_XS, q8_0 KV, `-fa on`) and its shipped-gate decode arm; the CI is
 Usage:
     uv run --project bench/charts bench/charts/plot_depth.py
     uv run --project bench/charts bench/charts/plot_depth.py --out-dir bench/docs/plots
+    uv run --project bench/charts bench/charts/plot_depth.py --suffix v4
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ DATE = "2026-12-15"
 # `GGML_CUDA_FA_SPARSE_QUANT_KV=1`).
 DATA = {
     "pp": {
-        "depths": ["0", "16K", "64K", "128K"],
+        "depths": [0, 16384, 65536, 131072],
         "series": {
             "ours_hip": ([391.1, 298.4, 267.1, 236.6], [3.2, 0.6, 1.1, 1.7]),
             "ours_vk": ([356.4, 281.7, 254.6, 226.8], [1.0, 0.6, 0.6, 0.8]),
@@ -52,7 +54,7 @@ DATA = {
         },
     },
     "tg": {
-        "depths": ["8K", "16K", "64K", "128K"],
+        "depths": [8192, 16384, 65536, 131072],
         "series": {
             "ours_hip": ([23.12, 22.65, 20.49, 17.96], [0.17, 0.06, 0.10, 0.06]),
             "ours_vk": ([21.99, 21.14, 19.62, 17.40], [0.05, 0.06, 0.07, 0.21]),
@@ -99,19 +101,19 @@ SERIES_STYLE = {
 ORDER = ["ours_hip", "ours_vk", "upstream_hip", "upstream_vk"]
 
 
-def render(doc: dict, kind: str, out_dir: Path) -> Path:
+def render(doc: dict, kind: str, out_dir: Path, suffix: str = "v3") -> Path:
     is_pp = kind == "pp"
     title = f"{'Prefill pp2048' if is_pp else 'Decode tg128'} by depth — {TAG} ({DATE})"
     subtitle = "Qwen4-35B-A3B UD-IQ4_XS · q8_0 KV · -fa on · -r 5 · higher is better"
     ylabel = "tokens / s"
     footnote_1 = (
         "Points: mean of 5 reps; error bars: 95 % CI of the mean (t(0.975,4)·sd/√5, n = 5); "
-        "y-axis starts at 0."
+        "both axes start at 0 and depth is linear."
     )
     footnote_2 = (
-        "Source: BENCHMARKS.md — bench/run.py suite cfg1215r5 --plan bench/suite.json"
+        "Source: BENCHMARKS.md — cfg1215r5 (8-patch baseline bb24a6211)."
         if is_pp
-        else "HIP ours: shipped gates GGML_CUDA_MMVQ_FQ=2 + GGML_CUDA_FA_SPARSE_QUANT_KV=1. Source: BENCHMARKS.md, cfg1215r5."
+        else "HIP ours: shipped gates GGML_CUDA_MMVQ_FQ=2 + GGML_CUDA_FA_SPARSE_QUANT_KV=1. Source: BENCHMARKS.md — cfg1215r5."
     )
 
     sns.set_theme(
@@ -137,8 +139,8 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     fig.suptitle(title, fontsize=18.5, fontweight="bold", x=0.045, ha="left", y=0.975)
     fig.text(0.045, 0.905, subtitle, fontsize=12, color="#64748B", ha="left")
 
-    depths = doc["depths"]
-    xs = list(range(len(depths)))
+    depths = [int(d) for d in doc["depths"]]
+    xs = depths
     all_vals = [
         v + sgn * c
         for vals, cis in doc["series"].values()
@@ -147,9 +149,10 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     ]
     hi = max(all_vals)
     ax.set_ylim(0, hi * 1.10)
-    ax.set_xlim(-0.3, len(depths) - 0.7)
-    ax.set_xticks(xs)
-    ax.set_xticklabels(depths, fontsize=12.5)
+    ax.set_xlim(0, max(depths) * 1.06)
+    tick_depths = sorted({0, *xs})
+    ax.set_xticks(tick_depths)
+    ax.set_xticklabels(["0" if d == 0 else f"{d // 1024}K" for d in tick_depths], fontsize=12.5)
     ax.set_xlabel("KV depth (tokens)", fontsize=13, labelpad=8)
     ax.set_ylabel(ylabel, fontsize=13, labelpad=8)
     ax.tick_params(axis="y", labelsize=12)
@@ -211,7 +214,7 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
     fig.subplots_adjust(left=0.062, right=0.985, top=0.775, bottom=0.18)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{TAG}-depth-{'pp2048' if is_pp else 'tg128'}-v2.svg"
+    path = out_dir / f"{TAG}-depth-{'pp2048' if is_pp else 'tg128'}-{suffix}.svg"
     fig.savefig(
         path, format="svg", metadata={"Date": DATE, "Creator": "bench/charts/plot_depth.py"}
     )
@@ -222,9 +225,12 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, default=Path("bench/docs/plots"))
+    parser.add_argument(
+        "--suffix", default="v3", help="filename suffix (bump to bypass GitHub raw cache)"
+    )
     args = parser.parse_args()
     for kind in ("pp", "tg"):
-        print(f"wrote {render(DATA[kind], kind, args.out_dir)}")
+        print(f"wrote {render(DATA[kind], kind, args.out_dir, args.suffix)}")
 
 
 if __name__ == "__main__":
