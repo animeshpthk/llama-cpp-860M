@@ -68,8 +68,9 @@ not the dense GFLOPS.
 
 ## KLD gate and context cap
 
-The upstream tool buffers `n_ctx * n_vocab * 4` f32 logits when
-`num_batches > 1`. On this host/model the practical full-vocab cap is ~4K:
+**Stock/upstream tool (and any worktree without the streaming patch):** the tool
+buffers `n_ctx * n_vocab * 4` f32 logits when `num_batches > 1`. On this
+host/model the practical full-vocab cap is ~4K:
 
 | ctx | f32 logits |
 |---:|---:|
@@ -81,15 +82,24 @@ The upstream tool buffers `n_ctx * n_vocab * 4` f32 logits when
 The cap is `(RAM - model - KV) / (n_vocab * 4)` tokens, not a fixed context.
 `--chunks` are separate `n_ctx` windows, not a continuous KV.
 
-**`ppl --ub 1` is NOT exempt from the cap** (corrected 2026-12-14). The decode gate
-was described as needing "no logits file, so the cap does not apply" — wrong:
-`perplexity.cpp` does `logits.reserve(size_t(n_ctx) * n_vocab)` whenever
-`num_batches > 1`, which is exactly the `--ub 1` case: capacity is
+**`ppl --ub 1` is NOT exempt from the cap on stock builds** (corrected
+2026-12-14). `perplexity.cpp` does `logits.reserve(size_t(n_ctx) * n_vocab)`
+whenever `num_batches > 1`, which is exactly the `--ub 1` case: capacity is
 `n_ctx * n_vocab * 4` (11.4 GiB at 12,288) and only the last half of the rows is
 written (~5.7 GiB). Measured on the iter14 run: `--ctx 12288` reserved
 **11.4 GiB** on top of the 18 GiB GTT, bringing a 30.6 GiB box to 30 GiB used
-with 1.5 GiB swapped. It still completes at 12K; at 16K it would OOM. Keep
-`--ctx` for a decode-shape PPL at or below 12K, or free the logits first.
+with 1.5 GiB swapped. It still completes at 12K; at 16K it would OOM on a stock
+build.
+
+**Streaming tool patch (streaming log-softmax per batch, branch `tools/kld-stream`,
+commit `fca76e14b`, in `llama-fork-dual`):** processes each batch's rows as they
+finish, removing both `logits.reserve` and the full-chunk uint16 `log_probs`
+buffers in the PPL/save-logits and KLD paths. Verified 2026-12-16: PPL identical
+at `-c 512 --chunks 4 --ub 512`, `--chunks 2 --ub 64`, `--chunks 1 --ub 1`;
+`--save-all-logits` output byte-identical at ub64 chunks2; KLD reads old-format
+base at ub64. Use this build for a true 12K decode-path full-vocab KLD; note
+`bench/run.py k`/`logits` `--ub N` controls the ubatch. Evidence:
+`bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md`.
 
 **What the gate compares.** The same configuration on both sides, **including
 the KV quant**: our build vs the reference at `q4_0` vs `q4_0`, `q8_0` vs
@@ -113,8 +123,9 @@ covered by 16K PPL equality plus the sparse `FLASH_ATTN_EXT` cases. For a forced
 sparse full-vocab KLD use `GGML_VK_FA_SPARSE_PREFILL_RATIO=1 --ctx 4096
 --chunks 1` on both arms; label it a forced numerics gate, not the production
 shape. q8_0 is expected bit-identical (control level: mean 0, max ~4.3e-5,
-top-p 100%); q4_1/q5_1 may differ by 1 ulp. A full-vocab 16K sparse KLD needs a
-streaming/per-batch tool patch; do not use a top-k approximation.
+top-p 100%); q4_1/q5_1 may differ by 1 ulp. A full-vocab 16K sparse KLD is
+enabled by the streaming/per-batch tool patch on branch `tools/kld-stream`
+(`fca76e14b`); stock builds still need it. Never use a top-k approximation.
 
 ## Harness
 

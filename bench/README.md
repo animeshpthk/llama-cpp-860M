@@ -124,9 +124,12 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 ## Hard limits
 
 - No `rocprofv3` trace above **16384** depth: a 64K trace hard-crashed this host.
-- Full-vocab KLD is capped at ~4K context (`n_ctx * n_vocab * 4` f32 logits);
-  `run.py ppl --ub 1` has a practical 12K ceiling (11.4 GiB reserve at 12,288)
-  and 16K PPL is OOM. See `bench/docs/METHOD.md`.
+- Stock full-vocab KLD is capped at ~4K context (`n_ctx * n_vocab * 4` f32
+  logits) and `run.py ppl --ub 1` has a practical 12K ceiling (11.4 GiB reserve
+  at 12,288; 16K OOM). The streaming tool branch `tools/kld-stream` in
+  `llama-fork-dual` removes both caps (PPL identical, save-logits byte-identical
+  at ub64); see `bench/docs/METHOD.md` and
+  `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md`.
 - Perplexity stays at `-ub 512`: the engram/PLE is lazy file-backed mmap
   (`TENSOR_READ_LAZY`, `-ot` ignored for it), not an anonymous buffer; the
   2026-12-14 global OOM came from the anonymous KV/batch working set at

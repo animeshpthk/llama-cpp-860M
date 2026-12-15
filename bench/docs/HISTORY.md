@@ -1462,3 +1462,31 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   images of known ground truth (colors/shapes/counts/text), temp=0 gate off/on,
   scoring correctness; drop if not equal/better. Evidence
   `bench/results/TUNING-EVIDENCE-iter18.md` (plan/verdict alongside).
+
+## 2026-12-16 (early) — Task 2 quality infrastructure + Task 7 doc checker
+
+- **Task 2 harness fix:** `bench/run.py` `run_pairs`/`cmd_suite` quality paths
+  now inherit each build's gate env on base/test and merge pair `env`
+  overrides (`merge_env`); `logits`/`k` gained `--ub`. Real suite pair
+  `task2-envfix` summary note records all three gates on both sides; KLD mean
+  0.000001, max 0.000042, top-p 100 %.
+- **Task 2 tool patch:** `tools/perplexity/perplexity.cpp` streams log-softmax
+  and KLD per batch when `num_batches > 1`, removing the `n_ctx * n_vocab * 4`
+  f32 reserve (11.4 GiB at 12,288) and the full-chunk `log_probs` buffers in
+  PPL/save-logits and KLD paths; per-batch workers capped at `n_token`.
+  Branch `tools/kld-stream` at `fca76e14b` on `iter16-a1b` (`89504443d`);
+  `llama-fork-dual` now on that branch with `build/bin` rebuilt at tip.
+  Verification (tester, old preserved prestream binary): PPL identical old/new
+  at `-c 512 --chunks 4 --ub 512` (5.9506), `--chunks 2 --ub 64` (4.5767),
+  `--chunks 1 --ub 1` (4.0502); `--save-all-logits` ub64 byte-identical
+  (253,294,596 B, sha256 `dfe1a164...`); new KLD reads old base at ub64 with
+  mean −0.000000 / max 0.000055 / top-p 100 %. Evidence
+  `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md`. Docs updated:
+  METHOD stock-vs-streaming cap, README hard limits.
+- **Task 7 docs (`d03728881`):** added `bench/tools/check_docs.py` and AGENTS
+  rule; checks README headline/prefill/decode/A1b/quality/base vs
+  BENCHMARKS.md and payload list vs series/manifest/STACK. Cleaned drifts:
+  TUNING-ROLES A1 withdrawn memory example, DECODE-BUDGET engram attribution
+  correction, manifest/STACK `_fq` 292 launches/token (was 453), old patch 9
+  references now entry 8. Task 1 (iter18 BF16) deferred to CHECKLIST §10 by
+  owner until manual override.

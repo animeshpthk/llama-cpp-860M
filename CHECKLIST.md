@@ -7,49 +7,12 @@ file holds open work and blockers only. Delete an item when it is done.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-Sections are numbered in priority order 1–10 (renumbered 2026-12-16); older
-docs that cite previous section numbers are historical. Task 1 is the parked
-experimental BF16 vision patch awaiting independent quality evidence; task 2 is
-the next actionable work.
+Sections keep the 2026-12-16 numbered labels for open backlog work; completed
+sections are removed. Task 1 (iter18 BF16 mmproj) is deferred to §10 Misc/look
+at later until the owner manually overrides; task 2 is done and removed. The
+next actionable work is §3.
 
 ## Current tasks — priority order
-
-### 1. Multimodal optimizations (mmproj) — experimental patch parked
-
-- [ ] **bf16-native encoder (iter18) — keep experimental, gate default off.**
-      Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` +
-      `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and
-      not in `suite.json`, series, manifest, or upstream. Evidence
-      `bench/results/TUNING-EVIDENCE-iter18.md`: exact greedy gate fails on
-      4/4 fixed images (off == base exact; on embeddings rel L2 3.64 %, cosine
-      0.99934, finite); op/KLD controls pass; cold encode +4.3 % but noisy;
-      hot max-clock encode **+2.78 %** (2.62–2.98 % positive both directions)
-      with two-image total only ~0.3–0.6 % (e2e bar fails). Official Qwen4
-      weights are BF16 but cannot be run here as a reference, and the F32
-      baseline is not proven gold standard (upstream #34457); drift may be
-      expected BF16 rounding across elementwise ops, not a reference fix.
-      **Before dropping or upstreaming:** generate 20–50 PIL synthetic images
-      with known ground truth (colors/shapes/counts/text) plus fixed real
-      images, run gate off/on at `temp=0`, score task correctness (not text
-      equality); drop if not equal/better, or propose upstream with a tolerance
-      gate only if evidence justifies the ~2.8 % encode gain. Until then leave
-      the gate off.
-
-### 2. Quality infrastructure (next; required for gate-on evidence)
-
-- [ ] **Fix KLD pair env inheritance in `bench/run.py`.** `run_pairs` passes
-      only `pair.get("env")` to the test side, not the build env used for the
-      saved logits, so a claimed "gates on" KLD table can actually measure
-      gates off. Make the test side inherit gate env consistently with the
-      reference/config, and verify with a real KLD pair before publishing a
-      gate-on table.
-- [ ] **Stream log-softmax per batch in `llama-perplexity`.**
-      `tools/perplexity/perplexity.cpp` reserves `n_ctx * n_vocab * 4` f32
-      logits when `num_batches > 1` and writes only the last half; moving
-      `process_logits` inside the batch loop cuts capacity and live logits
-      (11.4 GiB at 12,288; 16K OOM), lifts the full-vocab context cap, and
-      enables a true 12K decode-path full-vocab KLD. Tool-only; must leave PPL
-      bit-identical; upstreamable.
 
 ## Backlog — lower priority (priority order)
 
@@ -173,6 +136,25 @@ the next actionable work.
 
 ### 10. Misc / look at later — reference only
 
+- [ ] **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual
+      override; keep experimental, gate default off.** Branch `iter18-bf16-mmproj`
+      at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only
+      `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`,
+      series, manifest, or upstream. Evidence
+      `bench/results/TUNING-EVIDENCE-iter18.md`: exact greedy gate fails on
+      4/4 fixed images (off == base exact; on embeddings rel L2 3.64 %, cosine
+      0.99934, finite); op/KLD controls pass; cold encode +4.3 % but noisy;
+      hot max-clock encode **+2.78 %** (2.62–2.98 % positive both directions)
+      with two-image total only ~0.3–0.6 % (e2e bar fails). Official Qwen4
+      weights are BF16 but cannot be run here as a reference, and the F32
+      baseline is not proven gold standard (upstream #34457); drift may be
+      expected BF16 rounding across elementwise ops, not a reference fix.
+      **Before dropping or upstreaming (only after owner override):** generate
+      20–50 PIL synthetic images with known ground truth (colors/shapes/counts/
+      text) plus fixed real images, run gate off/on at `temp=0`, score task
+      correctness (not text equality); drop if not equal/better, or propose
+      upstream with a tolerance gate only if evidence justifies the ~2.8 %
+      encode gain. Until then leave the gate off.
 - [ ] **vLLM/SGLang**: not a near-term lever (no PyTorch ROCm wheel for
       gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on this box
       matters more than single-stream.

@@ -1,22 +1,43 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 02:58**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 03:18**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 pp2048 d0 vs d16K profile recorded and sparse-tile threshold candidate added to
 CHECKLIST §3; iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock
 encode +2.78 %, clock-ramp harness fix) and kept experimental default-off; solid
 red 256×256 gives `Red` on both gates (upstream #34457 not reproduced here);
-Task 2 quality infrastructure is next actionable; Task 0 closed null; A1b
-accepted, replay CI green, charts linear/zero-origin, docs audit applied;
-no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+**Task 2 quality infrastructure DONE 2026-12-16** (run.py KLD pair env
+inheritance + streaming per-batch log-softmax in `tools/kld-stream` branch);
+Task 7 doc-drift checker done; task 1 deferred by owner to Misc/look-later until
+manual override; Task 3 sparse-tile break-even is next actionable; Task 0
+closed null; A1b accepted, replay CI green, charts linear/zero-origin, docs
+audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 02:58 IST
+## Compaction block — 2026-12-16 03:18 IST
 
+- **Task 2 quality infrastructure DONE (2026-12-16 early).** `bench/run.py`:
+  `merge_env` makes KLD suite pairs/quality runs inherit each build's gate env
+  on base/test with pair-env overrides; `logits`/`k` gained `--ub`. Verified
+  with a real suite pair (`task2-envfix`: note records both sides' 3 gates;
+  KLD max 4.2e-5, top-p 100 %). `tools/perplexity/perplexity.cpp` streams
+  log-softmax/KLD per batch for `num_batches > 1` (removes `logits.reserve`
+  11.4 GiB at 12K and full-chunk log_probs buffer) on branch `tools/kld-stream`
+  at `fca76e14b`; PPL identical old/new at ub512/chunks4 (5.9506), ub64/chunks2
+  (4.5767), ub1/chunks1 (4.0502); save-all-logits ub64 byte-identical sha
+  `dfe1a164...`; KLD reads old base at ub64 control floor. Evidence
+  `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md`. `llama-fork-dual` is
+  now on `tools/kld-stream` (`fca76e14b`) with build/bin rebuilt at tip.
+- **Task 7 doc-drift DONE (2026-12-16, commit `d03728881`).** Added
+  `bench/tools/check_docs.py` (README headline/prefill/decode/A1b/KLD/base vs
+  BENCHMARKS; payload list vs series/manifest/STACK; AGENTS + bench/README
+  document it). Cleaned drifts: TUNING-ROLES A1 withdrawn memory example,
+  DECODE-BUDGET engram attribution correction, manifest/STACK `_fq` 292
+  launches/token (was 453), old patch 9 references -> entry 8.
 - **iter18 / Task 1 BF16 mmproj — experimental, default-off (2026-12-16).**
   Plan/verdict/evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter18.md`.
   Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` +
@@ -164,12 +185,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   true break-even -> ~80–100 ms/ub, ~5–6 % e2e at 16K, no 64K regression;
   needs planner/prior-art then paired 16K+64K. Evidence
   `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`.
-- **Next (CHECKLIST):** task 1 is the parked experimental BF16 mmproj patch
-  (default off; needs independent synthetic-ground-truth quality evidence
-  before drop/upstream); task 2 quality infrastructure (KLD pair env
-  inheritance, streaming log-softmax) is next actionable; task 3 is the
-  prefill sparse-tile break-even sweep (measure dense 12K/14K/16K/20K first).
-  Backlog 4–10 follows (serving, memory, benchmarks, harness, upstreamables,
+- **Next (CHECKLIST):** task 2 DONE, task 7 DONE; task 1 deferred by owner to
+  Misc/look-at-later until manual override. Next actionable is task 3 prefill
+  sparse-tile break-even sweep (planner iter19 in flight: dense 12K/14K/16K/20K
+  measurement with separate prefill/decode gates, then paired 16K/64K e2e).
+  Backlog 4–10 follows (serving, memory/capacity, benchmarks, upstreamables,
   model experiments, misc). Run approved measurement matrices through the
   **tester subagent** only; never call `vision_describe_image` (native vision
   via `read` instead).
@@ -264,7 +284,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 | tree | role |
 |---|---|
-| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`; clean; build/bin rebuilt at tip 2026-12-16; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit) |
+| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` on `iter16-a1b` `89504443d` (tool-only streaming log-softmax; clean; build/bin rebuilt at tip 2026-12-16 03:18; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved) |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
@@ -290,10 +310,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 - A trace's per-token numbers must come from decode-only bins: summing a whole
   `tg` trace includes the depth-fill prefill and inflates per-token costs ~20×.
-- `ppl --ub 1` is **not** exempt from the full-vocab logits buffer: `n_ctx >
-  n_batch` reserves `n_ctx × n_vocab × 4` (11.4 GiB at 12,288; only the last
-  half of the rows is written, ~5.7 GiB). 12K is the practical ceiling; 16K
-  OOMs.
+- `ppl --ub 1` on stock/upstream builds is **not** exempt from the full-vocab
+  logits buffer: `n_ctx > n_batch` reserves `n_ctx × n_vocab × 4` (11.4 GiB at
+  12,288; only the last half rows written, ~5.7 GiB), 16K OOMs. Branch
+  `tools/kld-stream` (`fca76e14b`) streams per batch and lifts the cap (PPL
+  identical, logits byte-identical at ub64).
 - The engram/PLE is lazy mmap (`TENSOR_READ_LAZY`), not resident RAM; `-ot …=CPU`
   is ignored for it.
 - A gate that is "off by default" still compiles: check `test-backend-ops` at

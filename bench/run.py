@@ -277,6 +277,23 @@ def check_busy() -> None:
             )
 
 
+def merge_env(*env_lists: list[str] | None) -> list[str]:
+    """Combine K=V lists left to right; a later entry overrides an earlier key.
+
+    Suite builds carry the gate env used for every leg of that build, including
+    the saved base logits and the KLD test run. A pair may add or override keys
+    for its test side, but it must not silently drop the test build's env: the
+    suite used to pass only `pair.get("env")`, so a gate-on plan could measure
+    gates off on the test side.
+    """
+    merged: dict[str, str] = {}
+    for env in env_lists:
+        for item in env or []:
+            key = item.split("=", 1)[0]
+            merged[key] = item
+    return list(merged.values())
+
+
 def wrap_argv(argv: list[str], runtime: str, extra_env: list[str]) -> list[str]:
     """The memory guard + env + runtime wrapper shared by execute and server."""
     env = list(BASE_ENV)
@@ -487,8 +504,8 @@ def run_pairs(args, builds: list[dict], spec: dict, files: dict[tuple[str, str],
             tag=f"{args.tag}-kld-{tl}-{tk}-vs-{bl}-{bk}",
             base=perplexity_of(by_label[bl]["bin"]),
             test=perplexity_of(entry["bin"]),
-            env_base=None,
-            env_test=pair.get("env"),
+            env_base=by_label[bl].get("env"),
+            env_test=merge_env(entry.get("env"), pair.get("env")),
             ctx=spec.get("ctx", 512),
             chunks=spec.get("chunks", 4),
             force=False,
@@ -601,8 +618,8 @@ def cmd_suite(args) -> None:
             tag=f"{args.tag}-kld-{test_label}-vs-{base_label}",
             base=base_entry["bin"],
             test=entry["bin"],
-            env_base=None,
-            env_test=entry.get("env"),
+            env_base=base_entry.get("env"),
+            env_test=merge_env(entry.get("env"), pair.get("env")),
             ctx=quality.get("ctx", 512),
             chunks=quality.get("chunks", 4),
             force=False,
@@ -824,7 +841,12 @@ def cmd_logits(args) -> None:
     log = os.path.join(d, f"logits-{os.path.basename(args.bin)}-{args.kv}.log")
     rc = execute(
         log,
-        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev), "--save-all-logits", out],
+        [
+            args.bin,
+            *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, getattr(args, "ub", 512)),
+            "--save-all-logits",
+            out,
+        ],
         runtime=runtime_of(args),
         extra_env=list(args.env or []),
     )
@@ -856,7 +878,11 @@ def cmd_kld(args) -> None:
         ROOT, "results", f"kld-base-{args.tag}.kld"
     )
     common = ppl_flags(
-        args.ctx, args.chunks, getattr(args, "kv", "q8_0"), getattr(args, "dev", None)
+        args.ctx,
+        args.chunks,
+        getattr(args, "kv", "q8_0"),
+        getattr(args, "dev", None),
+        getattr(args, "ub", 512),
     )
     log_base = os.path.join(d, "kld-base.log")
     if not os.path.exists(base_kld) or args.force:
@@ -1511,6 +1537,7 @@ def main() -> None:
     lg.add_argument("--kv", default="q8_0")
     lg.add_argument("--ctx", type=int, default=512)
     lg.add_argument("--chunks", type=int, default=4)
+    lg.add_argument("--ub", type=int, default=512, help="ubatch per step (-ub)")
     lg.add_argument("--dev", default=DEV)
     lg.add_argument("--out")
     lg.add_argument("--host", action="store_true")
@@ -1529,6 +1556,7 @@ def main() -> None:
     k.add_argument("--base-kld", help="reuse this base logits file")
     k.add_argument("--ctx", type=int, default=512)
     k.add_argument("--chunks", type=int, default=4)
+    k.add_argument("--ub", type=int, default=512, help="ubatch per step (-ub)")
     k.add_argument("--force", action="store_true", help="regenerate the base logits")
 
     for sub_p in (o, k):
