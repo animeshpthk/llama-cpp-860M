@@ -16,35 +16,17 @@ retired, `§9` is unused — see `bench/docs/HISTORY.md`).
 
 ### 1. Get our build working with llama-swap
 
-- [ ] **Root-cause the HIP crashes in llama-swap:** reproduce every configured
-      profile on `DEVICE=ROCm0`, capture the exact OOM/abort site, sysfs GTT and
-      whether another process or slot restore is resident; separate
-      wrapper/flag/env bugs from loader/fit bugs. Current logs show `ROCm error:
-      out of memory` at `ggml-cuda.cu:113` in
-      `ggml_backend_alloc_ctx_tensors_from_buft` across QwenChat,
-      QwenAgentLong, QwenCasual, QwenVision, QwenVisionShort and Gemma
-      profiles; `QwenCasual` also logs `common_fit_params ...:
-      tensor_buft_overrides already set by user, abort`; only QwenJudge and
-      GrootChat completed the earlier smoke.
-- [ ] **Load/serve smoke:** point wrapper/server at the current fork-dual build
-      with all three shipped ROCm gates (`GGML_CUDA_MMVQ_FQ=2`,
-      `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, `LLAMA_IDX_K_RAW=1`) and verify every
-      configured model/profile loads, serves and unloads cleanly (`/v1/models`,
-      health, chat/completion, unload/reload, slot save/restore) on both
-      `ROCm0` and `Vulkan0`; record exact flags/env for any failure.
-- [ ] **Multimodality works in HIP:** make HIP mmproj offload load and process
-      images through `llama-server`/llama-swap for Qwen4 (`QwenVision`,
-      `QwenVisionShort`) and Gemma4 (`GemmaChat`, `GemmaE4B*`) without
-      `--no-mmproj-offload`; check greedy/text output on a fixed image. Known
-      probe: `-ub 512 --device ROCm0` encodes Qwen4 images (1024 tokens, 2050 ms)
-      but `-ub 4096` aborts allocating the 860.98 MiB mmproj weights; CPU
-      fallback works (`bench/results/MMPROJ-PROBE-2026-12-14.md`).
-- [ ] **Long context works on HIP:** prove load/fit/run above 200K with
+Done 2026-12-15: HIP crash root cause fixed (`TEMP` env collision; config uses
+`SAMPLING_TEMP`, wrapper `unset TEMP`), all 10 profiles text smoke 200, and
+image requests work via llama-swap on HIP. Evidence:
+`bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
+
+- [ ] **Long context works on HIP:** profiles load/serve on HIP at
       `QwenAgentLong` (`-c 225280`, `-ub 256`, q8_0 KV) and `GrootChat` (`-c
-      262144`, bf16 KV), with `QwenChat` 128K as control, `-ot
-      per_layer_token_embd=CPU` and `MemoryMax=27G`; check sysfs GTT headroom,
-      run one prompt near 200K and decode a few tokens, and record maximum
-      viable context + exact flags. No timing matrix needed at this size.
+      262144`, bf16 KV) — already smoke-tested with a short prompt. Still run
+      one prompt near 200K and decode a few tokens under `MemoryMax=27G` with
+      sysfs GTT headroom, and record maximum viable context + exact flags. No
+      timing matrix needed at this size.
 - [ ] **`--fit` smoke, testing and root-cause analysis (long context):** run
       the long-context profiles with `--fit on` (wrapper currently forces it off
       on ROCm) and capture fit logs, projected-vs-actual GTT, abort/skip

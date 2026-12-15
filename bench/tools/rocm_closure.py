@@ -55,6 +55,7 @@ DENY = (
     # copying them here makes LD_LIBRARY_PATH shadow a freshly built backend
     "libggml",
     "libllama",
+    "libmtmd",
     "llama-",
     "test-backend-ops",
 )

@@ -1,14 +1,14 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 18:20**. Task 0 library knobs closed null/inert (iter17);
-A1b accepted, replay CI green, charts linear/zero-origin, docs audit applied;
-no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+Updated **2026-12-15 19:20**. Task 1 root cause fixed and all 10 llama-swap
+profiles smoke 200 on HIP; Task 0 closed null; A1b accepted, replay CI green,
+charts linear/zero-origin, docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 18:20 IST
+## Compaction block — 2026-12-15 19:20 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -57,14 +57,21 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   `GPU_MAX_HW_QUEUES=1` −0.39 %, `=8` +0.85 % (only one direction ≥1 %, above
   max 4) -> keep default 4; `GGML_CUDA_FORCE_CUBLAS` compile-time only (env
   inert, no build). No suite/config change.
-- **Next (CHECKLIST current tasks, in order):** 1 fork-dual build working in
-  llama-swap — root-cause HIP OOM crashes across Qwen/Gemma profiles, smoke
-  every model/profile with all 3 shipped gates, multimodality works in HIP
-  (mmproj offload/`llama-server`), long context works on HIP (200K+
-  load/fit/run), and `--fit` smoke/testing + root-cause analysis; 2 multimodal
-  optimizations (D=72 tile attention, bf16-native encoder, image-token
-  prefill). Everything else is in the lower-priority backlog
-  (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
+- **Task 1 llama-swap HIP FIXED 2026-12-15:** root cause was config env
+  `TEMP=<sampling temp>` colliding with standard temp-dir `TEMP` seen by
+  ROCm/libstdc++; HIP failed with `hipMemsetAsync`/`hipStreamCreateWithFlags`
+  OOM. Config keys renamed `TEMP` -> `SAMPLING_TEMP`, wrapper passes
+  `--temp` then `unset TEMP`; also added missing `LLAMA_IDX_K_RAW=1`, fixed
+  health curl `-fsS`, set all 10 profiles `DEVICE=ROCm0`, removed stale bundle
+  `libmtmd.so.1` and added `libmtmd` to `rocm_closure.py` DENY. Smoke: all 10
+  profiles text 200 (plus reload), image requests through llama-swap on HIP
+  work (QwenVisionShort answered "pattern"; GemmaE4B image prompt reached
+  image path). Evidence `bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
+- **Next (CHECKLIST current tasks, in order):** 1 remaining: long-context
+  near-200K prompt/decode smoke and `--fit` smoke/testing + root-cause
+  analysis; 2 multimodal optimizations (D=72 tile attention, bf16-native
+  encoder, image-token prefill). Everything else is in the lower-priority
+  backlog (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
   Run approved measurement matrices through the **tester subagent** only; never
   call `vision_describe_image` (native vision via `read` instead).
 

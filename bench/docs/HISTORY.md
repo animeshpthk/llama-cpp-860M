@@ -1332,3 +1332,29 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - No 16K/64K/decode confirmation needed (pre-registered stop), no config or
   suite env change; CHECKLIST task 0 removed; next task is llama-swap
   integration.
+
+## 2026-12-15 (evening) — llama-swap HIP root cause: TEMP env collision
+
+- **Root cause:** llama-swap config used `TEMP=1.0` (sampling temperature) as
+  a model env key; the wrapper passed it to `llama-server`, where `TEMP` is a
+  standard temp-directory variable seen by libstdc++/ROCm (`libamdhip64`,
+  `libLLVM`). Every profile with `TEMP=` set failed on HIP with `ROCm error:
+  out of memory`: text profiles at `ggml_backend_cuda_buffer_init_tensor` /
+  `hipMemsetAsync` in `load_tensors`; multimodal profiles at
+  `hipStreamCreateWithFlags` inside `mtmd_subcontext::warmup`. QwenJudge and
+  GrootChat (no `TEMP=`) worked. Direct A/B: minimal env + `TEMP=1.0` fails;
+  config env minus `TEMP` or `TEMP=/tmp` loads. Evidence:
+  `bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
+- **Fix (machine-local config/wrapper):** renamed config keys
+  `TEMP=` -> `SAMPLING_TEMP=` (temperature values preserved), wrapper passes
+  `--temp "${SAMPLING_TEMP:-${TEMP:-1.0}}"` then `unset TEMP`; also added
+  third gate `LLAMA_IDX_K_RAW=1`, fixed wrapper `health()` to `curl -fsS`,
+  set all 10 profiles `DEVICE=ROCm0`, and removed stale bundle
+  `libmtmd.so.1` (deny `libmtmd` in `bench/tools/rocm_closure.py`).
+- **Smoke 2026-12-15:** all 10 llama-swap profiles text HTTP 200 sequentially
+  (plus GemmaE4B reload), real image requests through llama-swap on HIP 200
+  (QwenVisionShort returned "pattern"; GemmaE4B image prompt exercised image
+  tokens, 8-token cap went to reasoning). QwenCasual logged non-fatal stale
+  slot restore fallback; QwenVision logged 248 MiB mmproj warmup alloc warning
+  yet loaded/served. Remaining CHECKLIST §1: near-200K prompt smoke and
+  `--fit` smoke/RCA. Machine backups pre-fix in `/tmp/opencode/`.
