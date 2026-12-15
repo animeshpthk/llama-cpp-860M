@@ -1,16 +1,18 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 23:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 00:05**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
-Task 0 closed null; A1b accepted, replay CI green, charts linear/zero-origin,
-docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+pp2048 d0 vs d16K profile recorded and sparse-tile threshold candidate added to
+CHECKLIST §9; next task is §2 multimodal optimizations; Task 0 closed null;
+A1b accepted, replay CI green, charts linear/zero-origin, docs audit applied;
+no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 23:45 IST
+## Compaction block — 2026-12-16 00:05 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -30,9 +32,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state:** harness `main` clean/pushed at `bf920ce02` before this
-  handoff commit (longctx close `bf920ce02`, fit RCA `aa0cf4672`, Task 1
-  llama-swap fix `a3a789a2b`, Task 0 iter17 `122fae412`; prior A1b `526f1ea9f`,
+- **Git/state:** harness `main` clean/pushed at `c820fd877` before this
+  handoff commit (checklist §9 `c820fd877`, pp2048 profile `00b4a368b`,
+  longctx close `bf920ce02`, fit RCA `aa0cf4672`, Task 1 llama-swap fix
+  `a3a789a2b`, Task 0 iter17 `122fae412`; prior A1b `526f1ea9f`,
   replay-context fix `92b8860c6`, chart v3 `7e5cefa91`, docs audit `375fbb4a9`);
   measured worktree `llama-fork-dual` branch `iter16-a1b` at `89504443d`
   (clean; production `4245fa2a5`; dual build 10:12 + test target 15:32),
@@ -117,8 +120,24 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   225,280 QwenAgentLong, 262,144 GrootChat, 131,072 QwenChat; QwenAgentLong
   225,280 stays tight vs desktop GTT drift. Evidence
   `bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`.
-- **Next (CHECKLIST current task):** only §2 multimodal optimizations (D=72
-  tile attention, bf16-native encoder, image-token prefill). Task 1
+- **pp2048 0→16K profile (2026-12-16, commit `00b4a368b`; backlog §9):** fresh
+  `bench/run.py p prof-pp0-16k` traces at d0/d16K (sha `89504443d`, ROCm0,
+  shipped gates; raw `$BENCH_ROOT/results/runs/prof-pp0-16k/`). Steady pp
+  ubatch class medians d0 vs d16K: total 1240.7→1720.4 ms (+38.7 %);
+  **flash_attn 36.3→411.1 ms (+374.8, ~78 % of slowdown)**, indexer 2.5→27.4,
+  top-k 1.2→15.9, elemwise 241→286, matmul/gdn flat. Transition: dense
+  `flash_attn_ext_f16` = 181 ms/ub at n_kv 10240; at n_kv≈10752 selector flips
+  to sparse `flash_attn_tile` (378 tile + 10.6 combine + 2.2 mask→indices =
+  391 ms) then plateaus 405–412 through 20K. `top_k_radix_*` starts at
+  n_kv≈6144 (~4–13 ms/ub). Source `ggml/src/ggml-cuda/fattn.cu:1105-1125` /
+  RDNA3 heuristic `fattn.cu:387-396` (tuned on gfx908/gfx1100/gfx1201, not
+  RDNA3.5). Untested hypothesis: delay sparse tile on RDNA3.5 prefill until
+  true break-even -> ~80–100 ms/ub, ~5–6 % e2e at 16K, no 64K regression;
+  needs planner/prior-art then paired 16K+64K. Evidence
+  `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`.
+- **Next (CHECKLIST current task):** §2 multimodal optimizations (D=72 tile
+  attention, bf16-native encoder, image-token prefill). Backlog §9 holds the
+  prefill sparse-tile threshold candidate (planner/prior-art first). Task 1
   llama-swap is closed; everything else is the lower-priority backlog
   (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU). Run
   approved measurement matrices through the **tester subagent** only; never
@@ -205,12 +224,15 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   `-c`; `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`), and near-200K
   long-context smoke passed (`bench/results/LLAMA-SWAP-LONGCTX-2026-12-15.md`;
   max viable contexts 225,280 / 262,144 / 131,072, with QwenAgentLong 225,280
-  leaving 174.3 MiB GTT headroom at 111 MB baseline). **Only current CHECKLIST
-  task: §2 multimodal optimizations** (D=72 tile attention, bf16-native
-  encoder, image-token prefill). Backlog lower: §6/§7/§8/§10/§5; §11 misc
-  holds vLLM/SGLang, video/audio and NPU. Remember: the approved matrix is run
-  by the `tester` subagent alone; `tuning-loop`/`pr-gate` are the current skill
-  names; never call `vision_describe_image`.
+  leaving 174.3 MiB GTT headroom at 111 MB baseline). **Current CHECKLIST task:
+  §2 multimodal optimizations** (D=72 tile attention, bf16-native encoder,
+  image-token prefill). Prefill 0→16K profile is recorded
+  (`bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`): sparse tile switch at
+  n_kv≈10752 accounts for ~78 % of the d0→d16K slowdown; backlog §9 holds the
+  untested ~5–6 % 16K threshold hypothesis. Backlog lower: §6/§7/§8/§10/§5;
+  §11 misc holds vLLM/SGLang, video/audio and NPU. Remember: the approved
+  matrix is run by the `tester` subagent alone; `tuning-loop`/`pr-gate` are
+  the current skill names; never call `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh
