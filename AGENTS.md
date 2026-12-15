@@ -147,8 +147,11 @@ Do **not** invent a benchmark script per question. That is how we ended up with
    - Corpus: `bench/results/corpus-large.txt` (never trained on), recorded seed,
      the same sample on both arms. CI can only build — a lavapipe tiny-model run
      is a smoke test, not the gate.
-2. **No `--fit` on ROCm here.** `hipMemGetInfo` on this APU reports the full
-   22.35 GiB free while >21 GiB is in use. Size `-c` explicitly from sysfs GTT.
+2. **No `--fit` on ROCm here.** The serving profiles pass `-ot`
+   (`tensor_buft_overrides`), which makes fit abort and fall back to no
+   adjustment. Size `-c` explicitly and read sysfs GTT (`mem_info_gtt_used`)
+   for headroom; `hipMemGetInfo` runs optimistic vs sysfs under load (evidence
+   `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`).
 3. **Prefill metric is not TTFT.** `prompt_per_second` excludes tokenization,
    queueing, HTTP and checkpoint restore. Say "prefill", not "TTFT".
    **Headline shape is `pp2048`** at depth, with `tg128` for decode. `pp512`

@@ -1358,3 +1358,46 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   slot restore fallback; QwenVision logged 248 MiB mmproj warmup alloc warning
   yet loaded/served. Remaining CHECKLIST §1: near-200K prompt smoke and
   `--fit` smoke/RCA. Machine backups pre-fix in `/tmp/opencode/`.
+
+## 2026-12-15 (late) — llama-swap `--fit` smoke/RCA closed; hand-sized flags kept
+
+- **Fit as-is without `-ot`/`-c` (`-lm mmap -lzm on`)** on Qwen4-35B-A3B IQ4_XS:
+  `llama-fit-params --fit on --fit-target 512` chose `-c 207872 -ngl -1` (no
+  `-ot`) from `n_ctx_train 1048576`; projection 22,228 MiB use / 513 MiB free.
+  Actual server load with those args: 21.1 s, health 200, `n_ctx_slot 207872`,
+  peak GTT 22,360.98 MiB, incremental 22,233.57 MiB -> **+5.57 MiB (+0.025 %)
+  overshoot** vs projection; sysfs headroom 527.20 MiB vs 512 target. Host
+  `VmHWM` 19,775.3 MiB under MemoryMax=27G.
+- **`-ot` abort**: `llama-fit-params` with `-ot per_layer_token_embd=CPU -c
+  225280` exits 1 (`model_params::tensor_buft_overrides already set by user,
+  abort`; fit.cpp:571 / common.cpp:1720, same array is scratch). Server
+  `--fit on` with exact QwenAgentLong flags logs the warning and continues as
+  a no-op with hand-sized flags: health 200, `n_ctx_slot 225280`, peak GTT
+  22,884.48 MiB / 22.348 GiB, headroom only 3.70 MiB at a 366 MB desktop GTT
+  baseline (211 MiB at 133 MB baseline). Fit never changes explicit `-c`.
+- **UMA memory reporting corrected**: under cross-process GTT occupancy,
+  `hipMemGetInfo` does see the load. GrootChat 4096 (~11.25 GiB used, sysfs
+  free 11,662.82 MiB): fit reported `using device` 11,884 MiB / breakdown
+  11,741 MiB (+221.18/+78.18 MiB optimistic vs sysfs). QwenChat 131072 (~21.35
+  GiB used, sysfs free 1,533.30 MiB): fit reported 1,724 / 1,581 MiB
+  (+190.70/+47.70 MiB optimistic) and tiny fit still returned no changes.
+  The old blanket "`hipMemGetInfo` reports the full 22.35 GiB free while in
+  use" note was not reproduced; real optimism is ~0.05–0.22 GiB and sysfs
+  `mem_info_gtt_used` remains ground truth. Source: non-HIP UMA
+  `/proc/meminfo` fallback is compile-disabled on HIP
+  (`ggml-cuda.cu:3376`), but raw `hipMemGetInfo` subtracts GTT use here.
+- **mmproj/spec accounting**: GemmaE4BChat adds mmproj worst-case 1,101.80 MiB
+  (1,091.41 ROCm0 + 10.40 CPU) to `fit_params_target`, giving margin `>=2115
+  MiB` (1024 base + 1091.41 GPU); fit projected 2970 MiB, actual incremental
+  4,387.29 MiB (mmproj runtime + draft). External draft model measurement
+  fails (`Gemma4Assistant requires ctx_other to be set`) and logs "fitting
+  without it" then success fallback. GrootChat shared-model MTP extra context
+  measured at `n_ctx 262144`: main 16,909 + MTP context+compute 812 = 17,721
+  MiB projected; actual incremental 17,936.59 MiB (+215.6 MiB / +1.2 %);
+  margin `>=1024 MiB` logged. No ROCm errors; both served 200.
+- **Decision**: keep wrapper `--fit off` on ROCm and hand-sized `-c`; no
+  fit-pass code change for llama-swap. Optional upstreamable fit fixes:
+  preserve user `-ot` while appending fit overrides, fix external-draft
+  `ctx_other` measurement fallback, optionally use sysfs GTT for HIP UMA.
+  Evidence: `bench/results/LLAMA-SWAP-FIT-2026-12-15.md`; raw artifacts
+  ephemeral under `/tmp/opencode/fit-smoke/` and `/tmp/opencode/fit-smoke2/`.

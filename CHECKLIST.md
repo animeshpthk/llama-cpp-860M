@@ -21,20 +21,18 @@ Done 2026-12-15: HIP crash root cause fixed (`TEMP` env collision; config uses
 image requests work via llama-swap on HIP. Evidence:
 `bench/results/LLAMA-SWAP-HIP-2026-12-15.md`.
 
+Done 2026-12-15: `--fit` smoke/RCA closed — fit works accurately without `-ot`
+and `-c` (Qwen4 chose `-c 207872`, +5.6 MiB incremental error), but aborts
+(server warning + no-op) on the profiles' `-ot`; decision is to keep hand-sized
+`-c` and wrapper `--fit off` on ROCm. Evidence:
+`bench/results/LLAMA-SWAP-FIT-2026-12-15.md`.
+
 - [ ] **Long context works on HIP:** profiles load/serve on HIP at
       `QwenAgentLong` (`-c 225280`, `-ub 256`, q8_0 KV) and `GrootChat` (`-c
       262144`, bf16 KV) — already smoke-tested with a short prompt. Still run
       one prompt near 200K and decode a few tokens under `MemoryMax=27G` with
       sysfs GTT headroom, and record maximum viable context + exact flags. No
       timing matrix needed at this size.
-- [ ] **`--fit` smoke, testing and root-cause analysis (long context):** run
-      the long-context profiles with `--fit on` (wrapper currently forces it off
-      on ROCm) and capture fit logs, projected-vs-actual GTT, abort/skip
-      behavior. RCA the UMA `hipMemGetInfo` over-report (22.35 GiB "free" while
-      in use), the `-ot` `tensor_buft_overrides` abort, fit-target and
-      mmproj/spec-draft extra-context accounting; compare with sysfs
-      `mem_info_gtt_used`. Decide whether the fix is in the fit pass or
-      hand-sized flags, and record the evidence.
 
 ### 2. Multimodal optimizations (mmproj, formerly §4)
 
@@ -60,11 +58,6 @@ image requests work via llama-swap on HIP. Evidence:
       verify it loads in this tree before planning. Q4_K is covered by `_fq`
       stage 2; `#34122` (producer-side q8_1) is a no-op on Qwen4 but real on
       gemma4 — candidate once a serving model is fixed.
-- [ ] **`--fit` is dead in practice, twice over** (trigger: multi-slot serving):
-      (a) it aborts whenever `-ot` is set (serving passes
-      `-ot per_layer_token_embd=CPU`), so contexts are hand-tuned, not fitted;
-      (b) on UMA `hipMemGetInfo` reports 22.35 GiB free while most is in use;
-      fix = honour `-ot` in the fit pass and read `mem_info_gtt_used` in sysfs.
 
 ### 7. Harness and tooling
 
