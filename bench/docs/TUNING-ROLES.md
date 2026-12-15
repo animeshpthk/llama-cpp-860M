@@ -72,9 +72,11 @@ following hold, and the reason is written down in the plan and the evidence:
 
 Why: once speed is capped the remaining levers are capacity and launches, and a
 neutral patch that returns memory is a free win carried at the cost of one gate and
-one rebase. The A1 case (2026-12-14) is the worked example: ~1.5 % speed, but it
-stops reserving a whole-cache f16 K/V scratch that is **~0.9 serving slots at any
-depth** (336 MB at 16K vs 360 MB/slot; 1.34 GB at 64K vs 1.44 GB/slot).
+one rebase. Capacity claims must be measured, not projected: A1 (2026-12-14) was
+originally cited here for a reserved whole-cache f16 K/V scratch, but 128K GTT
+sampling refuted the all-layers figure and the saving fell below sampler noise;
+the memory claim was withdrawn (`bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md`).
+A1 was carried on bit-exactness plus removed conversion work, not capacity.
 
 This is an **exception with conditions**, not a lower bar: a patch that merely
 fails to win, without being bit-exact, without removing work, or without returning

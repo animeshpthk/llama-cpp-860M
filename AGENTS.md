@@ -58,6 +58,10 @@ must never be parked "somewhere so we do not lose it".
   (1-based), matching `patches/manifest.tsv` and `STACK.md`; merged patches live
   only in `bench/docs/UPSTREAMED.md`. A patch list/count in prose must match
   `patches/series` and `patches/manifest.tsv`.
+- **Doc drift:** run `python3 bench/tools/check_docs.py` after editing
+  `README.md`, `BENCHMARKS.md`, `STACK.md` or the patch list; it checks the
+  README headline/tables against `BENCHMARKS.md` and the payload list against
+  `patches/series` + `patches/manifest.tsv`.
 - **One guard/profile:** every published measurement uses the `gpu-first` TuneD
   profile (`platform_profile=performance`, 65 W ceiling, CPU boost capped at
   3.5 GHz) and `MemoryMax=27G` (`systemd-run --user --scope`). `bench/host/README.md`

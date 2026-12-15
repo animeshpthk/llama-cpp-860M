@@ -1177,7 +1177,8 @@ reason Vulkan prefill at 128K is +46.9 % over upstream.
 
 - **Upstream moved.** Our Vulkan dequant+transpose patch merged (`51071835c`,
   PR #34371) and was dropped from the series; dense tile-quant (`fe1563f36`) is
-  now upstream, so patch 9 `hip-fa-sparse-quant-kv` shrank to the sparse-only
+  now upstream, so entry 8 `hip-fa-sparse-quant-kv` (numbered 9 at the time, before A1b
+  became entry 9) shrank to the sparse-only
   delta (5 files, +169/-18); #34513 moved `flash_attn_combine_results` to
   `fattn.cu`, so 4 of `hip-sparse-tile-rdna`'s 9 commits were re-applied there
   (same 27 hunks, +335/-224). Series rebased to `fork-dual` `bb24a6211` (16

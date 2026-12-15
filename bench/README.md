@@ -31,7 +31,7 @@ bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefi
 bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --tg traces decode)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
-bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V]   # KLD gate
+bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--ub N]   # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-shaped PPL
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
                                     # multi-stream server: N concurrent requests per rep
@@ -148,6 +148,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |
+| `tools/check_docs.py` | doc-drift check: README headline values vs BENCHMARKS.md, patch list vs series/manifest/STACK |
 | `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |
 | `igpu_update.sh` | rebuild the `igpu` branch (thin gate) |
 | `tools/igpu_release.py` | release checklist: dual vs single, ops, PPL, verdict |

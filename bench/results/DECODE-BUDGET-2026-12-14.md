@@ -120,15 +120,21 @@ AGENTS.md — verify with one RSS measurement before either claim is kept).
 | on-disk footprint | 20.27 GiB | ~10.7 GiB | ~38 GiB |
 
 So even bf16 is ~0.03 % of any NVMe's bandwidth: **throughput never binds here.**
-What the format changes is footprint and therefore the page-cache hit rate, and
-random-access latency is what the measured 43–54 µs per gather call is made of
-(`k_get_rows` 0.86 ms + `dequantize_block_q8_0_f16` 1.07 ms ≈ 1.9 ms/token, 4.3 %
-at 16K decode). At ~0.66 µs per row the rows are mostly cache-resident today.
+What the format changes is footprint and therefore the page-cache hit rate.
+
+**Correction (2026-12-16).** This document originally attributed
+`k_get_rows` (0.86 ms) + `dequantize_block_q8_0_f16` (1.07 ms) ≈ 1.9 ms/token
+(4.3 % at 16K) to the PLE engram. That attribution was wrong: the iter14 decode
+trace and call-chain attribution assign the 20 `k_get_rows` calls/token to the
+QSA indexer's K gather (`TUNING-EVIDENCE-iter16.md`, A1b) and the 20
+`dequantize_block_q8_0_f16` calls/token to the sparse tile's listed rows
+(`TUNING-PLAN-iter14.md`, A1); no kernel name in the trace identifies the PLE
+reader. **Do not quote the 1.9 ms/token / 4.3 % engram figure.**
 
 Consequences:
 
-- The engram costs **~4.3 % of decode in latency**, not bandwidth and not RAM. It
-  is the last thing to touch, and only if it is measurably missing cache.
+- The engram's decode cost is not separately identified in the kernel trace; the
+  4.3 % figure was the indexer K gather plus sparse-tile listed-row conversion.
 - **bf16 is affordable** (0.03 % of disk bandwidth) — it is a quality upgrade with
   a disk-footprint cost, not a speed trade.
 - Re-quantizing it does **not** buy PPL/ubatch headroom; the `-ub 512` rule rests

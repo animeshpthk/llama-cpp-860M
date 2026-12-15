@@ -6,9 +6,9 @@ the q8_0 blocks in the tile itself pay, and does it free memory?
 
 **Answer.** It pays a little, consistently, and is bit-exact: **+1.9–2.5 % at 8K,
 +1.1–1.4 % at 16K, +1.2–1.4 % at 64K** (two pairings × three order-reversed
-rounds). It does **not** deliver a measurable memory saving. Shipped as patch 9 on
-the owner's "consistent up, work removed, bit-exact" rule; the memory claim is
-withdrawn. Evidence: `TUNING-EVIDENCE-iter14.md` (36 arms + stages, 500 lines).
+rounds). It does **not** deliver a measurable memory saving. Shipped as series entry 8
+(numbered patch 9 at the time) on the owner's "consistent up, work removed,
+bit-exact" rule; the memory claim is withdrawn. Evidence: `TUNING-EVIDENCE-iter14.md` (36 arms + stages, 500 lines).
 
 ## Speed (decode `tg128`, `-r 5`, three order-reversed rounds)
 
@@ -73,7 +73,7 @@ exit.
 
 ## Verdict
 
-**Accept and ship as patch 9.** Consistent small win, bit-exact, 20 conversions/token
+**Accept and ship as series entry 8.** Consistent small win, bit-exact, 20 conversions/token
 removed. Not a capacity patch: the memory effect is below measurement resolution,
 so the ≥100 MB rule is neither met nor refuted — the acceptance rests on the speed
 + work removal, per the owner's earlier call. What it leaves on the decode side:

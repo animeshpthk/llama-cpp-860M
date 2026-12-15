@@ -1,4 +1,4 @@
-> **OUTCOME (2026-12-14): accepted and shipped as patch 9.** +1.9–2.5 % at 8K,
+> **OUTCOME (2026-12-14): accepted and shipped as series entry 8 (numbered patch 9 at the time).** +1.9–2.5 % at 8K,
 > +1.1–1.4 % at 16K, +1.2–1.4 % at 64K (36 arms, 3 reversed rounds, 2 pairings);
 > bit-exact (`ppl --ub 1` identical); the conversion is gone (2560 -> 0). Memory
 > saving not demonstrated (below the sampler's noise). The 128K +6.4 % in r1 did
@@ -639,7 +639,7 @@ Re-rank from Step 0's table; do not improvise (loop contract: test → plan).
    **q4_0 KV** arm alone (halve the listed-row bytes; #33682 notes q4_0 has no row
    converter, so this needs the same loader work) — and it is a *KV-type* trade,
    gated at our q4_0 vs stock q4_0. If that is also null, stop the KV line.
-3. **A1 wins, A2 null.** Ship A1 as patch 9 (stage 1), then take #31234's stacked
+3. **A1 wins, A2 null.** Ship A1 as series entry 8 (stage 1), then take #31234's stacked
    follow-up (**quantize Q to int8 in shared memory + dp4a over q8_0/q4_0
    blocks**, the author reports tile −26 % geomean, q4_0 long-context +7–11 %)
    as an *arm*, and only if it ports without touching the FP16 path.
