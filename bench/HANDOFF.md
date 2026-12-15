@@ -66,11 +66,25 @@ contract (incl. the model-assignment note), `bench/docs/HISTORY.md` record,
   queued after overnight. Owner: cross-backend KLD drift is unavoidable (even
   Vulkan vs HIP has it); a new backend is judged cross-backend, not on the
   0.000000 same-binary gate.
-- **Upstreamability plan written (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`);
-  overnight order complete — stop.** Top of the plan: prepare `_fq` first, A1
-  after #32741, GDN chunk third; do-not-push list covers the external-author
-  patches. Next open area: §6 multi-stream serving (`run.py server` entry
-  exists), NPU §11 reference queued.
+- **Upstreamability plan (`results/UPSTREAMABILITY-PLAN-2026-12-15.md`);**
+  overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
+  GDN chunk third; do-not-push list covers the external-author patches.
+
+## Next move (scheduled 2026-12-15)
+
+- **A1b — CHECKLIST §1**: the indexer's K gather is F32-only by construction
+  (two `ggml_get_rows` per attention layer on the q8_0 indexer K cache, 1.07
+  ms/token at 16K, ~4.3 at 64K; the 8K→16K depth delta is 98 % this). Open
+  question: type-preserving block copy (34 B/row instead of 34 read + 512
+  write) or a row-index list in `lightning_indexer` — core `ggml`, own CPU
+  reference; needs its own plan before code.
+- **Automation windows today (Asia/Kolkata):** start 09:30; checkpoint/wind-down
+  11:25 if not done; resume 15:30 if still open. Workflow: read this file +
+  `CHECKLIST.md` §1, planner first (prior art, generic change only, test/KLD
+  shape), implement/review/test via `bench/run.py`, one owner, no PRs/comments
+  without owner approval; keep CHECKLIST a scratchpad.
+- Queued after A1b: §6 multi-stream serving (`run.py server` entry exists),
+  §11 NPU/Zest reference doc (`results/NPU-ZEST-REFERENCE-2026-12-15.md`).
 
 ## Trees
 
