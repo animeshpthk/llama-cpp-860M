@@ -1,11 +1,12 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 03:00**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 02:58**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 pp2048 d0 vs d16K profile recorded and sparse-tile threshold candidate added to
 CHECKLIST §3; iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock
-encode +2.78 %, clock-ramp harness fix) and kept experimental default-off;
+encode +2.78 %, clock-ramp harness fix) and kept experimental default-off; solid
+red 256×256 gives `Red` on both gates (upstream #34457 not reproduced here);
 Task 2 quality infrastructure is next actionable; Task 0 closed null; A1b
 accepted, replay CI green, charts linear/zero-origin, docs audit applied;
 no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
@@ -14,7 +15,7 @@ no benchmark/build job running. After a compaction read this, then `CHECKLIST.md
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 03:00 IST
+## Compaction block — 2026-12-16 02:58 IST
 
 - **iter18 / Task 1 BF16 mmproj — experimental, default-off (2026-12-16).**
   Plan/verdict/evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter18.md`.
@@ -36,7 +37,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   validate with 20–50 PIL synthetic known-ground-truth images temp=0 gate
   off/on scoring correctness; drop unless equal/better. Harness commit
   `c59f075c8`: `bench/mmproj.py --warmup-images/--clock-trace`, timestamped
-  `ClockSampler`, METHOD clock-ramp trap.
+  `ClockSampler`, METHOD clock-ramp trap. Quick upstream #34457 repro
+  (256×256 solid red `red256.png`, prompt `What is the dominant color... One
+  word.`, temp=0): both gate off (`i18-red256-off`) and gate on
+  (`i18-red256-on`, BF16 log confirmed) answer **Red**; reasoning text differs
+  only slightly — #34457 not reproduced on this tree.
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
   `patches/get-rows-raw-idx-k.patch` (3 commits, 16 files +397/−5,
@@ -55,10 +60,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state (2026-12-16 03:00):** harness `main` clean/pushed after this
-  docs commit (preceding harness `c59f075c8`; earlier same day checklist
-  renumbering `6fbd9b0a2`, clamping audit `6df023f9e`, pre-iter18 handoff
-  `54d60a42d`; older state in HISTORY). Measured worktree `llama-fork-dual` is
+- **Git/state (2026-12-16 02:58):** harness `main` clean/pushed after this
+  handoff commit (preceding iter18 evidence/docs `66ef1e19d`, harness
+  `c59f075c8`, same-day checklist renumbering `6fbd9b0a2`, clamping audit
+  `6df023f9e`, pre-iter18 handoff `54d60a42d`; older state in HISTORY).
+  Measured worktree `llama-fork-dual` is
   now branch `iter18-bf16-mmproj` at `784d22660` (clean; production
   `0e20ba4dd` + revise `784d22660`, test-only `e1bf075c3`; `build/bin` built at
   that tip) with baseline `iter16-a1b` at `89504443d` and baseline-dbg
@@ -240,8 +246,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 - **iter18 BF16 mmproj — experimental default-off.** Evidence
   `bench/results/TUNING-EVIDENCE-iter18.md`; greedy equality fails 4/4,
   warm encode +2.78 %, cold encode +4.33 % (ramp-limited), e2e <2 %; branch
-  `iter18-bf16-mmproj` kept for investigation only. Validate with synthetic
-  known-ground-truth images before drop/upstream.
+  `iter18-bf16-mmproj` kept for investigation only. Solid-red 256×256 check
+  answers Red on both gates (#34457 not reproduced here). Validate with
+  synthetic known-ground-truth images before drop/upstream.
 - **Next actionable: CHECKLIST task 2 (quality infrastructure)** — fix
   `run.py` KLD pair env inheritance so test side inherits gate env, then
   streaming log-softmax in `llama-perplexity` to unlock true 12K decode-path
