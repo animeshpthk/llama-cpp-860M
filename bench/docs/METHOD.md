@@ -208,6 +208,14 @@ traps below.
   spends 20 s loading then 70 s at 2.6 GHz reports a mean near 2.25 GHz. Compare
   the `sclk max` column across sessions; do not convert a mean-clock difference
   into a performance difference.
+- **The mmproj encode is short and starts on the clock ramp.** A single-image
+  `llama-mtmd-cli` process spends ~18–20 s loading, then the ~2.4 s encode starts
+  near 1.8–2.0 GHz and averages only ~2.3 GHz (the following decode reaches
+  ~2.9 GHz); cold single-image encode timing is noisy. For steady-state vision
+  encode use `bench/mmproj.py --warmup-images 1` (second image in the same
+  process, measured at ~2.97 GHz) and `--clock-trace` to verify the clocks.
+  Record `warmup_images` and the measured per-image encode value, not the
+  whole-process mean.
 - **A bundle must not contain the backend.** `LD_LIBRARY_PATH` is searched before
   the binary's `$ORIGIN` RPATH, so a copied `libggml-hip.so` in the bundle's
   `lib/` shadows a freshly built one and env gates look inert (measured

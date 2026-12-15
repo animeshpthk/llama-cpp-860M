@@ -144,7 +144,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
-| `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings |
+| `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |

@@ -150,13 +150,16 @@ def gpu_busy() -> list[str]:
 class ClockSampler(threading.Thread):
     """In-run sclk. Sampling after a run reads the idle clock and is useless."""
 
-    def __init__(self) -> None:
+    def __init__(self, interval: float = 0.5) -> None:
         super().__init__(daemon=True)
         self.stop_flag = threading.Event()
         self.samples: list[int] = []
+        self.sample_times: list[float] = []
+        self.interval = interval
 
     def run(self) -> None:
         while not self.stop_flag.is_set():
+            now = time.monotonic()
             try:
                 with open(SCLK_F) as f:
                     for line in f:
@@ -164,10 +167,11 @@ class ClockSampler(threading.Thread):
                             m = re.search(r"(\d+)Mhz", line)
                             if m:
                                 self.samples.append(int(m.group(1)))
+                                self.sample_times.append(now)
                             break
             except OSError:
                 pass
-            self.stop_flag.wait(0.5)
+            self.stop_flag.wait(self.interval)
 
     def result(self) -> str:
         if not self.samples:

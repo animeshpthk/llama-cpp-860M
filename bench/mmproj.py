@@ -38,6 +38,7 @@ carrying the mean parsed fields, flags, env and log path(s).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import statistics
@@ -84,19 +85,20 @@ def assert_idle() -> None:
             )
 
 
-def parse_timings(text: str) -> dict[str, float | int]:
+def parse_timings(text: str, warmup_images: int = 0) -> dict[str, float | int]:
     out: dict[str, float | int] = {}
     enc = [float(x) for x in re.findall(r"mtmd batch encoding done in\s+([0-9.]+)\s*ms", text)]
     if enc:
-        out["image_encode_ms"] = sum(enc)
+        out["image_batches"] = len(enc)
+        out["image_encode_ms"] = sum(enc[warmup_images:])
     dec = [
         float(x) for x in re.findall(r"image decoded \(batch \d+/\d+\) in\s+([0-9.]+)\s*ms", text)
     ]
     if dec:
-        out["image_decode_ms"] = sum(dec)
+        out["image_decode_ms"] = sum(dec[warmup_images:])
     toks = [int(x) for x in re.findall(r"n_tokens_batch\s*=\s*(\d+)", text)]
     if toks:
-        out["image_tokens"] = sum(toks)
+        out["image_tokens"] = sum(toks[warmup_images:])
     m = re.search(r"llama_perf_context_print:\s+load time\s*=\s*([0-9.]+)\s*ms", text)
     if m:
         out["load_ms"] = float(m.group(1))
@@ -155,18 +157,32 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=8, help="decode tokens (-n)")
     ap.add_argument("--ctx", type=int, default=8192, help="context size (-c)")
     ap.add_argument("--ub", type=int, default=0, help="ubatch (-ub); 0 = omit (binary default)")
+    ap.add_argument(
+        "--warmup-images",
+        type=int,
+        default=0,
+        metavar="N",
+        help="prepend N untimed copies of --image; report the last image's timings (hot path)",
+    )
     ap.add_argument("--dev", default="ROCm0", help="backend device")
     ap.add_argument("--env", action="append", metavar="K=V")
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--host", action="store_true", help="no ROCm: run the binary directly")
     ap.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
     ap.add_argument("--bundle", action="store_true", help="force the bundle")
+    ap.add_argument(
+        "--clock-trace",
+        action="store_true",
+        help="write timestamped 0.1s sclk samples to clock-trace-<shape>.json",
+    )
     ap.add_argument("--note", default="")
     args, extra = ap.parse_known_args()
     if extra and extra[0] == "--":
         extra = extra[1:]
     if args.reps < 1:
         die("--reps must be >= 1")
+    if args.warmup_images < 0:
+        die("--warmup-images must be >= 0")
 
     assert_idle()
     d = run_dir(args.tag)
@@ -203,21 +219,32 @@ def main() -> None:
     ]
     if args.ub > 0:
         argv += ["-ub", str(args.ub)]
-    argv += ["--image", args.image, *extra]
+    for _ in range(args.warmup_images + 1):
+        argv += ["--image", args.image]
+    argv += extra
     runtime = runtime_of(args)
     extra_env = list(args.env or [])
     reps_data: list[dict[str, float | int]] = []
     log_paths: list[str] = []
-    sampler = ClockSampler()
+    rep_windows: list[dict[str, float | str]] = []
+    sampler = ClockSampler(interval=0.1 if args.clock_trace else 0.5)
     sampler.start()
     try:
         for rep in range(1, args.reps + 1):
             log = os.path.join(d, f"mmproj-{shape}-r{rep}.log")
             log_paths.append(log)
+            t0 = time.monotonic()
             rc = execute(log, argv, runtime=runtime, extra_env=extra_env, timeout=TIMEOUT_S)
+            t1 = time.monotonic()
             if rc != 0:
                 die(f"llama-mtmd-cli failed rc={rc}, see {log}")
-            parsed = parse_timings(Path(log).read_text(errors="ignore"))
+            rep_windows.append({"rep": rep, "start": t0, "end": t1, "log": log})
+            parsed = parse_timings(Path(log).read_text(errors="ignore"), args.warmup_images)
+            if args.warmup_images and parsed.get("image_batches", 0) < args.warmup_images + 1:
+                die(
+                    f"expected at least {args.warmup_images + 1} image encode batches, "
+                    f"parsed {parsed.get('image_batches', 0)} from {log}"
+                )
             if "image_encode_ms" not in parsed and "total_ms" not in parsed:
                 die(f"no llama_perf_context_print/image timings parsed from {log}")
             reps_data.append(parsed)
@@ -239,6 +266,24 @@ def main() -> None:
         sampler.stop_flag.set()
         sampler.join(timeout=2)
 
+    if args.clock_trace:
+        trace_path = os.path.join(d, f"clock-trace-{shape}.json")
+        with open(trace_path, "w") as f:
+            json.dump(
+                {
+                    "tag": args.tag,
+                    "shape": shape,
+                    "interval_s": sampler.interval,
+                    "samples": [
+                        {"t": t, "mhz": mhz}
+                        for t, mhz in zip(sampler.sample_times, sampler.samples, strict=True)
+                    ],
+                    "reps": rep_windows,
+                },
+                f,
+            )
+        print(f"{args.tag} clock trace: {trace_path}", flush=True)
+
     def mean_of(key: str):
         vals = [float(r[key]) for r in reps_data if key in r]
         return statistics.mean(vals) if vals else None
@@ -251,6 +296,7 @@ def main() -> None:
     fields = (
         "image_tokens",
         "image_encode_ms",
+        "image_batches",
         "image_decode_ms",
         "prompt_eval_ms",
         "prompt_eval_tokens",
@@ -268,6 +314,7 @@ def main() -> None:
     parsed_note = " ".join(f"{k}={fmt(means[k])}" for k in fields if means[k] is not None)
     flags = (
         f"dev={args.dev} n={args.n} ctx={args.ctx} ub={args.ub} "
+        f"warmup_images={args.warmup_images} "
         f"prompt={args.prompt!r} image={args.image} mmproj={args.mmproj} "
         f"extra={' '.join(extra) if extra else 'none'} "
         f"env={','.join(extra_env) if extra_env else 'none'} "
