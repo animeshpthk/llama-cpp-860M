@@ -1,4 +1,4 @@
-From 7cbcfb1fec1f98dfafa07efd5b306b207a6479fc Mon Sep 17 00:00:00 2001
+From 8f920114a16bc1806e98e78e1dfcb9e787ebd27c Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 23:07:28 +0530
 Subject: [PATCH] HIP: read q8_0 K/V in the sparse tile on RDNA3.5 (decode)

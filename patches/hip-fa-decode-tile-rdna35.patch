@@ -1,4 +1,4 @@
-From 25dad83358264094e1e900a521a79a2489940657 Mon Sep 17 00:00:00 2001
+From 01213a9e7808af19e026c9dd060c0bd94651fb9a Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 22:33:28 +0530
 Subject: [PATCH] HIP: use the sparse tile for quantized decode on RDNA3.5 at
@@ -20,10 +20,10 @@ RDNA3.5; other parts keep 12.
  1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index b6e82e4bd..82f45d903 100644
+index 3c7c9c3b5..75199b275 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -1108,7 +1108,18 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+@@ -1112,7 +1112,18 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
      const bool quantized_kv = ggml_is_quantized(K->type) || ggml_is_quantized(V->type);
      const bool fast_convert = ggml_is_contiguously_allocated(K) && ggml_is_contiguously_allocated(V) &&
          (!GGML_CUDA_CC_IS_RDNA(cc) || n_kv >= 8192);

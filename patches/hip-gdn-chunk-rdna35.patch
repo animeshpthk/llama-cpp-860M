@@ -1,4 +1,4 @@
-From 13f0069ab06bd1e650cd784f0a7a4fc80cbf9e81 Mon Sep 17 00:00:00 2001
+From c3de103340b5a31011b9fcfd52250a520ea30cb6 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:04:02 +0530
 Subject: [PATCH] hip: chunked gated delta net prefill for RDNA3.5

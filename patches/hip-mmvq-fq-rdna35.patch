@@ -1,4 +1,4 @@
-From 4897c2daf943c53e4260081db8b8ce8d94ae4c3b Mon Sep 17 00:00:00 2001
+From 62fce26a0a6a08770b2695ac1188a8096626d8cf Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 13:46:41 +0530
 Subject: [PATCH] HIP: quantize the matvec activation in the kernel on RDNA3.5
@@ -962,17 +962,18 @@ index 000000000..17da3caec
 +bool ggml_cuda_mul_mat_vec_q_fq(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1,
 +    const ggml_tensor * ids, ggml_tensor * dst, const ggml_cuda_mm_fusion_args_host * fusion);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 1b128aed8..7fa1248c6 100644
+index 6271e8515..4dbe5bfb5 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1,5 +1,6 @@
+@@ -6,6 +6,7 @@
+ #include "common-math.cuh"
  #include "mmvq.cuh"
  #include "convert.cuh"
 +#include "mmvq-fq.cuh"
  #include "quantize.cuh"
  #include "fusion.cuh"
  #include "unary.cuh"
-@@ -1721,6 +1722,12 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1748,6 +1749,12 @@ void ggml_cuda_mul_mat_vec_q(
          }
      }
  
@@ -986,10 +987,10 @@ index 1b128aed8..7fa1248c6 100644
      // [TAG_CONVERT_SCRATCH] the producer of src1 may have written the q8_1 rows already
      const void * src1_q8_1_d = ggml_cuda_convert_lookup(ctx, src1, GGML_TYPE_Q8_1);
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 1eb007383..57fdca0f7 100644
+index 4d834e417..534f7557b 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -14884,6 +14884,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -14941,6 +14941,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
          }
      }
  

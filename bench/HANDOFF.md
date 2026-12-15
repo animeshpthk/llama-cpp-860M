@@ -55,9 +55,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   branch `iter16-a1b` at `89504443d` (A1b production `699cb10cf`+`4245fa2a5`,
   test-only perf dedupe `89504443d`; both trees clean). Patch files: the
   9-patch series applies cleanly on current upstream/master `603610e1d6`
-  (19 commits, `igpu rebase check` replay passes after refreshing
-  `hip-gdn-chunk-rdna35.patch` + `hip-fa-sparse-quant-kv.patch` context for
-  upstream common.cuh split #34725 and new FA tests). Backups: `fork-dual-old`
+  (19 commits; replay verified in a fresh no-local clone after refreshing
+  patches 5–9 context for upstream common.cuh split #34725, new FA tests and
+  cumulative test-file shifts). Backups: `fork-dual-old`
   (`fb7c8e979`), `fork-dual-p9` (`6f7fab1cc`). The Vulkan dequant+transpose
   patch merged upstream (`51071835c`, `UPSTREAMED.md`) and is gone from the
   series; dense tile-quant (`fe1563f36`) is upstream, so **patch 9
