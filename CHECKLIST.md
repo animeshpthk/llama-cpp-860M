@@ -9,16 +9,10 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 
 Priority order: the **current tasks** at the top come first. Backlog sections
 keep their stable numbers for older references (old `§1`/`§3`/`§4` were folded
-into current tasks 0–2, old `§2` is retired, `§9` is unused — see
-`bench/docs/HISTORY.md`).
+into current tasks 1–2; task 0 library knobs closed null in iter17, old `§2` is
+retired, `§9` is unused — see `bench/docs/HISTORY.md`).
 
 ## Current tasks — priority order
-
-### 0. Check library tuning (formerly §3)
-
-- [ ] **Library knobs** (cheap, no build): rocBLAS/Tensile is a sizeable
-      prefill slice at `-ub 512`. A/B `ROCBLAS_USE_HIPBLASLT=1`,
-      `GGML_CUDA_FORCE_CUBLAS=1`, `GPU_MAX_HW_QUEUES`.
 
 ### 1. Get our build working with llama-swap
 

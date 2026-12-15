@@ -1,13 +1,14 @@
 # HANDOFF — current state
 
-Updated **2026-12-15 17:30**. A1b accepted, replay CI green, charts linear/zero-origin,
-and docs audit applied; no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
+Updated **2026-12-15 18:20**. Task 0 library knobs closed null/inert (iter17);
+A1b accepted, replay CI green, charts linear/zero-origin, docs audit applied;
+no benchmark/build job running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-15 17:30 IST
+## Compaction block — 2026-12-15 18:20 IST
 
 - **A1b / iter16 COMPLETE — accepted and shipped in the series.** Plan/verdict/
   evidence: `bench/results/TUNING-{PLAN,VERDICT,EVIDENCE}-iter16.md`; patch
@@ -51,14 +52,19 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   guard/profile/27G/KLD-cap/paths unified; `suite.cfg1215r5.json` snapshot
   added; tracked `peak_ops*` binaries removed; `uv.lock` still pending (PyPI
   unreachable, documented in `bench/charts/README.md`).
-- **Next (CHECKLIST current tasks, in order):** 0 library tuning knobs;
-  1 fork-dual build working in llama-swap — root-cause HIP OOM crashes across
-  Qwen/Gemma profiles, smoke every model/profile with all 3 shipped gates,
-  multimodality works in HIP (mmproj offload/`llama-server`), long context
-  works on HIP (200K+ load/fit/run), and `--fit` smoke/testing + root-cause
-  analysis; 2 multimodal optimizations (D=72 tile attention, bf16-native
-  encoder, image-token prefill). Everything else is in the lower-priority
-  backlog (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
+- **Task 0 library knobs CLOSED null/inert** (`TUNING-EVIDENCE-iter17.md`):
+  `ROCBLAS_USE_HIPBLASLT=1` −0.03 % paired and no env literal in rocBLAS 5.8;
+  `GPU_MAX_HW_QUEUES=1` −0.39 %, `=8` +0.85 % (only one direction ≥1 %, above
+  max 4) -> keep default 4; `GGML_CUDA_FORCE_CUBLAS` compile-time only (env
+  inert, no build). No suite/config change.
+- **Next (CHECKLIST current tasks, in order):** 1 fork-dual build working in
+  llama-swap — root-cause HIP OOM crashes across Qwen/Gemma profiles, smoke
+  every model/profile with all 3 shipped gates, multimodality works in HIP
+  (mmproj offload/`llama-server`), long context works on HIP (200K+
+  load/fit/run), and `--fit` smoke/testing + root-cause analysis; 2 multimodal
+  optimizations (D=72 tile attention, bf16-native encoder, image-token
+  prefill). Everything else is in the lower-priority backlog
+  (§6/§7/§8/§10/§5; §11 misc with vLLM/SGLang, video/audio and NPU).
   Run approved measurement matrices through the **tester subagent** only; never
   call `vision_describe_image` (native vision via `read` instead).
 
@@ -137,15 +143,16 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   +2.3 % kernel rate), 8K no regression, prefill +1 %, KLD/PPL exact, Vulkan
   fallback clean. Optional Vulkan stage 2 (raw shader) is not started and
   needs its own op pre-gate.
-- **Current tasks (priority order):** (0) check library tuning knobs; (1) get
-  fork-dual build working with llama-swap — root-cause HIP OOM crashes across
-  Qwen/Gemma profiles, smoke all models/profiles, multimodality works in HIP,
-  long context works on HIP (200K+ load/fit/run), and `--fit` smoke/testing +
-  root-cause analysis; (2) multimodal optimizations (D=72 tile attention,
-  bf16-native encoder, image-token prefill). Everything else is lower-priority
-  backlog; §11 misc holds vLLM/SGLang, video/audio and NPU. Remember: the
-  approved matrix is run by the `tester` subagent alone; `tuning-loop`/`pr-gate`
-  are the current skill names; never call `vision_describe_image`.
+- **Current tasks (priority order):** (0 closed null, iter17) check library
+  tuning knobs; (1) get fork-dual build working with llama-swap — root-cause
+  HIP OOM crashes across Qwen/Gemma profiles, smoke all models/profiles,
+  multimodality works in HIP, long context works on HIP (200K+ load/fit/run),
+  and `--fit` smoke/testing + root-cause analysis; (2) multimodal optimizations
+  (D=72 tile attention, bf16-native encoder, image-token prefill). Everything
+  else is lower-priority backlog; §11 misc holds vLLM/SGLang, video/audio and
+  NPU. Remember: the approved matrix is run by the `tester` subagent alone;
+  `tuning-loop`/`pr-gate` are the current skill names; never call
+  `vision_describe_image`.
 - **Bench refresh:** published `cfg1215r5` is the pre-A1b baseline; the next
   `run.py suite` refresh measures the 3-gate shipped config and should update
   `BENCHMARKS.md`, headline `README.md` and the `bench/charts` SVGs (use fresh

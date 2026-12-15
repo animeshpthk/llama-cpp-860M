@@ -1316,3 +1316,19 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `peak_ops_hip` binaries untracked, and skill/agent alignment (`vk-tuning-loop`/`vk-pr-gate` renamed
   `tuning-loop`/`pr-gate`; acceptance criteria point to TUNING-ROLES; tester
   preflight includes `llama-server`/`llama-mtmd-cli`).
+
+## 2026-12-15 (later) — iter17 library knobs closed null/inert
+
+- CHECKLIST task 0 (formerly §3): runtime knob screen on `iter16-a1b` at
+  `89504443d`, HIP `pp2048` with shipped gates fixed, order-reversed A/B/B/A at
+  depth 0, `-r 5` (`bench/results/TUNING-EVIDENCE-iter17.md`,
+  `TUNING-PLAN-iter17.md`).
+- `ROCBLAS_USE_HIPBLASLT=1`: −0.03 % mean paired (no literal in rocBLAS 5.8 /
+  hipBLAS; bundle has no hipBLASLt) -> inert. `GPU_MAX_HW_QUEUES=1`:
+  −0.39 % (consistent slight loss); `=2`/`=8` screen null; `=8` mean +0.85 %
+  but only one direction ≥1 % and above the documented max 4 -> rejected.
+  `GGML_CUDA_FORCE_CUBLAS` is compile-time CMake only, not an env knob; env arm
+  inert, no separate build made.
+- No 16K/64K/decode confirmation needed (pre-registered stop), no config or
+  suite env change; CHECKLIST task 0 removed; next task is llama-swap
+  integration.
