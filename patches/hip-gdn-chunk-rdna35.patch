@@ -1,4 +1,4 @@
-From 287ddbbf7cc5692a6a22b44f7467b65ee8bf1296 Mon Sep 17 00:00:00 2001
+From 13f0069ab06bd1e650cd784f0a7a4fc80cbf9e81 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:04:02 +0530
 Subject: [PATCH] hip: chunked gated delta net prefill for RDNA3.5
@@ -25,23 +25,25 @@ of LDS admit one block per CU, so the value only constrains registers, and 5-6
 measure 25-40% slower on gfx1152 (codegen, not scratch - verified 0 private
 segment at 4/6/8).
 ---
- ggml/src/ggml-cuda/gated-delta-net-chunk.cu  | 664 +++++++++++++++++++
+ ggml/src/ggml-cuda/gated-delta-net-chunk.cu  | 666 +++++++++++++++++++
  ggml/src/ggml-cuda/gated-delta-net-chunk.cuh |  31 +
  ggml/src/ggml-cuda/gated_delta_net.cu        |   6 +
  tests/test-backend-ops.cpp                   |   7 +
- 4 files changed, 708 insertions(+)
+ 4 files changed, 710 insertions(+)
  create mode 100644 ggml/src/ggml-cuda/gated-delta-net-chunk.cu
  create mode 100644 ggml/src/ggml-cuda/gated-delta-net-chunk.cuh
 
 diff --git a/ggml/src/ggml-cuda/gated-delta-net-chunk.cu b/ggml/src/ggml-cuda/gated-delta-net-chunk.cu
 new file mode 100644
-index 000000000..41266d739
+index 000000000..5e06e776f
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/gated-delta-net-chunk.cu
-@@ -0,0 +1,664 @@
+@@ -0,0 +1,666 @@
 +#include "gated_delta_net.cuh"
 +#include "gated-delta-net-chunk.cuh"
 +#include "ggml-cuda/common.cuh"
++#include "ggml-cuda/common-context.cuh"
++#include "ggml-cuda/common-reduce.cuh"
 +#include "unary.cuh"
 +
 +#include <cstdint>
@@ -741,17 +743,17 @@ index 000000000..6f8956e61
 +}
 +#endif // defined(GGML_USE_HIP)
 diff --git a/ggml/src/ggml-cuda/gated_delta_net.cu b/ggml/src/ggml-cuda/gated_delta_net.cu
-index 521834ff6..e2daf0684 100644
+index 5bf983a7b..b5b440894 100644
 --- a/ggml/src/ggml-cuda/gated_delta_net.cu
 +++ b/ggml/src/ggml-cuda/gated_delta_net.cu
 @@ -1,5 +1,6 @@
  #include "gated_delta_net.cuh"
  #include "gated-delta-net-mma.cuh"
 +#include "gated-delta-net-chunk.cuh"
- #include "ggml-cuda/common.cuh"
- 
- #include <cstdint>
-@@ -571,6 +572,11 @@ static void ggml_cuda_op_gated_delta_net_impl(
+ #include "ggml-cuda/common-context.cuh"
+ #include "ggml-cuda/common-launch.cuh"
+ #include "ggml-cuda/common-reduce.cuh"
+@@ -574,6 +575,11 @@ static void ggml_cuda_op_gated_delta_net_impl(
          return;
      }
  
@@ -764,10 +766,10 @@ index 521834ff6..e2daf0684 100644
          ggml_cuda_gdn_mma_args args = ggml_cuda_gdn_mma_args_from_tensor(dst);
          args.state_out = state_d;
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 08a361291..1eb007383 100644
+index 5a951cb46..4d834e417 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -6229,6 +6229,13 @@ struct test_gated_delta_net : public test_case {
+@@ -6251,6 +6251,13 @@ struct test_gated_delta_net : public test_case {
      // lower bound of the log-gate; a mild gate keeps the state alive over the whole sequence
      const float   g_min;
  

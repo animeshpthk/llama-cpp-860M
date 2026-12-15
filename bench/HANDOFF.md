@@ -50,14 +50,14 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 ## Where we are
 
-- **Series: 9 patches**, **rebased onto upstream `330962f16d`**:
+- **Series: 9 patches**, measured baseline upstream `330962f16d` (patch files replay on current upstream/master `603610e1d6`):
   order baseline `fork-dual` at `bb24a6211` (16 commits) and measurement
   branch `iter16-a1b` at `89504443d` (A1b production `699cb10cf`+`4245fa2a5`,
-  test-only perf dedupe `89504443d`; both trees clean). Patch files: the 8-patch
-  set was verified with `SKIP_BUILD=1 bench/igpu_update.sh` against
-  upstream/master `4897f07624`; after adding `get-rows-raw-idx-k.patch` (9
-  patches, 19 commits) the series applies cleanly on `330962f16d`
-  (`BASE=330962f16d SKIP_BUILD=1`, rc=0). Backups: `fork-dual-old`
+  test-only perf dedupe `89504443d`; both trees clean). Patch files: the
+  9-patch series applies cleanly on current upstream/master `603610e1d6`
+  (19 commits, `igpu rebase check` replay passes after refreshing
+  `hip-gdn-chunk-rdna35.patch` + `hip-fa-sparse-quant-kv.patch` context for
+  upstream common.cuh split #34725 and new FA tests). Backups: `fork-dual-old`
   (`fb7c8e979`), `fork-dual-p9` (`6f7fab1cc`). The Vulkan dequant+transpose
   patch merged upstream (`51071835c`, `UPSTREAMED.md`) and is gone from the
   series; dense tile-quant (`fe1563f36`) is upstream, so **patch 9

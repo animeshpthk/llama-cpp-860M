@@ -1254,3 +1254,18 @@ reason Vulkan prefill at 128K is +46.9 % over upstream.
   row, `STACK.md` row 10 + section, `suite.json` third gate; published
   `cfg1215r5` matrix remains the pre-A1b baseline and the next suite refresh
   measures the three-gate shipped config.
+
+## 2026-12-15 (late) — patch replay context refresh for upstream/master `603610e1d6`
+
+The `igpu rebase check` failed on the A1b commit because upstream/master had moved
+past `330962f16d`: `hip-gdn-chunk-rdna35.patch` conflicted on the
+`ggml-cuda/common.cuh` include split (`#34725`, `ca230f755`), and
+`hip-fa-sparse-quant-kv.patch` conflicted with newly added FA test cases at its
+insertion point (`tests/test-backend-ops.cpp`). Both patch files were
+regenerated with fresh context on upstream/master `603610e1d6`, keeping
+semantics unchanged (GDN chunk now includes `common-context.cuh` and
+`common-reduce.cuh` for the functions split out of `common.cuh`; the sparse
+quant-KV test additions are placed after the new upstream FA block).
+`get-rows-raw-idx-k.patch` applied cleanly. Full series replay (9 patches, 19
+commits) passes on `603610e1d6`. The measured baseline remains `bb24a6211` on
+`330962f16d`; only the patch files' replay context moved.

@@ -95,6 +95,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Effect**: the op itself 3.3× faster (3925 → 1176 µs at 512 tokens); `pp2048` +4.8 % @16K and +4.0 % @64K; KLD at the floor (mean −9e-6, max 1e-6, top-p 100 %).
 - **Gate**: `GGML_GDN_CHUNK=0` disables.
 - **Upstreamability**: PR-able, but upstream's chunked MMA path is gated at ≥ 2048 tokens and skips `n_head == 4`, which is why this exists as a separate patch. A PR would have to reconcile the two gates.
+- **Replay note (2026-12-15)**: upstream split `common.cuh` (#34725); the patch context is refreshed for upstream/master `603610e1d6` and the chunk kernel includes `common-context.cuh` + `common-reduce.cuh` for the helpers moved out of `common.cuh`. No semantic change.
 
 ## 7. `hip-fa-decode-tile-rdna35` — local heuristic patch
 
@@ -118,6 +119,7 @@ Backend split (active): Vulkan carries 1 (row 2; row 1 is merged), HIP carries
 - **Mechanism**: at decode (`Q->ne[1] <= 2`) with a q8_0 K/V cache, the sparse tile loader reads the `block_q8_0` rows where the sparse indices point instead of running `k_get_rows` + `dequantize_block_q8_0_f16` into an f16 scratch first. Bit-exact: same `__hmul2` operands and rounding as the row converter.
 - **Effect**: decode +1.93 / +1.14 / +1.40 % at 8K / 16K / 64K (shipped-config pairing, 3 order-reversed rounds), +2.50 / +1.44 / +1.20 % on the `_fq`-off pairing. Accounting: -1.086 ms/token of conversion, +0.404 ms of in-tile dequantisation, net 0.68 ms.
 - **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).
+- **Replay note (2026-12-15)**: context refreshed for upstream/master `603610e1d6`; test additions moved after upstream's new FA test block. No semantic change.
 - **Memory**: not demonstrated. The f16 scratch is per FA node; the all-layers hypothesis (~2.7 GiB at 128K) is refuted by the GTT sign, the one-buffer case (~134 MB) is below the sampler noise.
 - **Upstreamability**: the combination the merged dense tile-quant work left out ("sparse stays FP16 only"); needs a `61-virtual` compile check for the `!FAST_FP16_AVAILABLE` sibling before submission, and the gate dropped or made compile-time.
 
