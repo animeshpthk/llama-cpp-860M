@@ -7,31 +7,13 @@ file holds open work and blockers only. Delete an item when it is done.
 Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
-Priority order: the **current tasks** at the top come first. Backlog sections
-keep their stable numbers for older references (old task 1 llama-swap closed
-2026-12-15 and was removed; task 0 library knobs closed null in iter17; old
-`§2` is retired; `§9` is prefill attention; `§12` memory/capacity was added
-2026-12-16 — see `bench/docs/HISTORY.md`).
+Sections are numbered in priority order 1–10 (renumbered 2026-12-16); older
+docs that cite previous section numbers are historical. Current task 1 is the
+active BF16 vision tower work.
 
 ## Current tasks — priority order
 
-### 1. Quality infrastructure (act first, audit feedback 2026-12-16)
-
-- [ ] **Fix KLD pair env inheritance in `bench/run.py`.** `run_pairs` passes
-      only `pair.get("env")` to the test side, not the build env used for the
-      saved logits, so a claimed "gates on" KLD table can actually measure
-      gates off. Make the test side inherit gate env consistently with the
-      reference/config, and verify with a real KLD pair before publishing a
-      gate-on table.
-- [ ] **Stream log-softmax per batch in `llama-perplexity` (moved from §7).**
-      `tools/perplexity/perplexity.cpp` reserves `n_ctx * n_vocab * 4` f32
-      logits when `num_batches > 1` and writes only the last half; moving
-      `process_logits` inside the batch loop cuts capacity and live logits
-      (11.4 GiB at 12,288; 16K OOM), lifts the full-vocab context cap, and
-      enables a true 12K decode-path full-vocab KLD. Tool-only; must leave PPL
-      bit-identical; upstreamable.
-
-### 2. Multimodal optimizations (mmproj)
+### 1. Multimodal optimizations (mmproj) — active
 
 - [ ] **bf16-native encoder (iter18, active).** `MTMD_BF16_GRAPH` gated graph;
       plan `bench/results/TUNING-PLAN-iter18.md`. Gate on exact greedy
@@ -40,9 +22,25 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       upstream cast-order change (#34737) if greedy equality or the speed bar
       fails.
 
-## Backlog — lower priority (stable section numbers)
+### 2. Quality infrastructure (next; required for gate-on evidence)
 
-### 9. Prefill attention (pp2048 0→16K cliff)
+- [ ] **Fix KLD pair env inheritance in `bench/run.py`.** `run_pairs` passes
+      only `pair.get("env")` to the test side, not the build env used for the
+      saved logits, so a claimed "gates on" KLD table can actually measure
+      gates off. Make the test side inherit gate env consistently with the
+      reference/config, and verify with a real KLD pair before publishing a
+      gate-on table.
+- [ ] **Stream log-softmax per batch in `llama-perplexity`.**
+      `tools/perplexity/perplexity.cpp` reserves `n_ctx * n_vocab * 4` f32
+      logits when `num_batches > 1` and writes only the last half; moving
+      `process_logits` inside the batch loop cuts capacity and live logits
+      (11.4 GiB at 12,288; 16K OOM), lifts the full-vocab context cap, and
+      enables a true 12K decode-path full-vocab KLD. Tool-only; must leave PPL
+      bit-identical; upstreamable.
+
+## Backlog — lower priority (priority order)
+
+### 3. Prefill attention (pp2048 0→16K cliff)
 
 - [ ] **RDNA3.5 prefill sparse-tile break-even sweep.** Profile:
       `flash_attn` 36.3→411.1 ms/ub; at `n_kv≈10752` dense
@@ -56,7 +54,7 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       lever, not helper micro-opt. Potential ~5–6 % e2e at 16K if dense wins
       there, with no 64K regression.
 
-### 6. Multi-stream serving
+### 4. Multi-stream serving
 
 - [ ] **The `-kvu` question, measured not assumed**: 4 arms, `np=4` ×
       `{per-slot, --kvu}` (`run.py server --kvu` forwards `--kv-unified`) ×
@@ -69,7 +67,7 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       stage 2; `#34122` (producer-side q8_1) is a no-op on Qwen4 but real on
       gemma4 — candidate once a serving model is fixed.
 
-### 12. Memory / capacity (new 2026-12-16)
+### 5. Memory / capacity
 
 - [ ] **128K component breakdown.** Measure compute buffer, HIP pool, KV,
       mmproj weights and scratch at 128K; existing evidence is only partial
@@ -97,13 +95,22 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       (`GGML_CUDA_POOL_DEBUG=1`) over the request lifecycle; ties into the 128K
       breakdown.
 
+### 6. Benchmarks
+
+- [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at
+      shapes that actually exercise the decode-only gates (`_fq`, A1 sparse
+      quant, A1b), after fixing task 2's runner env inheritance; true 12K
+      decode-path full-vocab KLD also needs the streaming log-softmax patch.
+- [ ] Once §4 exists: **one `-np` aggregate row** via `run.py server` (entry
+      exists; no server-mode measurements yet).
+
 ### 7. Harness and tooling (remaining)
 
 - [ ] **Doc-drift check and audit cleanup.** Add `check_docs.py` so README and
       `BENCHMARKS.md` cannot drift; clean observed drifts (TUNING-ROLES A1
       withdrawn memory example, DECODE-BUDGET engram attribution vs iter14
       trace, manifest "453 launches deleted" vs 292/token, old "patch 9"
-      references). Streaming log-softmax moved to current task 1.
+      references).
 
 ### 8. Upstreamables — one `pr/<name>` branch each
 
@@ -125,16 +132,7 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       `#31234`. Do not open over `sparse-prefill` (f0ld's gist/issue) or `#32741`
       (author's PR). Full assessment: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`.
 
-### 10. Benchmarks
-
-- [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at
-      shapes that actually exercise the decode-only gates (`_fq`, A1 sparse
-      quant, A1b), after fixing task 1's runner env inheritance; true 12K
-      decode-path full-vocab KLD also needs the streaming log-softmax patch.
-- [ ] Once §6 exists: **one `-np` aggregate row** via `run.py server` (entry
-      exists; no server-mode measurements yet).
-
-### 5. Model experiments
+### 9. Model experiments
 
 - [ ] **Dense re-quant to ~4.5 bpw: BLOCKED by owner decision (2026-12-14).**
       Lower bpw changes every weight, so no equivalence proof exists. Re-open
@@ -147,11 +145,11 @@ keep their stable numbers for older references (old task 1 llama-swap closed
       (4.3 %) engram attribution — iter14 trace assigned those kernels to
       indexer K gather and sparse-tile listed rows.
 
-### 11. Misc / look at later — reference only
+### 10. Misc / look at later — reference only
 
-- [ ] **vLLM/SGLang** (moved from §1): not a near-term lever (no PyTorch ROCm
-      wheel for gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on
-      this box matters more than single-stream.
+- [ ] **vLLM/SGLang**: not a near-term lever (no PyTorch ROCm wheel for
+      gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on this box
+      matters more than single-stream.
 - [ ] **Video/audio (mmproj)**: capacity-bound, not kernel-bound; low priority.
 - [ ] **NPU offload (XDNA) — queued reference only.** Amdahl at pp2048@16K:
       dense non-expert matmuls are 32 % of the step; 4–6× on that share gives
