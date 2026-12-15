@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Render the published depth-curve charts for BENCHMARKS.md / README.md.
 
-What: produces two SVG figures from the `cfg1215r5` matrix (`pp2048` and
-`tg128`, ours vs upstream, HIP and Vulkan, mean ± 95 % CI) embedded in
-BENCHMARKS.md and README.md. Styled with seaborn; 95 % CI is drawn as error
-bars on the main curves.
+What: produces two single-panel SVG figures from the `cfg1215r5` matrix
+(`pp2048` and `tg128`, all four series: ours/upstream on HIP and Vulkan, with
+mean ± 95 % CI) embedded in BENCHMARKS.md and README.md. Uses matplotlib with
+a seaborn theme/palette; 95 % CI is drawn as error bars on the curves.
 
 When to use: after publishing or updating a benchmark matrix in BENCHMARKS.md.
 Update the DATA block below to the same numbers as the tables (BENCHMARKS.md
@@ -44,34 +44,59 @@ DATE = "2026-12-15"
 DATA = {
     "pp": {
         "depths": ["0", "16K", "64K", "128K"],
-        "panels": {
-            "HIP": {
-                "ours": ([391.1, 298.4, 267.1, 236.6], [3.2, 0.6, 1.1, 1.7]),
-                "upstream": ([350.9, 269.2, 153.1, 96.1], [2.9, 1.5, 1.2, 0.4]),
-            },
-            "Vulkan": {
-                "ours": ([356.4, 281.7, 254.6, 226.8], [1.0, 0.6, 0.6, 0.8]),
-                "upstream": ([360.2, 278.5, 188.7, 154.6], [1.5, 0.9, 1.7, 3.1]),
-            },
+        "series": {
+            "ours_hip": ([391.1, 298.4, 267.1, 236.6], [3.2, 0.6, 1.1, 1.7]),
+            "ours_vk": ([356.4, 281.7, 254.6, 226.8], [1.0, 0.6, 0.6, 0.8]),
+            "upstream_hip": ([350.9, 269.2, 153.1, 96.1], [2.9, 1.5, 1.2, 0.4]),
+            "upstream_vk": ([360.2, 278.5, 188.7, 154.6], [1.5, 0.9, 1.7, 3.1]),
         },
     },
     "tg": {
         "depths": ["8K", "16K", "64K", "128K"],
-        "panels": {
-            "HIP": {
-                "ours": ([23.12, 22.65, 20.49, 17.96], [0.17, 0.06, 0.10, 0.06]),
-                "upstream": ([20.72, 19.78, 15.62, 12.39], [0.27, 0.05, 0.06, 0.06]),
-            },
-            "Vulkan": {
-                "ours": ([21.99, 21.14, 19.62, 17.40], [0.05, 0.06, 0.07, 0.21]),
-                "upstream": ([22.05, 21.13, 19.58, 16.96], [0.05, 0.05, 0.04, 0.12]),
-            },
+        "series": {
+            "ours_hip": ([23.12, 22.65, 20.49, 17.96], [0.17, 0.06, 0.10, 0.06]),
+            "ours_vk": ([21.99, 21.14, 19.62, 17.40], [0.05, 0.06, 0.07, 0.21]),
+            "upstream_hip": ([20.72, 19.78, 15.62, 12.39], [0.27, 0.05, 0.06, 0.06]),
+            "upstream_vk": ([22.05, 21.13, 19.58, 16.96], [0.05, 0.05, 0.04, 0.12]),
         },
     },
 }
 
-COLORS = {"ours": "#d55e00", "upstream": "#0072b2"}
-LABELS = {"ours": "ours", "upstream": "upstream master"}
+# Okabe-Ito colour-blind safe palette; ours = solid/warm+cool, upstream =
+# dashed/blue+purple, with distinct markers so line style, colour and shape all
+# identify the series.
+SERIES_STYLE = {
+    "ours_hip": {
+        "label": "ours · HIP",
+        "color": "#D55E00",
+        "linestyle": "-",
+        "marker": "o",
+        "lw": 3.0,
+    },
+    "ours_vk": {
+        "label": "ours · Vulkan",
+        "color": "#009E73",
+        "linestyle": "-",
+        "marker": "D",
+        "lw": 3.0,
+    },
+    "upstream_hip": {
+        "label": "upstream · HIP",
+        "color": "#0072B2",
+        "linestyle": "--",
+        "marker": "s",
+        "lw": 2.2,
+    },
+    "upstream_vk": {
+        "label": "upstream · Vulkan",
+        "color": "#CC79A7",
+        "linestyle": "--",
+        "marker": "^",
+        "lw": 2.2,
+    },
+}
+
+ORDER = ["ours_hip", "ours_vk", "upstream_hip", "upstream_vk"]
 
 
 def render(doc: dict, kind: str, out_dir: Path) -> Path:
@@ -94,92 +119,97 @@ def render(doc: dict, kind: str, out_dir: Path) -> Path:
         context="paper",
         font="DejaVu Sans",
         rc={
-            "axes.edgecolor": "#888888",
+            "axes.edgecolor": "#94A3B8",
             "axes.linewidth": 1.0,
-            "axes.labelcolor": "#333333",
-            "xtick.color": "#333333",
-            "ytick.color": "#333333",
-            "text.color": "#222222",
-            "grid.color": "#e3e3e3",
-            "grid.linewidth": 0.8,
+            "axes.labelcolor": "#334155",
+            "xtick.color": "#334155",
+            "ytick.color": "#334155",
+            "text.color": "#0F172A",
+            "grid.color": "#E2E8F0",
+            "grid.linewidth": 0.9,
             "svg.fonttype": "none",
-            "figure.facecolor": "white",
-            "axes.facecolor": "white",
+            "figure.facecolor": "#F8FAFC",
+            "axes.facecolor": "#FFFFFF",
         },
     )
 
-    fig, axes = plt.subplots(1, 2, figsize=(12.4, 5.9), sharey=True)
-    fig.suptitle(title, fontsize=17, fontweight="bold", x=0.04, ha="left", y=0.97)
-    fig.text(0.04, 0.895, subtitle, fontsize=11.5, color="#555555", ha="left")
+    fig, ax = plt.subplots(figsize=(12.8, 6.1))
+    fig.suptitle(title, fontsize=18.5, fontweight="bold", x=0.045, ha="left", y=0.975)
+    fig.text(0.045, 0.905, subtitle, fontsize=12, color="#64748B", ha="left")
 
     depths = doc["depths"]
     xs = list(range(len(depths)))
     all_vals = [
         v + sgn * c
-        for panel in doc["panels"].values()
-        for vals, cis in panel.values()
+        for vals, cis in doc["series"].values()
         for v, c in zip(vals, cis, strict=True)
         for sgn in (1, -1)
     ]
     lo, hi = min(all_vals), max(all_vals)
-    pad = 0.07 * (hi - lo)
-    ylim = (max(0.0, lo - pad), hi + pad)
-    for ax, (backend, panel) in zip(axes, doc["panels"].items(), strict=True):
-        ax.set_title(backend, loc="left", fontsize=14, fontweight="bold", pad=10, color="#222222")
-        ax.set_ylim(*ylim)
-        ax.set_xlim(-0.3, len(depths) - 0.7)
-        ax.set_xticks(xs)
-        ax.set_xticklabels(depths, fontsize=12)
-        ax.set_xlabel("KV depth (tokens)", fontsize=12.5, labelpad=8)
-        if backend == "HIP":
-            ax.set_ylabel(ylabel, fontsize=12.5, labelpad=8)
-        ax.tick_params(axis="y", labelsize=11.5)
-        ax.grid(axis="x", visible=False)
-        ax.set_axisbelow(True)
-        sns.despine(ax=ax, top=True, right=True, offset=4)
+    pad = 0.08 * (hi - lo)
+    ax.set_ylim(max(0.0, lo - pad), hi + pad)
+    ax.set_xlim(-0.3, len(depths) - 0.7)
+    ax.set_xticks(xs)
+    ax.set_xticklabels(depths, fontsize=12.5)
+    ax.set_xlabel("KV depth (tokens)", fontsize=13, labelpad=8)
+    ax.set_ylabel(ylabel, fontsize=13, labelpad=8)
+    ax.tick_params(axis="y", labelsize=12)
+    ax.grid(axis="x", visible=False)
+    ax.set_axisbelow(True)
+    sns.despine(ax=ax, top=True, right=True, offset=4)
+    # subtle outer card border
+    fig.patch.set_edgecolor("#CBD5E1")
+    fig.patch.set_linewidth(1.0)
 
-        for key, (ys, ci) in panel.items():
-            color = COLORS[key]
-            label = LABELS[key]
-            if key == "ours" and not is_pp and backend == "HIP":
-                label = "ours (shipped gates)"
-            ax.plot(
-                xs,
-                ys,
-                color=color,
-                linewidth=2.8 if key == "ours" else 2.2,
-                linestyle="-" if key == "ours" else "--",
-                marker="o" if key == "ours" else "s",
-                markersize=7.0,
-                markerfacecolor="white",
-                markeredgecolor=color,
-                markeredgewidth=1.8,
-                label=label,
-                zorder=4,
-            )
-            ax.errorbar(
-                xs,
-                ys,
-                yerr=ci,
-                fmt="none",
-                ecolor=color,
-                elinewidth=2.2,
-                capsize=6,
-                capthick=2.2,
-                zorder=6,
-            )
-
-        ax.legend(
-            loc="lower left",
-            frameon=False,
-            fontsize=11.5,
-            handlelength=2.4,
-            borderaxespad=0.4,
+    for key in ORDER:
+        if key not in doc["series"]:
+            continue
+        ys, ci = doc["series"][key]
+        st = SERIES_STYLE[key]
+        color = st["color"]
+        label = st["label"]
+        if key == "ours_hip" and not is_pp:
+            label = "ours · HIP (gates on)"
+        ax.plot(
+            xs,
+            ys,
+            color=color,
+            linewidth=st["lw"],
+            linestyle=st["linestyle"],
+            marker=st["marker"],
+            markersize=7.5,
+            markerfacecolor="white",
+            markeredgecolor=color,
+            markeredgewidth=2.0,
+            label=label,
+            zorder=4,
+        )
+        ax.errorbar(
+            xs,
+            ys,
+            yerr=ci,
+            fmt="none",
+            ecolor=color,
+            elinewidth=2.2,
+            capsize=6,
+            capthick=2.2,
+            zorder=6,
         )
 
-    fig.text(0.04, 0.075, footnote_1, fontsize=9.0, color="#666666", ha="left")
-    fig.text(0.04, 0.036, footnote_2, fontsize=9.0, color="#666666", ha="left")
-    fig.subplots_adjust(left=0.065, right=0.988, top=0.81, bottom=0.205, wspace=0.10)
+    ax.legend(
+        loc="lower left",
+        bbox_to_anchor=(0.0, 1.01),
+        ncol=4,
+        frameon=False,
+        fontsize=11.5,
+        handlelength=2.6,
+        columnspacing=1.7,
+        borderaxespad=0.0,
+    )
+
+    fig.text(0.045, 0.074, footnote_1, fontsize=9.4, color="#64748B", ha="left")
+    fig.text(0.045, 0.036, footnote_2, fontsize=9.4, color="#64748B", ha="left")
+    fig.subplots_adjust(left=0.062, right=0.985, top=0.775, bottom=0.18)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{TAG}-{'pp2048' if is_pp else 'tg128'}-by-depth.svg"
