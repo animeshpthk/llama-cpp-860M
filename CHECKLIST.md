@@ -16,11 +16,11 @@ reduction is rejected by owner 2026-12-16. Tonight's full benchmarks (§6 gate-o
 table + one `-np` serving row) remain pending. Upstreamables §8 is on the
 backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
-## Active — exact Gemma-4 E4B attention (iter20)
+## Active — exact Gemma-4 E4B attention
 
-Plan: `bench/results/TUNING-PLAN-iter20.md`. Evidence:
-`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
-`bench/results/GEMMA4-SWA-UB-2026-12-16.md`.
+Evidence: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
+`bench/results/GEMMA4-SWA-UB-2026-12-16.md`; iter20 rejection:
+`bench/results/TUNING-EVIDENCE-iter20.md`.
 
 - [ ] **2. Deep full-attention head_dim=512 — CURRENT.**
       - Evaluate enabling the existing RDNA WMMA path for eligible prefill
