@@ -147,3 +147,17 @@ GPU; server uses same run.py guard):
   apply on `98c03e148c`; current candidate worktree `/var/home/fine/gitclones/igpu-build`
   branch `igpu-next` HEAD `5be683e03` + mmvq-fq include working edit pending
   propagation verification. No measurements started yet.
+
+- 22:21 all builds done on upstream `98c03e148c`:
+  - ours igpu: `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` (source
+    `/var/home/fine/gitclones/igpu-build`, branch `igpu-next` HEAD `5be683e03`
+    + working include fix now in `patches/hip-mmvq-fq-rdna35.patch`; binaries
+    22:09)
+  - upstream: `/var/home/fine/llama-swap/bench/direct/src/llama-upstream-dual/build/bin`
+    (stock `98c03e148c`, binaries 22:00-22:01)
+  - single-backend release-check baselines: `build-igpu-vk/bin` and
+    `build-igpu-hip/bin` (22:16-22:21)
+  - device check with bundle shows ROCm0 + Vulkan0.
+- Next: tester subagent runs `overnight_driver.py` (logs
+  `$BENCH_ROOT/results/overnight-progress.log`, per-stage
+  `overnight-<stage>.log`, raw runs `$BENCH_ROOT/results/runs/ovn-*`).

@@ -48,6 +48,29 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
+## Compaction block — 2026-12-16 22:22 IST — OVERNIGHT BENCH RUN STARTING
+
+- **Durable plan:** `bench/results/OVERNIGHT-PLAN-2026-12-16.md` (deadline
+  2026-12-17 06:30 IST). Read it on resume.
+- **Done:** iter21 rejected (see 21:45 block); upstream fetched to
+  `98c03e148c`; igpu series rebased/apply clean (patch 5 GDN chunk context and
+  patch 7 mmvq-fq split-header includes updated in `patches/`); builds done:
+  ours `build-igpu/bin` (source `/var/home/fine/gitclones/igpu-build` branch
+  `igpu-next` HEAD `5be683e03` + include working fix), stock upstream
+  `llama-upstream-dual/build/bin` (`98c03e148c`), single-backend baselines
+  `build-igpu-vk/bin`, `build-igpu-hip/bin`.
+- **Running next:** tester executes `overnight_driver.py` with
+  `overnight-suite-{qwen,gemma}.json` for Qwen4+Gemma pp2048/tg128 at
+  0/16K/32K/64K/128K (ours-hip/ours-vk/upstream-hip/upstream-vk), Gemma
+  logits/KLD, Gemma ctx1536 KLD, Gemma server np1/np4/kvu/upstream arms.
+  Progress: `$BENCH_ROOT/results/overnight-progress.log`; per-stage logs
+  `overnight-<stage>.log`; raw `$BENCH_ROOT/results/runs/ovn-*`.
+- **After benchmark:** release checklist `bench/tools/igpu_release.py` with
+  dual/vk/hip binaries if time; update docs/BENCHMARKS/README/charts/STACK/
+  HANDOFF/HISTORY, check_docs/ruff, commit/push origin main; decide igpu
+  push/tag if release checks pass (no upstream push). Host healthy, no busy
+  jobs at 22:22.
+
 ## Compaction block — 2026-12-16 21:45 IST
 
 - **iter21 REJECTED:** `iter21-wmma-512` (`27a387044`) reviewer-accepted;
