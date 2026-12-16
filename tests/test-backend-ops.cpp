@@ -14979,6 +14979,19 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // Decode-shape coverage for the RDNA3.5 fused-quantize matvec (one output column, m = 2048, k = 2048),
+    // one case per served weight type, the Q8_0 many-short-rows variant, and MUL_MAT_ID with negative ids
+    // for both the plain (Q8_0) and wide (Q4_K) paths.
+    for (ggml_type type_a : { GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K }) {
+        test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 2048, 1, 2048, { 1, 1 }, { 1, 1 }));
+    }
+    test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q8_0, GGML_TYPE_F32, 4096, 1, 512, { 1, 1 }, { 1, 1 }));
+    test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q8_0, GGML_TYPE_F32, 8, 8, false, 2048, 1, 2048, 0, false, true));
+    test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32, 8, 8, false, 2048, 1, 2048, 0, false, true));
+    // fused gate/up decode for a wide K-quant (the generic fusion matrix covers Q8_0/Q4_K)
+    test_cases.emplace_back(new test_mul_mat_fusion(GGML_TYPE_Q6_K, GGML_GLU_OP_SWIGLU, 1, 32, 2048,
+        false, 1, 1, false, false, true, false, { 1, 1 }));
+
     // The SYCL backend picks between one and two output rows per subgroup by row count when there
     // are two destination columns (Q4_K_MMVQ_ROW_PAIR_MIN_NROWS in ggml-sycl/mmvq.cpp). Cover both
     // sides of that boundary, including an odd row count above it for the row-pair tail.

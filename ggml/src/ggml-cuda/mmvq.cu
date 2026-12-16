@@ -6,6 +6,7 @@
 #include "common-math.cuh"
 #include "mmvq.cuh"
 #include "convert.cuh"
+#include "mmvq-fq.cuh"
 #include "quantize.cuh"
 #include "fusion.cuh"
 #include "unary.cuh"
@@ -1758,6 +1759,12 @@ void ggml_cuda_mul_mat_vec_q(
             GGML_ASSERT(!src0->view_src);
             CUDA_CHECK(cudaMemsetAsync((char *) src0->data + size_data, 0, size_alloc - size_data, stream));
         }
+    }
+
+    // RDNA3.5 quantizes the activation inside the matvec instead of in front of it; declines on other
+    // devices/types/shapes and the two-launch path below runs unchanged.
+    if (ggml_cuda_mul_mat_vec_q_fq(ctx, src0, src1, ids, dst, fusion)) {
+        return;
     }
 
     const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
