@@ -746,9 +746,11 @@ def cmd_suite(args) -> None:
 
 
 def cmd_profile(args) -> None:
-    if args.depth > TRACE_MAX_DEPTH:
+    model = getattr(args, "model", MODEL)
+    if args.depth > TRACE_MAX_DEPTH and not getattr(args, "allow_deep_trace", False):
         die(
-            f"refusing a trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12"
+            f"refusing a trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12; "
+            "pass --allow-deep-trace only after verifying the model/context fits"
         )
     d = run_dir(args.tag)
     shape = f"tg{args.tg}@d{args.depth}" if args.tg else f"pp{args.pp}@d{args.depth}"
@@ -771,9 +773,15 @@ def cmd_profile(args) -> None:
             "--",
             args.bin,
             "-m",
-            MODEL,
+            model,
             *lb_flags(
-                args.depth, 0 if args.tg else args.pp, args.tg, args.dev, 1, args.kv, args.ub
+                args.depth,
+                0 if args.tg else args.pp,
+                args.tg,
+                args.dev,
+                getattr(args, "reps", 1),
+                args.kv,
+                args.ub,
             ),
         ],
         runtime=RUNTIME_CONTAINER,
@@ -794,7 +802,8 @@ def cmd_profile(args) -> None:
     header = (
         f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
         f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
-        f"depth={args.depth} pp={args.pp} qsa={args.qsa}\n"
+        f"model={os.path.basename(model)} depth={args.depth} pp={args.pp} "
+        f"reps={getattr(args, 'reps', 1)} qsa={args.qsa} marker={args.marker}\n"
     )
     p = subprocess.run(
         [
@@ -803,6 +812,11 @@ def cmd_profile(args) -> None:
             os.path.join(d, csv[0]),
             "--qsa",
             str(args.qsa),
+            *(
+                ["--marker", args.marker, "--marker-count", str(args.marker_count)]
+                if args.marker
+                else []
+            ),
             "--tokens",
             "1" if args.tg else str(args.tokens),
             *(["--decode", "--steps", str(args.tg)] if args.tg else []),
@@ -826,13 +840,13 @@ def cmd_profile(args) -> None:
         kind="trace",
         shape=shape,
         device=args.dev,
-        reps=1,
+        reps=getattr(args, "reps", 1),
         value=csv[0],
         sd="",
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note="",
+        note=f"model={os.path.basename(model)}",
     )
 
 
@@ -1681,8 +1695,20 @@ def main() -> None:
         "--tg", type=int, default=0, help="trace decode (tg N tokens) instead of prefill"
     )
     p.add_argument("--dev", default=DEV)
+    p.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
     p.add_argument("--qsa", type=int, default=10, help="indexer calls per graph (Qwen4 = 10)")
+    p.add_argument(
+        "--marker",
+        help="kernel-name substring ending each ubatch/graph for non-indexer models (e.g. softcap_f32)",
+    )
+    p.add_argument("--marker-count", type=int, default=1, help="marker occurrences per bin")
     p.add_argument("--tokens", type=int, default=512)
+    p.add_argument("-r", "--reps", type=int, default=1, help="llama-bench repetitions")
+    p.add_argument(
+        "--allow-deep-trace",
+        action="store_true",
+        help="bypass the Qwen-era 16K rocprof depth cap after checking model/context fits",
+    )
     p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
     p.add_argument("--env", action="append", metavar="K=V")
     p.add_argument(

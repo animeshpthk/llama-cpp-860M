@@ -22,6 +22,7 @@ depths by running this on each trace and diffing the kernel table.
 """
 
 import argparse
+import bisect
 import collections
 import csv
 import json
@@ -67,6 +68,16 @@ def main():
         "--qsa", type=int, default=10, help="indexer calls per graph (QSA layers; Qwen4-35B-A3B=10)"
     )
     ap.add_argument(
+        "--marker",
+        help="kernel-name substring whose occurrence ends a ubatch/graph (non-indexer models, e.g. softcap_f32)",
+    )
+    ap.add_argument(
+        "--marker-count",
+        type=int,
+        default=1,
+        help="marker occurrences per ubatch bin (default 1)",
+    )
+    ap.add_argument(
         "--tokens", type=int, default=512, help="tokens per ubatch, for the n_kv column"
     )
     ap.add_argument("--json", action="store_true")
@@ -90,34 +101,52 @@ def main():
         rows = list(csv.DictReader(fh))
     if not rows:
         sys.exit("empty trace")
-    ix = sorted(int(r["Start_Timestamp"]) for r in rows if "lightning_indexer" in r["Kernel_Name"])
-    if not ix:
-        sys.exit(
-            f"no lightning_indexer kernels in {a.csv}: no indexer calls, cannot cut "
-            "ubatch bins (model has no indexer, or this is not a prefill/decode trace)"
-        )
-
-    bounds = [ix[i] for i in range(0, len(ix) - a.qsa + 1, a.qsa)]
     per = collections.defaultdict(collections.Counter)
     calls = collections.defaultdict(collections.Counter)
     kern = collections.defaultdict(collections.Counter)
-    for r in rows:
-        s = int(r["Start_Timestamp"])
-        b = 0
-        lo, hi = 0, len(bounds)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if bounds[mid] <= s:
-                lo = mid + 1
-            else:
-                hi = mid
-        b = lo - 1
-        if b < 0:
-            continue
-        dur = (int(r["End_Timestamp"]) - s) / 1e6
-        per[b][classify(r["Kernel_Name"])] += dur
-        calls[b][r["Kernel_Name"]] += 1
-        kern[b][r["Kernel_Name"]] += dur
+    if a.marker:
+        if a.marker_count < 1:
+            sys.exit("--marker-count must be >= 1")
+        ix = sorted(int(r["End_Timestamp"]) for r in rows if a.marker in r["Kernel_Name"])
+        if not ix:
+            sys.exit(f"no {a.marker!r} kernels in {a.csv}: cannot cut ubatch bins")
+        bounds = [ix[i] for i in range(0, len(ix), a.marker_count)]
+        for r in rows:
+            s = int(r["Start_Timestamp"])
+            b = bisect.bisect_left(bounds, s)
+            dur = (int(r["End_Timestamp"]) - s) / 1e6
+            per[b][classify(r["Kernel_Name"])] += dur
+            calls[b][r["Kernel_Name"]] += 1
+            kern[b][r["Kernel_Name"]] += dur
+    else:
+        ix = sorted(
+            int(r["Start_Timestamp"]) for r in rows if "lightning_indexer" in r["Kernel_Name"]
+        )
+        if not ix:
+            sys.exit(
+                f"no lightning_indexer kernels in {a.csv}: no indexer calls, cannot cut "
+                "ubatch bins (model has no indexer, or this is not a prefill/decode trace); "
+                "pass --marker for a non-indexer model"
+            )
+
+        bounds = [ix[i] for i in range(0, len(ix) - a.qsa + 1, a.qsa)]
+        for r in rows:
+            s = int(r["Start_Timestamp"])
+            b = 0
+            lo, hi = 0, len(bounds)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if bounds[mid] <= s:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            b = lo - 1
+            if b < 0:
+                continue
+            dur = (int(r["End_Timestamp"]) - s) / 1e6
+            per[b][classify(r["Kernel_Name"])] += dur
+            calls[b][r["Kernel_Name"]] += 1
+            kern[b][r["Kernel_Name"]] += dur
 
     labels = [c for c, _ in CLASSES] + ["other"]
     out = []
