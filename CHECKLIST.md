@@ -26,16 +26,17 @@ open (owner 2026-12-16).
 
 ## Backlog — lower priority (priority order)
 
-- [ ] **Gemma-4 E4B dense profiling + draft cost-benefit.** Memory accounting
-      done 2026-12-16 (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`): at
-      ctx32768 np1 q8_0, base+mmproj ~4.11 GiB GTT; +MTP BF16 ~+0.2 GiB;
-      +dspark Q8_0 ~+1.8 GiB; +dspark BF16 ~+2.4 GiB. Next: sustained warmed
-      base vs MTP BF16 vs dspark Q8/BF16 speed + acceptance cost-benefit
-      (require ramped `sclk`; do not use short mem-arm timing), then dense
-      Gemma-4 kernel profiling (adapt `run.py p`/`trace_bins.py` for a model
-      with no lightning indexer; current bin cutter requires QSA calls).
-      `GemmaE4BChat` config already points at BF16 MTP; `GemmaE4BDspark`
-      remains Q8_0 pending cost-benefit.
+- [ ] **Gemma-4 E4B follow-up — draft cost-benefit, decode profile and target
+      selection.** Done 2026-12-16: memory accounting
+      (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`) and base prefill
+      profile 0–128K (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`).
+      Prefill bottleneck: `flash_attn_tile<512,512,8,4>` (full attention, 4
+      layers, q8_0 KV) is 85 % @128K and crosses matmul at ~16K; shallow depth
+      is Q4_0 `mul_mat_q` (74 % @0). Next: sustained warmed base vs MTP BF16 vs
+      dspark Q8/BF16 acceptance/speed (must verify ramped `sclk`), dense decode
+      profile, and prior-art/optimization for the 512-dim q8_0 full-attention
+      tile path. `GemmaE4BChat` config uses BF16 MTP; `GemmaE4BDspark` remains
+      Q8_0 pending cost-benefit.
 
 ### 6. Benchmarks
 

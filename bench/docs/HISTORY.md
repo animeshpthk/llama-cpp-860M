@@ -1782,3 +1782,28 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   Gemma-4 dense profiling + sustained draft cost-benefit open item. Owner
   feedback: short runs do not ramp clocks; timing/profile runs must use
   sustained warmed workloads and report ramped `sclk`.
+
+## 2026-12-16 17:40-17:58 — Gemma-4 E4B dense prefill profile ladder
+
+- Owner asked to profile base Gemma-4 E4B prefill (no draft/mmproj) at depths
+  0, 8K, 16K, 32K, and beyond; noted the old Qwen 64K rocprof crash limit does
+  not apply down to this small dense model. Harness support added in
+  `7b106b950`: `run.py p --model`, `-r/--reps`, `--allow-deep-trace`, and
+  `trace_bins.py --marker/--marker-count` for models without a lightning
+  indexer (`softcap_f32` once per 2048-token llama_decode batch).
+- Tester ran `pp=2048`, `-r 3`, marker `softcap_f32` at 0/8192/16384/32768/
+  65536/131072 (shipped gates on, q8_0 KV, ROCm0); all rc 0, no OOM/errors,
+  sclk avg/max 2408/2994, 2711/3000, 2814/3000, 2891/3000, 2955/3000,
+  2980/3000 MHz. 128K rocprof elapsed 513.7 s, CSV 287,764 rows / 128 MB.
+- Last 3 timed 2048-token bins per depth: total ms 2122/2841/3534/4863/7454/
+  12593 and pp2048 t/s 955.2/715.5/575.7/419.1/273.8/162.2. Class split:
+  matmul ~1575 ms flat (`mul_mat_q<Q4_0>` 73.6% at d0), flash_attn 249/946/
+  1621/2959/5556/10694 ms (`flash_attn_tile<512,512,8,4>` 16 calls = 127->
+  10547 ms, ~linear with depth; SWA `flash_attn_ext_f16<256,...>` flat
+  ~124-127 ms), elemwise ~240 ms flat, quant ~83 ms flat.
+- Verdict: ≤8K matmul-bound (Q4_0 mul_mat_q); crossover at ~16K; ≥32K
+  full-attention tile bound (75-85% at 64-128K). Evidence
+  `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`; raw runs
+  `$BENCH_ROOT/results/runs/gemma4-prof-d*/`. CHECKLIST updated with next
+  targets (draft cost-benefit sustained, decode profile, 512-dim q8_0 FA tile
+  prior-art/optimization).

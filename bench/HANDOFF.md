@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 17:30**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 17:58**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -15,7 +15,10 @@ harness `2f3ad1054`; evidence `bench/results/SERVING-KVU-2026-12-16.md`);
 **Gemma-4 draft/mmproj memory accounting DONE** (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`:
 BF16 MTP downloaded / old Q4_0 MTP deleted / `GemmaE4BChat` points BF16; BF16
 dspark downloaded; GTT fixed card1; base+mmproj ~4.11 GiB, +MTP +~0.2, +dspark
-Q8 +~1.8, +dspark BF16 +~2.4 GiB); **Task 3 iter19 closed
+Q8 +~1.8, +dspark BF16 +~2.4 GiB); **Gemma-4 E4B base prefill profile DONE**
+(`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`: 0/8K/16K/32K/64K/128K
+pp2048, clocks ramped to 3000 MHz; `flash_attn_tile<512,512,8,4>` 11.7% @0 ->
+85% @128K, `mul_mat_q` Q4_0 74% @0; 955 -> 162 t/s); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -31,7 +34,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 17:30 IST
+## Compaction block — 2026-12-16 17:58 IST
 
 - **Immediate next move:** streaming perplexity PR
   https://github.com/ggml-org/llama.cpp/pull/34900 is open (linked issue
@@ -46,13 +49,27 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   DONE** (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`; GTT fixed card1
   `bf643584b`; spec/mmproj harness `9c216d16d`; BF16 MTP and BF16 dspark
   downloaded; old Q4_0 MTP deleted; `GemmaE4BChat` config now uses BF16 MTP,
-  `GemmaE4BDspark` still Q8_0). Next local work: sustained warmed Gemma-4
-  E4B draft cost-benefit + dense-model profiling (adapt `run.py p`/trace_bins
-  for non-indexer model; require ramped `sclk`; short mem-arm t/s not usable);
-  tonight's full benchmark refresh also pending (§6.1 gate-on KLD table +
-  one `-np` serving row). Task 1/iter18 BF16 remains deferred §10. No jobs
-  running; llama-swap health OK; tuned daemon down but sysfs `gpu-first`
-  settings persisted.
+  `GemmaE4BDspark` still Q8_0). **Gemma-4 E4B base prefill profile DONE**
+  (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, harness marker/model
+  support `7b106b950`; 0/8K/16K/32K/64K/128K pp2048, sclk max 2994–3000 MHz;
+  flash_attn_tile<512,512,8,4> 11.7% @0 -> 45.9% @16K -> 84.9% @128K; mul_mat_q
+  Q4_0 73.6% @0 flat ~1570 ms/2048 tokens; elemwise ~240 ms and quant ~83 ms
+  flat; throughput 955->162 t/s). Next local work: sustained warmed draft
+  cost-benefit (base vs MTP BF16 vs dspark Q8/BF16), dense decode profile, and
+  optimization/prior-art for the 512-dim q8_0 full-attention tile path; also
+  tonight's full benchmark refresh pending (§6.1 gate-on KLD table + one `-np`
+  serving row). Task 1/iter18 BF16 remains deferred §10. No jobs running;
+  llama-swap health OK; tuned daemon down but sysfs `gpu-first` settings
+  persisted.
+
+- **Gemma-4 dense prefill profile ladder (tester, 2026-12-16 17:40–17:56).**
+  `run.py p` with model override, `--marker softcap_f32`, `-r 3`, `--allow-deep-trace`,
+  pp2048 at d0/8K/16K/32K/64K/128K; clocks ramped (max 2994–3000 MHz).
+  Last 3 timed 2048-token bins per depth: total 2122/2841/3534/4863/7454/12593
+  ms and 955/716/576/419/274/162 t/s. Class split (ms): matmul ~1575 constant;
+  flash_attn 249/946/1621/2959/5556/10694 (bottleneck; `flash_attn_tile<
+  512,512,8,4>` 16 calls = 127->10547 ms); elemwise ~240 and quant ~83 flat.
+  Raw `$BENCH_ROOT/results/runs/gemma4-prof-d*/`. CHECKLIST open item updated.
 
 - **Gemma-4 draft/mmproj memory accounting (tester, 2026-12-16 17:25–17:27).**
   Five short `pp64/tg16` arms (`serv4-gemma-mem2-*`; clocks stayed low
