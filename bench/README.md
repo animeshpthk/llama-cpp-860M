@@ -31,8 +31,8 @@ bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefi
 bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --tg traces decode)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
-bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--ub N]   # KLD gate
-bench/run.py ppl    TAG PERPLEXITY [--ctx N --ub 1]                 # decode-shaped PPL
+bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
+bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
                                     # multi-stream server: N concurrent requests per rep
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling

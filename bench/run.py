@@ -901,7 +901,9 @@ def cmd_op(args) -> None:
     )
 
 
-def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None, ub: int = 512) -> list[str]:
+def ppl_flags(
+    ctx: int, chunks: int, kv: str, dev: str | None = None, ub: int = 512, batch: int = 0
+) -> list[str]:
     flags = [
         "-m",
         MODEL,
@@ -930,6 +932,8 @@ def ppl_flags(ctx: int, chunks: int, kv: str, dev: str | None = None, ub: int = 
         "-ctv",
         kv,
     ]
+    if batch > 0:
+        flags += ["-b", str(batch)]
     if dev:
         flags.extend(["--device", dev])
     return flags
@@ -949,7 +953,14 @@ def cmd_logits(args) -> None:
         log,
         [
             args.bin,
-            *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, getattr(args, "ub", 512)),
+            *ppl_flags(
+                args.ctx,
+                args.chunks,
+                args.kv,
+                args.dev,
+                getattr(args, "ub", 512),
+                getattr(args, "batch", 0),
+            ),
             "--save-all-logits",
             out,
         ],
@@ -989,6 +1000,7 @@ def cmd_kld(args) -> None:
         getattr(args, "kv", "q8_0"),
         getattr(args, "dev", None),
         getattr(args, "ub", 512),
+        getattr(args, "batch", 0),
     )
     log_base = os.path.join(d, "kld-base.log")
     if not os.path.exists(base_kld) or args.force:
@@ -1047,7 +1059,7 @@ def cmd_ppl(args) -> None:
     log = os.path.join(d, f"ppl-ctx{args.ctx}-ub{args.ub}-chunks{args.chunks}.log")
     rc = execute(
         log,
-        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, args.ub)],
+        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, args.ub, args.batch)],
         runtime=runtime_of(args),
         extra_env=list(args.env or []),
         timeout=args.timeout,
@@ -1669,6 +1681,7 @@ def main() -> None:
     lg.add_argument("--ctx", type=int, default=512)
     lg.add_argument("--chunks", type=int, default=4)
     lg.add_argument("--ub", type=int, default=512, help="ubatch per step (-ub)")
+    lg.add_argument("--batch", type=int, default=0, help="logical batch (-b); 0 = binary default")
     lg.add_argument("--dev", default=DEV)
     lg.add_argument("--out")
     lg.add_argument("--host", action="store_true")
@@ -1688,6 +1701,7 @@ def main() -> None:
     k.add_argument("--ctx", type=int, default=512)
     k.add_argument("--chunks", type=int, default=4)
     k.add_argument("--ub", type=int, default=512, help="ubatch per step (-ub)")
+    k.add_argument("--batch", type=int, default=0, help="logical batch (-b); 0 = binary default")
     k.add_argument("--force", action="store_true", help="regenerate the base logits")
 
     for sub_p in (o, k):
@@ -1700,6 +1714,7 @@ def main() -> None:
     pp.add_argument("--ctx", type=int, default=512)
     pp.add_argument("--chunks", type=int, default=4)
     pp.add_argument("--ub", type=int, default=1, help="ubatch per step; 1 decodes every token")
+    pp.add_argument("--batch", type=int, default=0, help="logical batch (-b); 0 = binary default")
     pp.add_argument("--kv", default="q8_0")
     pp.add_argument("--dev", help="backend device (needed on a dual-backend binary)")
     pp.add_argument("--env", action="append", metavar="K=V")
