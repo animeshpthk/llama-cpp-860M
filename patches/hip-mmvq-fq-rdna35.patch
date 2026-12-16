@@ -37,8 +37,14 @@ new file mode 100644
 index 000000000..f9bb7fac0
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-fq.cu
-@@ -0,0 +1,891 @@
+@@ -0,0 +1,897 @@
 +#include "mmvq-fq.cuh"
++#include "common-arch.cuh"
++#include "common-context.cuh"
++#include "common-launch.cuh"
++#include "common-reduce.cuh"
++#include "common-fastdiv.cuh"
++#include "common-math.cuh"
 +#include "quantize-types.cuh"
 +#include "unary.cuh"
 +#include "vecdotq.cuh"

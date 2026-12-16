@@ -134,3 +134,16 @@ GPU; server uses same run.py guard):
   `$BENCH_ROOT/results/overnight-suite-gemma.json` (depths
   0/16K/32K/64K/128K; ours-hip/ours-vk = build-igpu; upstream =
   llama-upstream-dual; Gemma logits q8_0 pairs + controls).
+
+- 22:01 upstream `98c03e148c` dual build succeeded; igpu candidate first build
+  failed compiling `mmvq-fq.cu` because upstream split `common.cuh` into
+  `common-{arch,context,launch,reduce,fastdiv,math}.cuh`. Added the split
+  includes to `mmvq-fq.cu` and updated `patches/hip-mmvq-fq-rdna35.patch`
+  (new-file hunk 897 lines); incremental rebuild `build-igpu` succeeded 22:09
+  (`llama-bench`, `llama-perplexity`, `llama-server`, `test-backend-ops` all
+  rebuilt). Single-backend `build-igpu-vk`/`build-igpu-hip` builds for release
+  checklist started 22:10 in background.
+- 22:10 `patches/hip-gdn-chunk-rdna35.patch` updated clean apply; all 9 patches
+  apply on `98c03e148c`; current candidate worktree `/var/home/fine/gitclones/igpu-build`
+  branch `igpu-next` HEAD `5be683e03` + mmvq-fq include working edit pending
+  propagation verification. No measurements started yet.
