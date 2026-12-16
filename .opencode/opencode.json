@@ -8,6 +8,7 @@
     { "action": "shell", "resource": "gh pr comment*", "effect": "ask" },
     { "action": "shell", "resource": "gh pr review*", "effect": "ask" },
     { "action": "shell", "resource": "gh pr merge*", "effect": "ask" },
+    { "action": "shell", "resource": "gh issue create*", "effect": "ask" },
     { "action": "shell", "resource": "gh issue comment*", "effect": "ask" },
     { "action": "shell", "resource": "gh api*", "effect": "ask" },
     { "action": "vision_describe_image", "resource": "*", "effect": "deny" }
