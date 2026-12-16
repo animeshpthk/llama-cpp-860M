@@ -105,7 +105,9 @@ ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
 ## What every run does
 
 - `systemd-run --user --scope -p MemoryMax=27G -p MemorySwapMax=0`, so a bad
-  shape dies instead of taking the session with it.
+  shape dies instead of taking the session with it. `BENCH_MEMORY_MAX` can only
+  tighten this cap for diagnostic containment probes; published measurements
+  keep the 27G guard.
 - `GGML_CUDA_ENABLE_UNIFIED_MEMORY=0`.
 - `llama-bench`: `-p 2048 -n 0 -d DEPTH -r 3 -fa on -ngl 999 -t 7 -lm mmap
   -lzm on -ot per_layer_token_embd=CPU -ctk q8_0 -ctv q8_0 --device DEV`

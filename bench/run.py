@@ -69,13 +69,16 @@ DEPTH_DEFAULT = 16384
 TRACE_MAX_DEPTH = 16384  # a 64K trace hard-crashed this host on 2026-12-12
 CONTAINER = benv.get("BENCH_CONTAINER", "steambox")
 ROCM_PATH = "/opt/rocm/bin:/usr/local/bin:/usr/bin:/bin"
+# 27G is the published-measurement guard. BENCH_MEMORY_MAX may only tighten it for
+# diagnostic containment probes (e.g. proving the stock logits reserve is killed in-scope).
+MEM_MAX = os.environ.get("BENCH_MEMORY_MAX", "27G")
 GUARD = [
     "systemd-run",
     "--user",
     "--scope",
     "-q",
     "-p",
-    "MemoryMax=27G",
+    f"MemoryMax={MEM_MAX}",
     "-p",
     "MemorySwapMax=0",
     "--",
