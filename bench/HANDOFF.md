@@ -36,8 +36,8 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   (General+Tests+Security): no blocking or will-slow findings after fixing
   nits (KLD `n_rows_buf` hoist, `n_seq_batch` comments); only optional
   `seq=0` cleanup remains. Private drafts:
-  `/tmp/opencode/pr-perplexity-body.md` and
-  `/tmp/opencode/pr-perplexity-issue.md`; **no upstream push/PR/issue yet,
+  `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md` and
+  `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-issue.md`; **no upstream push/PR/issue yet,
   waiting owner approval**.
   Key correction: `num_batches` uses `-b` (`n_batch`), not `-ub`; earlier
   `--ctx 512 --ub 64/1` runs had `num_batches == 1` and exercised the
@@ -357,7 +357,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   current `ggml-org/llama.cpp` master `3f4c934b9`, single commit `4e86887af`
   (`tools/perplexity/perplexity.cpp` sha identical to verified `fca76e14b`),
   upstream `skills/code-review/SKILL.md` self-review no blocking findings;
-  private draft PR body `/tmp/opencode/pr-perplexity-body.md`; **waiting for
+  private draft PR body `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md`; **waiting for
   owner approval before any upstream push/PR**. Chunk sweep evidence appended
   to `TOOL-PERFLEXITY-STREAM-2026-12-16.md`: correction — `-ub` does not change
   `num_batches`, so earlier ctx512 ub runs were non-streaming path; real

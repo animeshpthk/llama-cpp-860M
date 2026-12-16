@@ -145,7 +145,7 @@ Tags `memC-kld-ub64-c{1,2,4}`. Control floor holds at every chunk count.
   Non-blocking notes: optional hoist of KLD row-buffer size, duplicated
   worker fanout snippet, `n_seq_batch` vs `n_seq` comment wording, and
   first-pass timing/ETA now includes per-batch log-softmax/KLD work.
-- Private draft PR description: `/tmp/opencode/pr-perplexity-body.md`
+- Private draft PR description: `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md`
   (not committed to repo; not posted; no upstream push/PR without owner
   approval).
 

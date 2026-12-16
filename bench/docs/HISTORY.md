@@ -1619,7 +1619,7 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `Assisted-by` trailer, no issue/PR numbers; upstream code-review skill run
   in self-review (no blocking findings; evidence/nits documented in
   `TOOL-PERFLEXITY-STREAM-2026-12-16.md`); private PR draft
-  `/tmp/opencode/pr-perplexity-body.md`; no upstream push/PR yet (owner
+  `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md`; no upstream push/PR yet (owner
   approval required).
 
 ## 2026-12-16 11:21 — Streaming verification correction + PR tip update
