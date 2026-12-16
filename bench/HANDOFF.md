@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 21:10**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 21:20**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -44,6 +44,32 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-16 21:20 IST — OVERNIGHT DIRECTIVE
+
+- **Owner asleep; deadline 2026-12-17 06:30 IST. Durable directive + exact
+  overnight sequence live in `bench/results/OVERNIGHT-PLAN-2026-12-16.md` —
+  read it on resume/compaction.** Summary: finish iter21 (accept/reject/gate),
+  rebase `igpu` to latest upstream master (`igpu_update.sh` + release checks),
+  build matching upstream dual reference, then benchmark **pp2048 + tg128 at
+  0/16K/32K/64K/128K** for **Qwen4 and Gemma-4 E4B** (ours vs upstream, HIP +
+  Vulkan), plus **Gemma single-stream (`np=1`) and multi-stream (`np=4`)**,
+  all gated checks/KLD/tests, update all docs/charts/BENCHMARKS/README/
+  HANDOFF/STACK/HISTORY, commit/push `origin main`; no upstream comments/
+  pushes; tester only GPU owner, no builds during measurements.
+- **iter21 in progress:** plan `bench/results/TUNING-PLAN-iter21.md`
+  (`head_dim=512` RDNA WMMA validation, bounded by prior art #30838 negative on
+  RDNA4; env gate `GGML_CUDA_FA_WMMA_512` default off; worktree
+  `src/llama-iter21`, branch `iter21-wmma-512` from `89504443d`). Implementer
+  subagent was launched at ~21:05 to edit/build `test-backend-ops`,
+  `llama-bench`, `llama-perplexity` and run correctness both gates; check
+  worktree commit/status/binaries after compaction. Next: fresh reviewer, then
+  tester decisive op-perf gate `kv=33280,nb=512` off/on/on/off; stop/reject if
+  not faster; if pass continue KLD/PPL/Tier2 per plan.
+- **Host:** no GPU measurement running at 21:07 (implementer build only);
+  `llama-swap` health OK; `gpu-first` active; GPU card1. `tuned` daemon was
+  started 2026-12-16. Streaming PR #34900 open; `_fq` parked; approximate work
+  reduction OUT.
 
 ## Compaction block — 2026-12-16 21:10 IST
 

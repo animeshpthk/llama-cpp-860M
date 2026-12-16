@@ -18,6 +18,10 @@ backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
 ## Active — exact Gemma-4 E4B attention
 
+Overnight run plan: `bench/results/OVERNIGHT-PLAN-2026-12-16.md` (owner
+directive through 2026-12-17 06:30 IST: finish iter21, rebase igpu to master,
+Qwen4 + Gemma pp2048/tg128 0/16K/32K/64K/128K, Gemma single/multi-stream,
+all gates/docs).
 Plan: `bench/results/TUNING-PLAN-iter21.md` (item 2). Evidence:
 `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `bench/results/GEMMA4-SWA-UB-2026-12-16.md`; iter20 rejection:
