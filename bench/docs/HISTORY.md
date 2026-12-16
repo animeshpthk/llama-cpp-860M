@@ -1576,7 +1576,7 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - **Correctness/review:** `FLASH_ATTN_EXT --test --dev ROCm0` 4546/4546 gate 0
   vs 4692/4692 gate 1 (146 previously unsupported kv_rows cases OK);
   `ggml_internal_top_k_rows` 57/57 both. Reviewer accept
-  (`bench/results/MEMORY-VERDICT-B-2026-12-16.md`, commit `68860d862`), noting
+  (`bench/results/MEMORY-VERDICT-B-2026-12-16.md`, commit `d83b9d0b7`), noting
   the env arms must be `GGML_HIP_KV_ROWS=0/1` with `LLAMA_KV_ROWS_DISABLE`
   unset and PPL `--dev ROCm0`.
 - **Measurements (tester, `gpu-first`):** KLD same-binary `-c 4096 --chunks 1

@@ -31,7 +31,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   `iter19-mem-pr33992-kvrows` at `8f9fcda8e` (cherry-pick `e0092a6de` +
   default-off local gate `GGML_HIP_KV_ROWS=1` in `fattn.cu`). Implementer
   built dual-backend rc 0; reviewer accept (`MEMORY-VERDICT-B-2026-12-16.md`,
-  commit `68860d862`). Ops: `FLASH_ATTN_EXT` 4546/4546 gate 0 vs 4692/4692
+  commit `d83b9d0b7`). Ops: `FLASH_ATTN_EXT` 4546/4546 gate 0 vs 4692/4692
   gate 1 (146 kv_rows cases enabled), `ggml_internal_top_k_rows` 57/57 both.
   Tester Tier 1: KLD `-c 4096 --chunks 1 --ub 512` q8_0 same binary
   `GGML_HIP_KV_ROWS=0` -> `=1` = mean **0.015634 ± 0.000763**, median
@@ -151,7 +151,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   handoff/docs commit (earlier today: task2 `c18fee5bc`, docs/task7
   `d03728881`, GTT harness `d91b0c70f`, server `--lv` `a38025629`, iter19
   docs/evidence `4d09846b6`, Patch A verdict `637533eda`, Patch B verdict
-  `68860d862`, D2 evidence `e2c915a36`, Patch B reject `fa89efe80`; older
+  `d83b9d0b7`, D2 evidence `e2c915a36`, Patch B reject `2b1c48294`; older
   state in HISTORY). Measured worktree `llama-fork-dual` is on branch
   `tools/kld-stream` at `fca76e14b` (clean; build/bin rebuilt after owner
   dropped Patch A) on baseline `iter16-a1b` `89504443d`; rejected branches
