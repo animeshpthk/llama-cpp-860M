@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 11:26**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 11:31**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,7 +24,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 11:26 IST
+## Compaction block — 2026-12-16 11:31 IST
 
 - **Streaming perplexity upstream PR setup + verification correction.**
   Branch `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity` based on
@@ -381,7 +381,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 |---|---|
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
-| `/tmp/opencode/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; CPU build rc 0; private drafts `/tmp/opencode/pr-perplexity-{body,issue}.md`; no upstream push/PR |
+| `/tmp/opencode/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; CPU build rc 0; private drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`; no upstream push/PR |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
