@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 17:58**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 18:21**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -18,7 +18,11 @@ dspark downloaded; GTT fixed card1; base+mmproj ~4.11 GiB, +MTP +~0.2, +dspark
 Q8 +~1.8, +dspark BF16 +~2.4 GiB); **Gemma-4 E4B base prefill profile DONE**
 (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`: 0/8K/16K/32K/64K/128K
 pp2048, clocks ramped to 3000 MHz; `flash_attn_tile<512,512,8,4>` 11.7% @0 ->
-85% @128K, `mul_mat_q` Q4_0 74% @0; 955 -> 162 t/s); **Task 3 iter19 closed
+85% @128K, `mul_mat_q` Q4_0 74% @0; 955 -> 162 t/s; charts
+`gemma4-e4b-prefill-depth-{throughput,breakdown}-v1.svg`); **SWA investigated**
+(genuinely windowed 1024-cell cache/flat, but masked slots not skipped; exact
+attention optimization ideas + approximate-rejection recorded in CHECKLIST;
+start next); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -34,145 +38,66 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 17:58 IST
+## Compaction block — 2026-12-16 18:21 IST
 
-- **Immediate next move:** streaming perplexity PR
-  https://github.com/ggml-org/llama.cpp/pull/34900 is open (linked issue
-  #34897); await maintainer review and do not post upstream comments/pushes
-  without owner approval. Upstreamability §8 is on the backburner while this
-  PR is open; `_fq` is parked on fork branch `pr/mmvq-fq-rdna35` at
-  `7d1bce3b3` to test later. **CHECKLIST §4 serving DONE 2026-12-16**:
-  Gemma-4 E4B QAT Q4_K_XL verified loading on ROCm0; 4-arm `np=4`
-  `{kvu0,kvu1}` × `{distinct,shared}` matrix measured (`run.py server
-  --cache-prompt --ignore-eos`, harness `2f3ad1054`); evidence
-  `bench/results/SERVING-KVU-2026-12-16.md`. **Draft/mmproj memory accounting
-  DONE** (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`; GTT fixed card1
-  `bf643584b`; spec/mmproj harness `9c216d16d`; BF16 MTP and BF16 dspark
-  downloaded; old Q4_0 MTP deleted; `GemmaE4BChat` config now uses BF16 MTP,
-  `GemmaE4BDspark` still Q8_0). **Gemma-4 E4B base prefill profile DONE**
-  (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, harness marker/model
-  support `7b106b950`; 0/8K/16K/32K/64K/128K pp2048, sclk max 2994–3000 MHz;
-  flash_attn_tile<512,512,8,4> 11.7% @0 -> 45.9% @16K -> 84.9% @128K; mul_mat_q
-  Q4_0 73.6% @0 flat ~1570 ms/2048 tokens; elemwise ~240 ms and quant ~83 ms
-  flat; throughput 955->162 t/s). Next local work: sustained warmed draft
-  cost-benefit (base vs MTP BF16 vs dspark Q8/BF16), dense decode profile, and
-  optimization/prior-art for the 512-dim q8_0 full-attention tile path; also
-  tonight's full benchmark refresh pending (§6.1 gate-on KLD table + one `-np`
-  serving row). Task 1/iter18 BF16 remains deferred §10. No jobs running;
-  llama-swap health OK; tuned daemon down but sysfs `gpu-first` settings
-  persisted.
+- **Immediate next move (owner says start after compaction): exact Gemma-4 E4B
+  attention optimizations in CHECKLIST** — approximate work reduction is
+  explicitly rejected by owner 2026-12-16. Exact ideas, priority:
+  1. **Per-tile masked-block skipping**: add `KV_min`+`KV_max` (or equivalent
+     mask-bound scan) to tile/MMA/vec kernels and enable `scan_mask` at
+     `Q->ne[1]=512`. SWA is genuinely windowed (cache `PAD(n_swa+n_ubatch,256)`
+     = 1024 cells = 512 window+512 ubatch; flat ~124–127 ms/2048 token across
+     depth 0–128K) but kernels scan masked slots; existing `scan_mask`
+     (`fattn-common.cuh`/`fattn.cu`) only skips trailing masked blocks and is
+     disabled when `Q->ne[1]<1024 && Q->ne[3]==1 && !kv_rows` (our prefill).
+     Expected ~2× SWA reduction (~60 ms/2048; ~3 % @0, ~0.5 % @128K) and
+     ~half full-attn at d0 only (causal future; negligible deep). Exact
+     semantics; needs mask-boundary/wrap/padding tests + KLD/PPL gate.
+     Existing `kv_rows` row-list path is slice-union-wide, auto only
+     unified/QSA, and HIP rows arm rejected earlier (Patch B).
+  2. **Enable/validate RDNA WMMA for head_dim=512**: `fattn.cu:1145` requires
+     `Q->ne[0]<=256` for RDNA WMMA; `fattn-mma-f16.cuh` already has RDNA
+     configs for `DKQ=512`. Full layers currently fall back to vector
+     `flash_attn_tile<512,512,8,4>` (~1.66 TF effective vs 4.3 measured FP16
+     GEMM / 12.3 peak). Gate/allow for eligible prefill shape, account f16 K/V
+     conversion, KLD/PPL gate, profile 16K/64K/128K.
+  3. **Tune RDNA Q8_0 tile config for head_dim=512**: RDNA Q8_0 tile configs
+     only up to 256 (`fattn-tile.cuh`), 512 Q8_0 falls back to F16 config;
+     add/sweep occupancy/nthreads/nbatch/ncols for gfx1152; op tests + KLD.
+  4. **Quick `-ub 256/512/2048` pp2048 profile** to confirm SWA cache/mask
+     accounting before/alongside kernel change.
+  - **OUT:** top-k/block-sparse/KV eviction/linear/low-rank/SWA substitution/
+    approximate precision reductions. MTP/dspark drafts do not help prefill.
 
-- **Gemma-4 dense prefill profile ladder (tester, 2026-12-16 17:40–17:56).**
-  `run.py p` with model override, `--marker softcap_f32`, `-r 3`, `--allow-deep-trace`,
-  pp2048 at d0/8K/16K/32K/64K/128K; clocks ramped (max 2994–3000 MHz).
-  Last 3 timed 2048-token bins per depth: total 2122/2841/3534/4863/7454/12593
-  ms and 955/716/576/419/274/162 t/s. Class split (ms): matmul ~1575 constant;
-  flash_attn 249/946/1621/2959/5556/10694 (bottleneck; `flash_attn_tile<
-  512,512,8,4>` 16 calls = 127->10547 ms); elemwise ~240 and quant ~83 flat.
-  Raw `$BENCH_ROOT/results/runs/gemma4-prof-d*/`. CHECKLIST open item updated.
-
-- **Gemma-4 draft/mmproj memory accounting (tester, 2026-12-16 17:25–17:27).**
-  Five short `pp64/tg16` arms (`serv4-gemma-mem2-*`; clocks stayed low
-  885–1199 avg / 1525–1928 max MHz, so **timing not evidence**): GTT footprint
-  at ctx32768 q8_0 np1 target+BF16 mmproj ~4212 MiB (base-nomm ~3148,
-  mmproj ~1064 MiB); +MTP BF16 +~216 MiB; +dspark Q8_0 +~1879 MiB; +dspark
-  BF16 +~2400 MiB (+~522 vs Q8). `-lv 4` buffers: target GPU model 2493.32,
-  KV 293.25, compute 140.09; mmproj worst-case 1101.80; MTP model 148.77+KV
-  71.19+compute 53; dspark model 554.11/1042.73 Q8/BF16 + KV 158 + compute
-  ~1030–1040. First pass `serv4-gemma-mem-*` discarded for GTT (card0 bug).
-  CHECKLIST open item added for profiling/cost-benefit.
-
-- **Serving `-kvu` matrix (tester, 2026-12-16 17:06–17:08).** Gemma-4 E4B
-  `gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` smoke passed. First matrix
-  `serv4-gemma-kvu*` confounded (distinct prompts EOG at ~2 tokens); added
-  `bench/run.py server --ignore-eos` (`2f3ad1054`) so all streams generate
-  `--tg`; rerun `serv4-gemma-ie-kvu{0,1}-{distinct,shared}`. Warm active
-  decode 88.9–92.5 t/s (per-stream ~22.1–23.1 t/s); kvu0 shared warm holds
-  all 4 prompt-cache hits (~56–80 ms prompt eval), kvu1 shared only 2/4
-  slots hit (~1.2 s prompt, warm wall 7.07 s vs 5.65 s); kvu1 buys shared
-  context capacity (`n_ctx_slot` 16384 vs 4096), not throughput. All raw
-  runs `$BENCH_ROOT/results/runs/serv4-gemma-ie-kvu*/`; preconditions OK,
-  tuned daemon down with sysfs gpu-first unchanged. CHECKLIST §4 removed;
-  §6 serving row remains for tonight's benchmark refresh.
-
-- **`_fq` parked on fork (upstreamability backburner).** Branch
-  `pr/mmvq-fq-rdna35` cleanly rebased onto current upstream master
-  `864f14b86adb3bd42e318de97f8ffbe37f6d5293` at commit `7d1bce3b3` (only the 4
-  `_fq` files changed, +876 lines); pushed to fork
-  `animeshpthk/llama-cpp-860M` as `pr/mmvq-fq-rdna35`, tracking origin. No
-  tests/builds run after the rebase; earlier HIP build of `a866e028a` (and
-  pre-minor-fix `5a632d826`) rc=0; baseline `3f4c934b9` HIP build ready.
-  Existing `_fq` tests expanded but unrun; re-gate (decode KLD/PPL, tg128
-  A/B) deferred. Upstreamability on backburner while streaming PR #34900 is
-  open; no `_fq` PR/issue/draft. CHECKLIST §8 parked.
-
-- **Streaming perplexity upstream issue + PR OPEN.** Owner edited issue
-  `#34897` (https://github.com/ggml-org/llama.cpp/issues/34897) to match the
-  `Eval bug:` model-use template; PR `#34900`
-  (https://github.com/ggml-org/llama.cpp/pull/34900) opened 2026-12-16 16:40 IST
-  from `animeshpthk:pr/perplexity-stream` into `ggml-org/llama.cpp:master`,
-  title `perplexity : stream log-softmax per batch`, linked issue #34897,
-  AI disclosure in Requirements, no extra footer per owner. Branch rebased
-  onto current master `7b923e60af99239b876f33c192b736623ab573cf` and pushed at
-  `ef35ec7d8` (`tools/perplexity/perplexity.cpp` only, +88/-49; earlier CPU
-  build rc 0 after rebase; original verified 16K streaming test used
-  `tools/kld-stream` `fca76e14b`). Drafts remain durable at
+- **Streaming perplexity PR #34900 open; await maintainer review; no upstream
+  comments/pushes without owner approval.** PR
+  https://github.com/ggml-org/llama.cpp/pull/34900 from
+  `animeshpthk:pr/perplexity-stream` (`ef35ec7d8` on master `7b923e60a`),
+  linked issue #34897; drafts at
   `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`.
-  No upstream comments posted. Earlier mistake: issue was created before
-  explicit approval; owner corrected/edited it and then approved PR.
-- **Streaming 16K non-fitting-size test DONE (tester, guarded).**
+  Upstreamability §8 is on the backburner while PR open; `_fq` parked on fork
+  `pr/mmvq-fq-rdna35` at `7d1bce3b3`; no tests/re-gate run.
 
-  `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md` appended. At
-  `--ctx 16384 --chunks 1 --ub 512 --batch 512 --kv q8_0 --dev ROCm0` under
-  `BENCH_MEMORY_MAX=4G`: stock current-base `3f4c934b9` llama-perplexity
-  rc=-9/cgroup OOM-killed in its own scope (4G peak, no unrelated unit kills),
-  streaming `tools/kld-stream` `fca76e14b` rc=0 PPL **4.1109 ± 0.10419**
-  (82.40 s, journal 4G peak). First 8G/default-b2048 attempt: stock OOM-killed
-  its scope but **also collaterally killed user `app-trivalent-685573.scope`**
-  (browser app failed/dead; do not touch/restart unless owner asks);
-  llama-swap stayed healthy. Harness additions pushed (`76627f723`
-  `BENCH_MEMORY_MAX` diagnostic-only cap override; `134776b68` `--batch` option
-  for ppl/logits/k). Caveat: streaming arm used existing fork-stream build
-  (same streaming path; PR branch nits differ only in KLD row buffer/comment).
-  Host: llama-swap active/health OK; tuned daemon still down but sysfs gpu-first
-  values persisted; no jobs running except any active tester.
-- **`_fq` PR branch (parked):** `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
-  branch `pr/mmvq-fq-rdna35` at `7d1bce3b3`, cleanly rebased onto master
-  `864f14b86` and pushed to fork `pr/mmvq-fq-rdna35`; review accepted;
-  pre-rebase HIP build rc=0; baseline `3f4c934b9` build ready. No tests/re-gate
-  run; upstreamability backburner (see CHECKLIST §8).
+- **Completed this block:** §4 serving matrix + Gemma-4 E4B model load
+  (`bench/results/SERVING-KVU-2026-12-16.md`; 4-arm np4 kvu0/kvu1×shared/
+  distinct, warm active 88.9–92.5 t/s; harness `2f3ad1054` `--ignore-eos`);
+  draft/mmproj memory accounting (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`:
+  BF16 MTP and BF16 dspark downloaded, old Q4_0 MTP deleted, `GemmaE4BChat`
+  config points BF16 MTP, `GemmaE4BDspark` still Q8_0; ctx32768 base+mmproj
+  ~4.11 GiB, +MTP +~0.2, +dspark Q8 +~1.8, +dspark BF16 +~2.4 GiB; GTT/SCLK
+  fixed to card1 `bf643584b`; spec/mmproj flags `9c216d16d`); base prefill
+  profile + charts (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
+  charts `gemma4-e4b-prefill-depth-{throughput,breakdown}-v1.svg`, script
+  `bench/charts/plot_gemma4_profile.py`; sparse marker/model/profile harness
+  `7b106b950`; full-attn tile 11.7% @0 → 84.9% @128K, matmul Q4_0 73.6% @0,
+  SWA flat ~125 ms; 955→162 t/s, sclk max 2994–3000 MHz; 64K/128K traces success).
 
-
-- **15:30 block (non-GPU while owner llama-swap model active).**
-  - F16 clamp/overflow audit DONE for all 9 carried patches:
-    `bench/results/F16-CLAMP-AUDIT-2026-12-16.md`. No series patch adds a new
-    ambiguous f32→f16 store except GDN chunk's internal FP16 WMMA operands
-    (unclamped RN, out-of-domain >65504; q/k normalized, tests bounded; output
-    copy helper clamps ±65504/preserves NaN but currently `on_out16=nullptr`
-    at `gated-delta-net-chunk.cu:646`). Other patches: no conversion, BF16-only,
-    raw copy, mask bit test, or bit-identical parity with upstream cast
-    formulas (`_fq` q8_1 scale, sparse q8_0 loader vs row converter). Merged
-    `51071835c` dequant_transpose clamp is not a repo-wide policy; no
-    `packHalf2x16(clamp)` form present in this tree. CHECKLIST bullet removed.
-  - `_fq` upstream PR branch prepared: `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
-    branch `pr/mmvq-fq-rdna35` at `5a632d826` on master `3f4c934b9`. Removed
-    `GGML_CUDA_MMVQ_FQ` 0/1/2/3 env stage matrix and stage-3 IQ dispatch;
-    always-on for eligible RDNA3.5 decode (Q8_0 plain, Q4_K/Q5_K/Q6_K wide),
-    other devices/types/shapes keep two-launch path; tests updated to served
-    types + Q4_K MUL_MAT_ID negative ids. Strix credit in message/comments;
-    `Assisted-by: DeepSeek V4.1 Flash`; no upstream # numbers. **Not built or
-    measured yet** (no build/GPU run while owner server active).
-  - `/tmp/opencode` cleaned externally; `pr/perplexity-stream` branch commit
-    `1dc57773b` intact and worktree recreated durably at
-    `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` (clean, no
-    build artifacts). Drafts unchanged at
-    `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`.
-  - Runtime: `llama-swap.service` active via systemd since 15:23, `/health`
-    200; owner's QwenVision `llama-server` (PID 684878) actively serving
-    (~21 t/s, ~17 min) so no benchmark/build/GPU job may start. `tuned.service`
-    failed (oom-kill) at 14:29; `tuned-adm` unavailable and `systemctl start
-    tuned` times out/polkit; host settings still `gpu-first` (profile
-    performance, boost 1, epp balance_power, max 3500 MHz). No bench jobs.
+- **Host/runtime:** no jobs running; `llama-swap` health OK; `tuned.service`
+  still down since 14:29 OOM but sysfs `gpu-first` persisted (`performance`,
+  boost 1, max 3500000, powersave/balance_power). GPU is `/sys/class/drm/card1`
+  (no card0). `llama-swap` config updated to BF16 MTP. Task 1/iter18 BF16
+  remains deferred §10. Tonight's full benchmark refresh pending (§6.1 gate-on
+  KLD table + one `-np` serving row in BENCHMARKS/README).
 
 ## Compaction block — 2026-12-16 11:31 IST
 

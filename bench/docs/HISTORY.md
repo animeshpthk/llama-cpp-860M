@@ -1807,3 +1807,40 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `$BENCH_ROOT/results/runs/gemma4-prof-d*/`. CHECKLIST updated with next
   targets (draft cost-benefit sustained, decode profile, 512-dim q8_0 FA tile
   prior-art/optimization).
+
+## 2026-12-16 18:02-18:21 — Profile charts; SWA audit and exact attention ideas
+
+- Added profile charts for the Gemma-4 E4B prefill ladder:
+  `bench/docs/plots/gemma4-e4b-prefill-depth-throughput-v1.svg` and
+  `gemma4-e4b-prefill-depth-breakdown-v1.svg`, rendered by
+  `bench/charts/plot_gemma4_profile.py` (same seaborn/Okabe-Ito/zero-origin
+  style, 3-rep 95 % CI, linear depth), embedded in
+  `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`; commit `aa22a4553`.
+- Owner asked whether SWA is properly implemented or merely attending to all
+  tokens through a mask. Source audit:
+  - SWA is genuinely windowed: `llama_kv_cache_iswa` builds a separate SWA cache
+    `GGML_PAD(min(size_base, n_swa + n_ubatch), 256)` = 1024 cells for
+    `n_swa=512, n_ubatch=512` (log confirms 1024 cells/20 layers), and SWA
+    kernel time is flat ~124-127 ms/2048 tokens across depth.
+  - Inside that cache, masked slots are still processed: each query's valid
+    window is ~512 of 1024 cells (and a 512-token prefill ubatch shifts the
+    window across tokens), while `scan_mask` (`fattn-common.cuh:924-954`,
+    `fattn.cu` `flash_attn_mask_to_KV_max`) only computes a trailing `KV_max`
+    and is disabled unless `Q->ne[1]>=1024 || Q->ne[3]>1 || kv_rows`; our
+    prefill is Q->ne[1]=512, one stream, `kv_rows` off. `kv_rows` /
+    `get_kv_rows_slices` has SWA `p_min` but is slice-union-wide, enabled only
+    for unified/QSA models, and the HIP rows arm was rejected earlier (Patch B).
+- Exact ideas recorded in CHECKLIST for immediate work: (1) per-tile
+  `KV_min`+`KV_max` masked-block skipping and enabling scan at 512-token
+  prefill (SWA ~2× reduction, ~60 ms/2048; full-attn causal skip at d0 only;
+  exact semantics + KLD/PPL/edge tests); (2) enable/validate existing RDNA WMMA
+  path for head_dim=512 (currently gated off at `fattn.cu:1145`; RDNA
+  `fattn-mma-f16.cuh` configs exist for 512; tile fallback runs ~1.66 TF vs
+  4.3 measured FP16 GEMM); (3) tune RDNA Q8_0 tile config for head_dim=512
+  (Q8_0 configs only up to 256; 512 falls back to F16 config); (4) quick
+  `-ub 256/512/2048` SWA accounting check.
+- Owner explicitly rejected all approximate work reduction (top-k/block-sparse/
+  KV eviction/linear/low-rank/SWA substitution/precision reduction). Recorded
+  as OUT in CHECKLIST; MTP/dspark do not help prefill and remain a separate
+  draft cost-benefit/decode-profile item. HANDOFF compaction block updated for
+  fresh-context start.

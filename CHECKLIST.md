@@ -10,8 +10,9 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
 sections 2, 3, 4, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 §10 Misc/look at later until the owner manually overrides. Next actionable:
-full benchmarks tonight — §6 gate-on KLD table and the one `-np` serving row
-(§4 completed 2026-12-16: `bench/results/SERVING-KVU-2026-12-16.md`).
+exact Gemma-4 E4B attention optimizations (approximate work reduction is
+rejected by owner 2026-12-16; prefill profile + ideas below); tonight's full
+benchmarks (§6 gate-on KLD table + one `-np` serving row) remain pending.
 Upstreamables §8 is on the backburner while streaming perplexity PR #34900 is
 open (owner 2026-12-16).
 
@@ -26,17 +27,60 @@ open (owner 2026-12-16).
 
 ## Backlog — lower priority (priority order)
 
-- [ ] **Gemma-4 E4B follow-up — draft cost-benefit, decode profile and target
-      selection.** Done 2026-12-16: memory accounting
-      (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`) and base prefill
-      profile 0–128K (`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`).
-      Prefill bottleneck: `flash_attn_tile<512,512,8,4>` (full attention, 4
-      layers, q8_0 KV) is 85 % @128K and crosses matmul at ~16K; shallow depth
-      is Q4_0 `mul_mat_q` (74 % @0). Next: sustained warmed base vs MTP BF16 vs
-      dspark Q8/BF16 acceptance/speed (must verify ramped `sclk`), dense decode
-      profile, and prior-art/optimization for the 512-dim q8_0 full-attention
-      tile path. `GemmaE4BChat` config uses BF16 MTP; `GemmaE4BDspark` remains
-      Q8_0 pending cost-benefit.
+- [ ] **Gemma-4 E4B exact attention optimizations — START NEXT (owner
+      2026-12-16; approximate work reduction rejected).** Profile + charts:
+      `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md` (`pp2048` at
+      0/8K/16K/32K/64K/128K; `flash_attn_tile<512,512,8,4>` full attention is
+      11.7 % @0 → 45.9 % @16K → 84.9 % @128K; matmul Q4_0 flat ~1575 ms/2048
+      tok, 73.6 % @0; SWA flat ~124–127 ms; 955→162 t/s). Exact ideas, priority:
+      1. **Skip fully masked attention blocks (per-tile KV bounds).** SWA is
+         genuinely windowed: `llama_kv_cache_iswa` uses cache
+         `PAD(n_swa+n_ubatch,256)` = 1024 cells (512 window + 512 ubatch; log
+         confirms 1024 cells/20 layers), so SWA is flat vs depth; it does not
+         scan 131K. But SWA/per-query valid window is ~512 of 1024 cached cells,
+         and the kernels still loop all masked slots. Existing partial:
+         `scan_mask`/`KV_max` (`fattn-common.cuh`, `fattn.cu`) skips only
+         trailing masked blocks, and is disabled when `Q->ne[1]<1024 &&
+         Q->ne[3]==1 && !kv_rows` (our 512-token prefill, one stream, kv_rows
+         off). Add per-tile `KV_min` + `KV_max` (or equivalent mask-bound scan)
+         to tile/MMA/vec kernels and enable scan at `Q->ne[1]=512`; skip
+         leading/trailing all-masked blocks. Exact semantics (skipped blocks are
+         all `-inf`), needs mask-boundary/wrap/padding edge tests + KLD/PPL
+         gate. Expected: ~2× SWA work reduction (~60 ms/2048 tok; ~3 % @d0,
+         ~0.5 % @128K) and ~half full-attention work at d0 only (causal future
+         blocks; negligible at depth). Existing `kv_rows`/`get_kv_rows_slices`
+         is slice-union-wide, auto-enabled only for unified/QSA, and the HIP
+         `FLASH_ATTN_EXT_ROWS` arm was previously rejected (Patch B) — not a
+         drop-in.
+      2. **Enable/validate existing RDNA WMMA path for head_dim=512.** RDNA
+         WMMA dispatch (`fattn.cu:1145`) explicitly requires
+         `Q->ne[0] <= 256`, so the 4 full layers fall back to vector
+         `flash_attn_tile`; `fattn-mma-f16.cuh` already has RDNA configs for
+         `DKQ=512` (`512,512,{8,16,32,64}`). Effective tile rate ~1.66 TF vs
+         4.3 measured FP16 GEMM / 12.3 peak. Gate/allow WMMA for eligible
+         prefill shapes, account for K/V f16 conversion traffic/memory, KLD/PPL
+         gate (MMA accumulation order differs), re-profile 16K/64K/128K.
+      3. **Tune RDNA Q8_0 tile config for head_dim=512.** RDNA Q8_0 tile
+         configs exist only up to head_dim=256 (`fattn-tile.cuh`), so Q8_0 512
+         falls back to the F16 config (`get_config` fallback) — occupancy,
+         nthreads, nbatch, ncols untuned for this shape. Add/sweep a Q8_0 512
+         RDNA config on gfx1152; `test-backend-ops` + KLD, profile.
+      4. **Confirm SWA/cache accounting with a quick `-ub` check** (pp2048
+         profile at `-ub 256/512/2048`) before/alongside the kernel change;
+         already know SWA cache is bounded 1024 cells and flat vs depth.
+      - **Explicitly OUT:** approximate attention work reduction (top-k/
+        block-sparse/KV eviction/linear/low-rank/SWA substitution or precision
+        reduction) — owner rejected 2026-12-16; do not implement.
+      - Note: MTP/dspark drafts do not help prefill; decoding profile /
+        draft cost-benefit is the separate item below.
+
+- [ ] **Gemma-4 E4B draft cost-benefit + dense decode profile.** Memory done
+      2026-12-16 (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`): ctx32768
+      np1 q8_0 base+mmproj ~4.11 GiB; +MTP BF16 ~+0.2 GiB; +dspark Q8_0
+      ~+1.8 GiB; +dspark BF16 ~+2.4 GiB. Next: sustained warmed base vs MTP
+      BF16 vs dspark Q8/BF16 acceptance/speed cost-benefit (require ramped
+      `sclk`, discard short-arm timing) and dense decode profile. `GemmaE4BChat`
+      config uses BF16 MTP; `GemmaE4BDspark` remains Q8_0 pending cost-benefit.
 
 ### 6. Benchmarks
 
