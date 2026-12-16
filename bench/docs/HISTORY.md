@@ -1653,7 +1653,7 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   no `packHalf2x16(clamp)` variant. CHECKLIST audit item removed.
 - **`_fq` (PR #8 / patch 7) upstream prep branch** created at
   `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`, branch
-  `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`. Cleaned gate:
+  `pr/mmvq-fq-rdna35` at `5a632d826` on master `3f4c934b9`. Cleaned gate:
   removed `GGML_CUDA_MMVQ_FQ` env stage matrix and unshipped IQ stage-3
   dispatch; path is always-on for eligible RDNA3.5 decode (Q8_0 plain;
   Q4_K/Q5_K/Q6_K wide), other devices/types/shapes fall back to two-launch
@@ -1669,3 +1669,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `systemctl start tuned` blocked by polkit timeout; gpu-first sysfs settings
   still applied (platform_profile performance, boost 1, epp balance_power,
   max 3500 MHz).
+
+- **`_fq` branch review fixes (15:50):** fresh-context review found blocking
+  issues in the prepared branch: PR base header split removed transitive
+  includes needed by `mmvq-fq.cu`; wave64 static_assert would fail upstream
+  HIP CI (gfx908/gfx90a/gfx942/gfx950); Q8_0 plain path prefetched weights
+  before the negative-id guard (OOB pointer for skipped experts); q8_1 block
+  sum was zeroed for Q8_0/Q6_K instead of matching `quantize_q8_1`; missing
+  weight block-size gate check; test gaps. Amended branch to `5a632d826`:
+  added common-launch/reduce/fastdiv includes, guarded the wave64 wide kernel
+  body with `NO_DEVICE_CODE`, moved Q8_0 negative-id zeroing before prefetch,
+  always compute integer block sum, added `ne10 % ggml_blck_size` check, and
+  added Q8_0 rows/id/fused decode tests. Still unbuilt/unmeasured pending
+  owner server idle.

@@ -38,7 +38,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
     `51071835c` dequant_transpose clamp is not a repo-wide policy; no
     `packHalf2x16(clamp)` form present in this tree. CHECKLIST bullet removed.
   - `_fq` upstream PR branch prepared: `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
-    branch `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`. Removed
+    branch `pr/mmvq-fq-rdna35` at `5a632d826` on master `3f4c934b9`. Removed
     `GGML_CUDA_MMVQ_FQ` 0/1/2/3 env stage matrix and stage-3 IQ dispatch;
     always-on for eligible RDNA3.5 decode (Q8_0 plain, Q4_K/Q5_K/Q6_K wide),
     other devices/types/shapes keep two-launch path; tests updated to served
@@ -415,7 +415,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; recreated after `/tmp/opencode` cleanup (no build artifacts; CPU build was rc 0 before); private drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`; no upstream push/PR |
-| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`; always-on stage-2 gate cleanup, no env matrix; not built/re-gated yet (owner server active) |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `5a632d826` on master `3f4c934b9`; always-on stage-2 gate cleanup, no env matrix; fresh review fixes applied (header includes, wave64 compile guard, Q8_0 negative-id early return, exact q8_1 block sum, weight block-size gate check, added Q8_0 rows/id/fused tests); not built/re-gated yet (owner server active) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
