@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 11:31**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 15:42**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,10 +24,43 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
+## Compaction block — 2026-12-16 15:42 IST
+
+- **15:30 block (non-GPU while owner llama-swap model active).**
+  - F16 clamp/overflow audit DONE for all 9 carried patches:
+    `bench/results/F16-CLAMP-AUDIT-2026-12-16.md`. No series patch adds a new
+    ambiguous f32→f16 store except GDN chunk's internal FP16 WMMA operands
+    (unclamped RN, out-of-domain >65504; q/k normalized, tests bounded; output
+    copy helper clamps ±65504/preserves NaN but currently `on_out16=nullptr`
+    at `gated-delta-net-chunk.cu:646`). Other patches: no conversion, BF16-only,
+    raw copy, mask bit test, or bit-identical parity with upstream cast
+    formulas (`_fq` q8_1 scale, sparse q8_0 loader vs row converter). Merged
+    `51071835c` dequant_transpose clamp is not a repo-wide policy; no
+    `packHalf2x16(clamp)` form present in this tree. CHECKLIST bullet removed.
+  - `_fq` upstream PR branch prepared: `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
+    branch `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`. Removed
+    `GGML_CUDA_MMVQ_FQ` 0/1/2/3 env stage matrix and stage-3 IQ dispatch;
+    always-on for eligible RDNA3.5 decode (Q8_0 plain, Q4_K/Q5_K/Q6_K wide),
+    other devices/types/shapes keep two-launch path; tests updated to served
+    types + Q4_K MUL_MAT_ID negative ids. Strix credit in message/comments;
+    `Assisted-by: DeepSeek V4.1 Flash`; no upstream # numbers. **Not built or
+    measured yet** (no build/GPU run while owner server active).
+  - `/tmp/opencode` cleaned externally; `pr/perplexity-stream` branch commit
+    `1dc57773b` intact and worktree recreated durably at
+    `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` (clean, no
+    build artifacts). Drafts unchanged at
+    `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`.
+  - Runtime: `llama-swap.service` active via systemd since 15:23, `/health`
+    200; owner's QwenVision `llama-server` (PID 684878) actively serving
+    (~21 t/s, ~17 min) so no benchmark/build/GPU job may start. `tuned.service`
+    failed (oom-kill) at 14:29; `tuned-adm` unavailable and `systemctl start
+    tuned` times out/polkit; host settings still `gpu-first` (profile
+    performance, boost 1, epp balance_power, max 3500 MHz). No bench jobs.
+
 ## Compaction block — 2026-12-16 11:31 IST
 
 - **Streaming perplexity upstream PR setup + verification correction.**
-  Branch `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity` based on
+  Branch `pr/perplexity-stream` in `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` based on
   current `ggml-org/llama.cpp` master `3f4c934b9534bc311f8cc3ed8259e6c58455ac91`;
   single commit `1dc57773b` (`perplexity : stream log-softmax per batch`,
   only `tools/perplexity/perplexity.cpp`, +88/-50; `Assisted-by: DeepSeek
@@ -353,7 +386,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 ## Next move — after 2026-12-16 09:30 block (10:45)
 
 - **Streaming perplexity upstream setup (owner-requested 11:00):** branch
-  `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity` based on
+  `pr/perplexity-stream` in `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` based on
   current `ggml-org/llama.cpp` master `3f4c934b9`, single commit `4e86887af`
   (`tools/perplexity/perplexity.cpp` sha identical to verified `fca76e14b`),
   upstream `skills/code-review/SKILL.md` self-review no blocking findings;
@@ -381,7 +414,8 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 |---|---|
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
-| `/tmp/opencode/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; CPU build rc 0; private drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`; no upstream push/PR |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; recreated after `/tmp/opencode` cleanup (no build artifacts; CPU build was rc 0 before); private drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`; no upstream push/PR |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`; always-on stage-2 gate cleanup, no env matrix; not built/re-gated yet (owner server active) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context

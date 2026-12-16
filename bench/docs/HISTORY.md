@@ -1637,3 +1637,35 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `systemctl --user start user@1000.service` requires interactive auth, so the
   systemd user unit is not active until the owner logs in/restarts the session.
   No benchmark/build/GPU jobs are running; `gpu-first` active.
+
+## 2026-12-16 15:30-15:42 — F16 clamp audit; `_fq` PR branch prep; runtime notes
+
+- **F16 clamp/overflow audit** for all 9 carried patches written to
+  `bench/results/F16-CLAMP-AUDIT-2026-12-16.md`. Audit result: only the GDN
+  chunk patch introduces unclamped f32→f16 internal WMMA casts (finite >65504
+  overflows; documented out-of-domain; q/k L2-normalised/model bounded;
+  optional `on_out16` saturating output helper currently passed `nullptr` at
+  `gated-delta-net-chunk.cu:646`), while the other patches add no narrowing
+  conversion or match upstream formulas bit-for-bit (BF16-only DSV4, raw copy
+  GET_ROWS_RAW, mask bit tests, mmvq-fq `make_half2(d, d*sum)` parity with
+  `quantize_q8_1`, sparse q8_0 loader parity with row converter). The merged
+  dequant_transpose ±65504 clamp (`51071835c`) is not repo-wide; this tree has
+  no `packHalf2x16(clamp)` variant. CHECKLIST audit item removed.
+- **`_fq` (PR #8 / patch 7) upstream prep branch** created at
+  `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`, branch
+  `pr/mmvq-fq-rdna35` at `d9f9aaf7c` on master `3f4c934b9`. Cleaned gate:
+  removed `GGML_CUDA_MMVQ_FQ` env stage matrix and unshipped IQ stage-3
+  dispatch; path is always-on for eligible RDNA3.5 decode (Q8_0 plain;
+  Q4_K/Q5_K/Q6_K wide), other devices/types/shapes fall back to two-launch
+  path. Tests cover served types + Q4_K MUL_MAT_ID negative ids; commit cites
+  strix credit and Assisted-by trailer, no upstream issue/PR numbers. Not
+  built or re-gated yet (owner model server actively serving, no build/GPU).
+- **Workspace/runtime:** `/tmp/opencode` was cleaned; `pr/perplexity-stream`
+  branch at `1dc57773b` intact, worktree recreated durably at
+  `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` (clean, build
+  artifacts gone; earlier CPU build was rc 0). `llama-swap.service` active via
+  systemd since 15:23, health 200; owner's QwenVision `llama-server` (PID
+  684878) continuously serving. `tuned.service` failed (oom-kill) at 14:29;
+  `systemctl start tuned` blocked by polkit timeout; gpu-first sysfs settings
+  still applied (platform_profile performance, boost 1, epp balance_power,
+  max 3500 MHz).

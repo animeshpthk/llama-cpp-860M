@@ -128,7 +128,7 @@ Tags `memC-kld-ub64-c{1,2,4}`. Control floor holds at every chunk count.
 - Base frozen: current `ggml-org/llama.cpp` `master`
   `3f4c934b9534bc311f8cc3ed8259e6c58455ac91` (`tools/perplexity/perplexity.cpp`
   unchanged since our old base `330962f16d`). Branch `pr/perplexity-stream`
-  in `/tmp/opencode/llama-pr-perplexity` (worktree off `llama-fork-dual`),
+  in `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` (moved from `/tmp/opencode` after cleanup; branch `1dc57773b` intact),
   single commit `1dc57773b` (`perplexity : stream log-softmax per batch`,
   `Assisted-by: DeepSeek V4.1 Flash`, no issue/PR numbers), 1 file +87/-49.
   After the first review, optional nits were fixed in the same commit
