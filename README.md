@@ -13,37 +13,71 @@ History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
 ## Headline numbers
 
-Qwen4-35B-A3B UD-IQ4_XS, q8_0 KV, `-fa on`, one dual-backend binary per build,
-upstream base `330962f16d`, same host, same day (2026-12-15). Full tables,
-flags and dates in [BENCHMARKS.md](BENCHMARKS.md).
+Overnight rebased 9-patch matrix, upstream base `98c03e148c`, same host, q8_0
+KV, `-fa on`, dual-backend binaries, 2026-12-17 (`ovn-20261216-{qwen,gemma}`,
+`-r 5`, clocks maxed 2986-3000 MHz; full tables/flags/dates in
+[BENCHMARKS.md](BENCHMARKS.md)). Ours HIP arms use the shipped gates
+(`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`).
 
-| `pp2048` | ours | upstream master | delta |
-|---|---:|---:|---:|
-| 16K HIP | **298.4** | 269.2 | +10.9 % |
-| 64K HIP | **267.1** | 153.1 | **+74.5 %** |
-| 128K HIP | **236.6** | 96.1 | **+146.3 %** |
-| 64K Vulkan | **254.6** | 188.7 | **+34.9 %** |
-| 128K Vulkan | **226.8** | 154.6 | **+46.7 %** |
+### Qwen4-35B-A3B UD-IQ4_XS
+
+| depth | `pp2048` ours HIP / upstream | delta | ours Vulkan / upstream | delta |
+|---:|---:|---:|---:|---:|
+| 0 | 405.8 / 352.6 | **+15.1 %** | 343.7 / 348.5 | −1.4 % |
+| 16K | 307.9 / 270.4 | **+13.9 %** | 265.9 / 263.3 | +1.0 % |
+| 32K | 288.6 / 214.1 | **+34.8 %** | 248.6 / 248.2 | +0.1 % |
+| 64K | 269.0 / 152.1 | **+76.9 %** | 232.4 / 232.0 | +0.2 % |
+| 128K | 249.1 / 97.8 | **+154.7 %** | 213.0 / 212.3 | +0.3 % |
+
+| depth | `tg128` ours HIP / upstream | delta | ours Vulkan / upstream | delta |
+|---:|---:|---:|---:|---:|
+| 0 | 23.74 / 21.35 | +11.2 % | 23.09 / 23.15 | −0.3 % |
+| 16K | 23.21 / 19.72 | +17.7 % | 22.40 / 22.23 | +0.8 % |
+| 32K | 22.83 / 18.16 | +25.7 % | 21.23 / 21.35 | −0.6 % |
+| 64K | 21.99 / 15.60 | +41.0 % | 19.77 / 19.98 | −1.1 % |
+| 128K | 20.41 / 12.42 | +64.3 % | 17.48 / 17.71 | −1.3 % |
+
+### Gemma-4 E4B QAT Q4_K_XL
+
+| depth | `pp2048` ours HIP / upstream | delta | ours Vulkan / upstream | delta |
+|---:|---:|---:|---:|---:|
+| 0 | 941.7 / 942.5 | −0.1 % | 1021.8 / 1020.4 | +0.1 % |
+| 16K | 574.1 / 575.8 | −0.3 % | 674.6 / 674.1 | +0.1 % |
+| 32K | 419.4 / 418.8 | +0.1 % | 509.1 / 509.4 | −0.1 % |
+| 64K | 273.4 / 273.5 | −0.1 % | 332.9 / 331.7 | +0.4 % |
+| 128K | 161.2 / 161.3 | −0.1 % | 198.5 / 199.3 | −0.4 % |
+
+| depth | `tg128` ours HIP / upstream | delta | ours Vulkan / upstream | delta |
+|---:|---:|---:|---:|---:|
+| 0 | 31.20 / 31.27 | −0.2 % | 32.78 / 32.86 | −0.2 % |
+| 16K | 27.35 / 27.85 | −1.8 % | 26.04 / 26.01 | +0.1 % |
+| 32K | 24.71 / 25.58 | −3.4 % | 22.18 / 22.15 | +0.1 % |
+| 64K | 20.68 / 21.97 | −5.9 % | 16.94 / 16.86 | +0.5 % |
+| 128K | 15.65 / 17.26 | −9.3 % | 11.52 / 11.52 | 0.0 % |
 
 | other | value |
 |---|---:|
-| decode `tg128` 16K, Vulkan / HIP (shipped gates) | 21.14 / **22.65** t/s |
-| decode `tg128` 64K, Vulkan / HIP (shipped gates) | 19.62 / **20.49** t/s |
-| decode `tg128` 128K, Vulkan / HIP (shipped gates) | 17.40 / **17.96** t/s |
-| decode `tg128` 16K / 64K, HIP + A1b (baseline `bb24a6211`, 2026-12-15) | **22.96 / 21.85** t/s |
-| KLD vs upstream master, HIP / Vulkan | −0.000009 / −0.000000, top-p 100 % |
-| `FLASH_ATTN_EXT` ops, HIP | 4546/4546 |
+| Qwen KLD ours vs upstream HIP / Vulkan | −0.000009 / 0.000001 mean, top-p 100 % |
+| Gemma KLD ours vs upstream HIP / Vulkan | −0.000000 / 0.000000 mean, top-p 100 % |
+| Gemma serving single-stream (`np=1`) ours / upstream | 28.74 / 28.87 t/s summary decode |
+| Gemma serving 4-stream distinct (`np=4 kvu0`) ours / upstream | 83.58 / 83.51 t/s summary decode |
+| Gemma serving 4-stream shared (`np=4 kvu0`) ours / upstream | 82.50 / 82.75 t/s summary decode |
 
-The A1b row is the shipped gates + `LLAMA_IDX_K_RAW=1` (5 order-reversed
-rounds at 16K, 3 at 64K; mean +2.24 % / +6.85 %, production tip `4245fa2a5`,
-evidence `bench/results/TUNING-EVIDENCE-iter16.md`); the matrix above is
-`cfg1215r5` before A1b.
+Gemma prefill is at parity on both backends; its HIP decode gap at depth is on
+the gated ours arm (Vulkan flat), and same-binary gate-off/on attribution at
+64K/128K was +0.5 %/−0.5 % (not the shipped env gates) — carried-code follow-up.
+Full quality, Gemma ctx1536 KLD and `kvu` serving rows are in
+[BENCHMARKS.md](BENCHMARKS.md).
 
-Depth curves (same matrix; 95 % CI error bars; SVG source `bench/docs/plots/`):
+Depth curves (95 % CI error bars; SVG source `bench/docs/plots/`):
 
-![prefill pp2048 by depth](bench/docs/plots/cfg1215r5-depth-pp2048-v3.svg)
+![Qwen4 prefill pp2048 by depth](bench/docs/plots/ovn-20261216-qwen4-depth-pp2048-v1.svg)
 
-![decode tg128 by depth](bench/docs/plots/cfg1215r5-depth-tg128-v3.svg)
+![Qwen4 decode tg128 by depth](bench/docs/plots/ovn-20261216-qwen4-depth-tg128-v1.svg)
+
+![Gemma-4 E4B prefill pp2048 by depth](bench/docs/plots/ovn-20261216-gemma4-depth-pp2048-v1.svg)
+
+![Gemma-4 E4B decode tg128 by depth](bench/docs/plots/ovn-20261216-gemma4-depth-tg128-v1.svg)
 
 ## Branch model
 

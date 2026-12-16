@@ -92,6 +92,7 @@ tile/PR #32741 and chunked GDN) are algorithmic.
 - **Gate**: `GGML_GDN_CHUNK=0` disables.
 - **Upstreamability**: PR-able, but upstream's chunked MMA path is gated at ≥ 2048 tokens and skips `n_head == 4`, which is why this exists as a separate patch. A PR would have to reconcile the two gates.
 - **Replay note (2026-12-15)**: upstream split `common.cuh` (#34725); the patch context is refreshed for upstream/master `603610e1d6` and the chunk kernel includes `common-context.cuh` + `common-reduce.cuh` for the helpers moved out of `common.cuh`. No semantic change.
+- **Replay note (2026-12-17)**: context refreshed again for upstream master `98c03e148c`: upstream added `const ggml_type type_qkv` to `test_gated_delta_net`, resolved beside `max_nmse_err`. Series applies cleanly.
 
 ## 6. `hip-fa-decode-tile-rdna35` — local heuristic patch
 
@@ -107,6 +108,7 @@ tile/PR #32741 and chunked GDN) are algorithmic.
 - **Mechanism**: every quantized matvec quantized its activation to q8_1 in a separate kernel first (453 launches/token in the quantize family). The fused kernel quantizes the single activation row into LDS **inside** the matvec block, then runs the same `vec_dot` loop, so the q8_1 global write + re-read disappears and 292 launches/token are removed (trace: `quantize_q8_1` 57 946 → 20 595 over 128 decode tokens; kernels/token 2204 → 1912). One wave per row, `nwarps` 16/8/4 by `nsm`; the K-quant wide variant replays HIP's DPP reduction order (strix's CUDA order would not have been bit-exact here).
 - **Effect**: decode +9.9 % (8K), +10.6 % (16K), +8.0 % (64K); `quantize_q8_1` 57 946 → 20 595 launches, kernels/token 2204 → 1912, matvec mean 75.9 → 68.2 µs/call. Bit-exact: `ppl --ub 1 --ctx 12288` reads 6.3359 ± 0.10017 on both arms with identical per-chunk values.
 - **Gate**: `GGML_CUDA_MMVQ_FQ` — 0 off (default), 1 Q8_0+Q6_K, 2 +Q4_K/Q5_K wide (the shipping stage), 3 +IQ types.
+- **Replay note (2026-12-17)**: `mmvq-fq.cu` includes `common-{arch,context,launch,reduce,fastdiv,math}.cuh` for the helpers upstream moved out of `common.cuh` on `98c03e148c`. No semantic change.
 - **Upstreamability**: a new RDNA3.5-gated kernel, so it needs its own PR after it ships and gates here; credit strix for the original.
 
 ## 8. `hip-fa-sparse-quant-kv` — ours, series entry 8 (decode)

@@ -1,23 +1,26 @@
 # Depth charts
 
-`plot_depth.py` renders the two published depth-curve SVGs embedded in
-`BENCHMARKS.md` and `README.md`:
+`plot_depth.py` renders the four published depth-curve SVGs embedded in
+`BENCHMARKS.md` and `README.md` (base `98c03e148c`, matrix `ovn-20261216`,
+2026-12-17):
 
-- `bench/docs/plots/cfg1215r5-depth-pp2048-v3.svg`
-- `bench/docs/plots/cfg1215r5-depth-tg128-v3.svg`
+- `bench/docs/plots/ovn-20261216-qwen4-depth-pp2048-v1.svg`
+- `bench/docs/plots/ovn-20261216-qwen4-depth-tg128-v1.svg`
+- `bench/docs/plots/ovn-20261216-gemma4-depth-pp2048-v1.svg`
+- `bench/docs/plots/ovn-20261216-gemma4-depth-tg128-v1.svg`
 
 ## Rules (user requirement)
 
-- **One single-panel chart per metric** (`pp2048` and `tg128`), with all four
-  series in the same chart: ours/upstream × HIP/Vulkan.
-- Seaborn theme/palette with colorblind-safe Okabe-Ito colours and distinct
+- **One single-panel chart per metric per model** (`pp2048` and `tg128`), with
+  all four series in the same chart: ours/upstream × HIP/Vulkan.
+  Seaborn theme/palette with colorblind-safe Okabe-Ito colours and distinct
   markers/line styles; clean despined panels; legends above the plot.
 - **95 % CI error bars on the main curves** (no separate CI subplot). The CI is
   `t(0.975,4) · sd / √5 = 1.242 · sd` from `summary.tsv` sample sd (n = 5).
 - **Both axes start at 0** with a `0` tick at the origin, and the depth axis is
-  **linear in tokens** (`0, 8K, 16K, 64K, 128K` positions match their values).
-- Numbers in `DATA` are transcribed from `BENCHMARKS.md` (the owner of numbers);
-  update both together.
+  **linear in tokens** (`0, 16K, 32K, 64K, 128K` positions match their values).
+- Numbers in `MODELS` are transcribed from `BENCHMARKS.md` (the owner of
+  numbers); update both together.
 
 ## Gemma-4 E4B dense prefill profile charts
 
@@ -57,7 +60,7 @@ serves the new SVG, and update the links in `BENCHMARKS.md`, `README.md` and
 `bench/HANDOFF.md`:
 
 ```bash
-uv run --project bench/charts bench/charts/plot_depth.py --suffix v4
+uv run --project bench/charts bench/charts/plot_depth.py --suffix v2
 ```
 
 `uv.lock` is not committed yet because PyPI is unreachable from this host; add

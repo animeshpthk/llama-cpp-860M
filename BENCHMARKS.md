@@ -4,10 +4,9 @@ Numbers that this fork actually stands behind. Every row names the command that
 produced it, the config it was measured under, and the binary's commit. If a
 number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
-**Last updated: 2026-12-15** (full suite `cfg1215r5` on the rebased 8-patch
-build `bb24a6211` and upstream `330962f16d`, incl. 128K decode; shipped-gate
-decode arm `cfg1215r5-ship-tg128-*`, same day; A1b raw indexer K gather
-accepted and measured on `i16-*`, see the A1b section).
+**Last updated: 2026-12-17** (overnight rebased 9-patch matrix
+`ovn-20261216-{qwen,gemma}` on upstream `98c03e148c`; prior 2026-12-15
+`cfg1215r5` / A1b rows retained below for the older `330962f16d` base).
 
 ## Host and shape
 
@@ -33,80 +32,111 @@ deviation stored in `summary.tsv`, `n = 5`). It covers rep-to-rep variance insid
 one run, not drift between runs; the alternating order cancels the latter. The
 charts below show the same 95 % CI as error bars.
 
-## Upstream master vs ours, 2026-12-15
+## Rebased 9-patch vs upstream master, 2026-12-17
 
-Both builds dual-backend (Vulkan + HIP), same upstream base `330962f16d`:
+Both builds dual-backend (Vulkan + HIP), same upstream base `98c03e148c`:
 
-- **upstream** — `$BENCH_SRC/llama-upstream-dual`, no patches (detached at
-  `330962f16d`), `libggml-hip.so` sha256 `c60d5840…a67808e`
-- **ours** — `$BENCH_SRC/llama-fork-dual`, `patches/series` 8-patch baseline on
-  the same base (A1b adds entry 9 — see the A1b section), head `bb24a6211`,
-  `libggml-hip.so` sha256 `d0c5cc87…effc71`
+- **ours** — `igpu-next` = upstream `98c03e148c` + `patches/series` (9
+  patches), source `/var/home/fine/gitclones/igpu-build`, dual build
+  `/var/home/fine/gitclones/llama-cpp-860M/build-igpu`, released as
+  **`igpu-20261217`** (`3bbb570ad9`).
+- **upstream** — `$BENCH_SRC/llama-upstream-dual` at `98c03e148c`, no patches.
+- Runner: tester subagent, `ovn-20261216-qwen` / `ovn-20261216-gemma` plans
+  (`$BENCH_ROOT/results/overnight-suite-{qwen,gemma}.json`), `-r 5`, q8_0 KV,
+  `-fa on`, `gpu-first`, 27G guard; clocks maxed 2986-3000 MHz. Ours HIP arms
+  hold the three shipped decode gates (`GGML_CUDA_MMVQ_FQ=2
+  GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`); upstream arms are
+  ungated. Models: Qwen4-35B-A3B UD-IQ4_XS and Gemma-4 E4B QAT Q4_K_XL.
+  Evidence: `bench/results/IGPU-REBASE-2026-12-17.md`; raw runs
+  `$BENCH_ROOT/results/runs/ovn-20261216-{qwen,gemma}/`.
 
-Command: `bench/run.py suite cfg1215r5 --plan bench/suite.cfg1215r5.json`
-(full matrix: all four builds, prefill 0/16K/64K/128K, decode 8K/16K/64K/128K,
-KLD pairs; `-r 5`). `bench/suite.cfg1215r5.json` is the archived plan for this
-published matrix (two decode gates, 8K decode row); the live `bench/suite.json`
-is for the next refresh, with the three shipped decode gates and decode at
-0/16K/64K/128K. The `ours HIP` decode rows are the shipped-gate arm
-(`cfg1215r5-ship-tg128-*`, same binary with the two decode gates on); the
-prefill rows and Vulkan rows are unaffected by those decode-only gates. All
-values are means over 5 reps with 95 % CI (see above); the relative sd is
-≤ 1.7 % on every row.
+### Prefill `pp2048` — Qwen4-35B-A3B (t/s, mean ± 95 % CI)
 
-### Prefill, `pp2048` (t/s)
+| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours/up HIP | ours/up Vulkan |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | **405.8** ± 2.6 | 352.6 ± 0.7 | 343.7 ± 1.1 | 348.5 ± 0.9 | +15.1 % | −1.4 % |
+| 16K | **307.9** ± 5.0 | 270.4 ± 0.7 | 265.9 ± 2.2 | 263.3 ± 0.7 | +13.9 % | +1.0 % |
+| 32K | **288.6** ± 0.6 | 214.1 ± 0.4 | 248.6 ± 0.9 | 248.2 ± 0.8 | +34.8 % | +0.1 % |
+| 64K | **269.0** ± 2.1 | 152.1 ± 1.2 | 232.4 ± 1.3 | 232.0 ± 1.9 | **+76.9 %** | +0.2 % |
+| 128K | **249.1** ± 2.1 | 97.8 ± 0.4 | 213.0 ± 1.1 | 212.3 ± 0.6 | **+154.7 %** | +0.3 % |
 
-| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours vs upstream (HIP / VK) |
-|---:|---:|---:|---:|---:|---:|
-| 0 | **391.1** ± 3.2 | 350.9 ± 2.9 | 356.4 ± 1.0 | 360.2 ± 1.5 | +11.5 % / −1.0 % |
-| 16K | **298.4** ± 0.6 | 269.2 ± 1.5 | 281.7 ± 0.6 | 278.5 ± 0.9 | +10.9 % / +1.1 % |
-| 64K | **267.1** ± 1.1 | 153.1 ± 1.2 | 254.6 ± 0.6 | 188.7 ± 1.7 | **+74.5 % / +34.9 %** |
-| 128K | **236.6** ± 1.7 | 96.1 ± 0.4 | 226.8 ± 0.8 | 154.6 ± 3.1 | **+146.3 % / +46.7 %** |
+### Decode `tg128` — Qwen4-35B-A3B (t/s, mean ± 95 % CI)
 
-![prefill pp2048 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-pp2048-v3.svg)
+| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours/up HIP | ours/up Vulkan |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | **23.74** ± 0.84 | 21.35 ± 0.60 | 23.09 ± 0.63 | 23.15 ± 0.66 | +11.2 % | −0.3 % |
+| 16K | **23.21** ± 0.05 | 19.72 ± 0.02 | 22.40 ± 0.05 | 22.23 ± 0.09 | +17.7 % | +0.8 % |
+| 32K | **22.83** ± 0.06 | 18.16 ± 0.05 | 21.23 ± 0.06 | 21.35 ± 0.05 | +25.7 % | −0.6 % |
+| 64K | **21.99** ± 0.06 | 15.60 ± 0.04 | 19.77 ± 0.09 | 19.98 ± 0.06 | +41.0 % | −1.1 % |
+| 128K | **20.41** ± 0.16 | 12.42 ± 0.07 | 17.48 ± 0.15 | 17.71 ± 0.10 | +64.3 % | −1.3 % |
 
-### Decode, `tg128` (t/s)
+### Prefill `pp2048` — Gemma-4 E4B QAT Q4_K_XL (t/s, mean ± 95 % CI)
 
-| depth | ours HIP (shipped gates) | upstream HIP | ours Vulkan | upstream Vulkan |
-|---:|---:|---:|---:|---:|
-| 8K | **23.12** ± 0.17 | 20.72 ± 0.27 | 21.99 ± 0.05 | 22.05 ± 0.05 |
-| 16K | **22.65** ± 0.06 | 19.78 ± 0.05 | 21.14 ± 0.06 | 21.13 ± 0.05 |
-| 64K | **20.49** ± 0.10 | 15.62 ± 0.06 | 19.62 ± 0.07 | 19.58 ± 0.04 |
-| 128K | **17.96** ± 0.06 | 12.39 ± 0.06 | 17.40 ± 0.21 | 16.96 ± 0.12 |
+| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours/up HIP | ours/up Vulkan |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 941.7 ± 1.3 | 942.5 ± 2.0 | 1021.8 ± 3.0 | 1020.4 ± 2.8 | −0.1 % | +0.1 % |
+| 16K | 574.1 ± 0.3 | 575.8 ± 1.0 | 674.6 ± 1.0 | 674.1 ± 2.6 | −0.3 % | +0.1 % |
+| 32K | 419.4 ± 0.8 | 418.8 ± 0.3 | 509.1 ± 1.7 | 509.4 ± 2.6 | +0.1 % | −0.1 % |
+| 64K | 273.4 ± 0.4 | 273.5 ± 0.5 | 332.9 ± 2.6 | 331.7 ± 1.4 | −0.1 % | +0.4 % |
+| 128K | 161.2 ± 0.4 | 161.3 ± 0.3 | 198.5 ± 2.1 | 199.3 ± 1.4 | −0.1 % | −0.4 % |
 
-![decode tg128 by depth, cfg1215r5](bench/docs/plots/cfg1215r5-depth-tg128-v3.svg)
+### Decode `tg128` — Gemma-4 E4B QAT Q4_K_XL (t/s, mean ± 95 % CI)
 
-The `ours HIP` decode column is `GGML_CUDA_MMVQ_FQ=2
-GGML_CUDA_FA_SPARSE_QUANT_KV=1` (the shipping stages of the two decode gates on
-this build; `cfg1215r5` predates A1b, whose `LLAMA_IDX_K_RAW=1` gate is now in
-`bench/suite.json` for future refreshes and whose delta is in the A1b section
-below). Command per depth: `bench/run.py b abs cfg1215r5-ship-tg128-d<depth>
-<ours-hip>/llama-bench <depth> --pp 0 --tg 128 --reps 5 --kv q8_0 --dev ROCm0
---env GGML_CUDA_MMVQ_FQ=2 --env GGML_CUDA_FA_SPARSE_QUANT_KV=1`. With the gates
-on, HIP leads Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
+| depth | ours HIP | upstream HIP | ours Vulkan | upstream Vulkan | ours/up HIP | ours/up Vulkan |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 31.20 ± 0.26 | 31.27 ± 0.34 | 32.78 ± 0.20 | 32.86 ± 0.19 | −0.2 % | −0.2 % |
+| 16K | 27.35 ± 0.22 | 27.85 ± 0.09 | 26.04 ± 0.10 | 26.01 ± 0.11 | −1.8 % | +0.1 % |
+| 32K | 24.71 ± 0.06 | 25.58 ± 0.11 | 22.18 ± 0.05 | 22.15 ± 0.07 | −3.4 % | +0.1 % |
+| 64K | 20.68 ± 0.06 | 21.97 ± 0.07 | 16.94 ± 0.02 | 16.86 ± 0.04 | −5.9 % | +0.5 % |
+| 128K | 15.65 ± 0.07 | 17.26 ± 0.09 | 11.52 ± 0.02 | 11.52 ± 0.01 | −9.3 % | 0.0 % |
 
-### Quality (upstream `llama-perplexity --kl-divergence`, `-c 512 --chunks 4`)
+Gemma prefill matches upstream on both backends (within ±0.4 %), and Gemma
+I/O/serving is at parity on every arm measured. The HIP decode gap at depth is
+on the gated ours arm; Vulkan is flat. Same-binary gate-off/on attribution at
+64K/128K was +0.5 %/−0.5 % (not the shipped env gates), so the gap is carried
+code on dense Gemma HIP decode — recorded as follow-up, not a Qwen-style gate
+regression. (Fork patches target Qwen4's sparse/indexer decode; Gemma dense has
+no Qwen-style indexer.)
 
-| comparison | mean KLD | max | top-p |
-|---|---:|---:|---:|
-| ours HIP vs upstream HIP | **−0.000009** | 0.000001 | 100.000 % |
-| ours Vulkan vs upstream Vulkan | **−0.000000** | 0.000055 | 100.000 % |
-| ours HIP vs itself (control) | −0.000009 | 0.000001 | 100.000 % |
-| ours Vulkan vs itself (control) | −0.000000 | 0.000055 | 100.000 % |
-| HIP vs Vulkan, ours | 0.023563 | 0.629821 | 93.039 % |
-| HIP vs Vulkan, upstream | 0.023563 | 0.629821 | 93.039 % |
-| KV q8_0 → q4_0, HIP *(context, not a gate)* | 0.030683 | 1.077027 | 93.137 % |
-| KV q8_0 → q4_0, Vulkan *(context, not a gate)* | 0.029341 | 1.561789 | 94.020 % |
+### Quality (same-binary and ours-vs-upstream, q8_0 KV)
 
-The series is numerically identical to upstream on both backends: the patched
-build lands on the same-binary control floor. The two non-zero families are not
-ours — the HIP-vs-Vulkan difference is identical in both builds (a backend
-difference, see `bench/docs/METHOD.md` cross-backend note), and q8_0→q4_0 is
-the KV type's own cost. PPL: HIP 5.9507, Vulkan 6.0018.
+- Qwen HIP ours vs upstream: mean KLD **−0.000009**, max **0.000001**, top-p
+  **100.000 %**; Qwen Vulkan ours vs upstream: mean **0.000001**, max
+  **0.000054**, top-p **100.000 %**. Same-binary controls identical to these.
+- Qwen HIP↔Vulkan context: mean 0.024050, max 0.980039, top-p 94.020 %, the
+  same in ours and upstream. Qwen q8_0→q4_0 context: HIP 0.030683 / 1.077027 /
+  93.137 %, Vulkan 0.028567 / 0.848519 / 94.118 %.
+- Gemma HIP ours vs upstream and upstream control: mean **−0.000000**, max
+  **0.000051**, top-p **100.000 %**; Gemma Vulkan ours vs upstream: mean
+  **0.000000**, max **0.000063**, top-p **100.000 %**; Gemma ctx1536/chunks1
+  ours vs upstream: mean **−0.000000**, max **0.000050**, top-p **100.000 %**.
+- Gemma HIP↔Vulkan context: mean 0.001108, max 0.094732, top-p 98.627 %,
+  identical in ours and upstream (cross-backend difference, not a gate).
+- Gemma KLD-tool note: the `PPL(base)` column from uint16-reconstructed base
+  log-probs is low for Gemma; `Mean PPL(Q)` matches the save-logits run PPL.
 
-Commands: `bench/run.py logits` once per (build, kv), then
-`bench/run.py k <tag> <base> <test> --base-kld <file>` per pair, which is what
-`suite --plan` does (`logits.pairs` in the plan).
+### Gemma single/multi-stream serving (`run.py server`, ctx16384, pp512, tg128, reps3, q8_0, ROCm0)
+
+| arm | summary decode t/s | cold / warm reps decode t/s | cache_n | max lat |
+|---|---:|---:|---:|---:|
+| ours np1 distinct | 28.74 ± 2.10 | 26.32 / 29.87,30.04 | 0→413 | 4.85 s |
+| upstream np1 distinct | 28.87 ± 1.99 | 26.57 / 30.14,29.90 | 0→413 | 4.82 s |
+| ours np4 distinct kvu0 | 83.58 ± 13.26 | 68.27 / 90.96,91.51 | 0→1654 | 7.50 s |
+| upstream np4 distinct kvu0 | 83.51 ± 13.79 | 67.59 / 91.63,91.31 | 0→1654 | 7.57 s |
+| ours np4 shared kvu0 | 82.50 ± 16.41 | 63.55 / 92.00,91.94 | 0→2048 | 8.05 s |
+| upstream np4 shared kvu0 | 82.75 ± 15.08 | 65.34 / 91.53,91.40 | 0→2048 | 7.83 s |
+| ours np4 kvu1 distinct | 80.02 ± 11.10 | 67.21 / 86.44,86.42 | 0→1654 | 7.62 s |
+| ours np4 kvu1 shared | 70.38 ± 6.02 | 63.44 / 73.81,73.90 | 0→1020 | 8.07 s |
+
+Charts:
+
+![Qwen4 prefill pp2048 by depth, ovn-20261216](bench/docs/plots/ovn-20261216-qwen4-depth-pp2048-v1.svg)
+
+![Qwen4 decode tg128 by depth, ovn-20261216](bench/docs/plots/ovn-20261216-qwen4-depth-tg128-v1.svg)
+
+![Gemma-4 E4B prefill pp2048 by depth, ovn-20261216](bench/docs/plots/ovn-20261216-gemma4-depth-pp2048-v1.svg)
+
+![Gemma-4 E4B decode tg128 by depth, ovn-20261216](bench/docs/plots/ovn-20261216-gemma4-depth-tg128-v1.svg)
 
 ## A1b — raw indexer K gather (accepted 2026-12-15)
 
@@ -181,6 +211,7 @@ ramp. The same 16K row read 283.7 ±19.0 at `-r 3` and 298.7 ±0.7 at `-r 5`.
 |---|---|---|---:|---:|---:|---|
 | 2026-12-12 | `igpu-20261212` | `0528f5a21c` | pp512 | 146.7 | 175.0 dense / 232.9 sparse | balanced, `-r 3` |
 | 2026-12-13 | `igpu-20261213` | `5fc99e8f5` | pp2048 | 221.5 | 241.8 | balanced, `-r 3` |
+| 2026-12-17 | `ovn-20261216` | `98c03e148c` | pp2048 | 269.02 | 232.39 | gpu-first, `-r 5`, 9 patches |
 
 The tagged rows above were measured under the `balanced` profile (30 W package)
 with `-r 3`, so they are not comparable to the matrix above; they are kept as

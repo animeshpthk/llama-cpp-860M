@@ -161,3 +161,10 @@ GPU; server uses same run.py guard):
 - Next: tester subagent runs `overnight_driver.py` (logs
   `$BENCH_ROOT/results/overnight-progress.log`, per-stage
   `overnight-<stage>.log`, raw runs `$BENCH_ROOT/results/runs/ovn-*`).
+
+- **04:45 final:** all done — release checklist PASS, `igpu` moved to tag
+  `igpu-20261217` (`3bbb570ad9`) on upstream `98c03e148c`, charts/docs/
+  BENCHMARKS/README refreshed and committed; evidence
+  `bench/results/IGPU-REBASE-2026-12-17.md`,
+  `bench/results/igpu-CHECKLIST-20261217.md`. Gemma HIP decode attribution:
+  shipped gates not cause (off/on ±0.5 %), carried-code follow-up in CHECKLIST.

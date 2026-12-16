@@ -31,6 +31,12 @@ Evidence:
       - Accounting probe found Q4_0 matmul slows as `-ub` grows.
       - Investigate config/occupancy/dispatch per ubatch shape; generic and
         exact; profile shallow with no deep/decode regression.
+- [ ] **Gemma-4 E4B dense HIP decode carried-code gap — follow-up.**
+      `IGPU-REBASE-2026-12-17.md`: prefill/Vulkan parity, but ours HIP gated
+      decode is −1.8 % @16K to −9.3 % @128K vs upstream; same-binary gate
+      off/on at 64K/128K is only +0.5/−0.5 %, so not the shipped env gates.
+      Locate the carried patch causing dense Gemma HIP decode loss before
+      claiming Gemma decode parity; evidence raw `gemma-gate-*`/`ovn-*`.
 - **OUT:** approximate work reduction (top-k/block-sparse/KV eviction/linear/
   low-rank/SWA substitution/precision reduction) — owner rejected 2026-12-16.
 - **Note:** MTP/dspark drafts do not help prefill; draft cost-benefit/decode
@@ -62,10 +68,6 @@ Evidence:
       quant, A1b). Runner env inheritance is fixed (`c18fee5bc`); streaming
       perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits-cap
       and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`).
-- [ ] Tonight's full benchmark refresh: add **one `-np` aggregate serving row**
-      via `run.py server` to `BENCHMARKS.md` / `README.md` (candidate evidence:
-      `bench/results/SERVING-KVU-2026-12-16.md`; report cold vs warm steady and
-      prefix-hit separately, not one conflated t/s).
 
 ### 8. Upstreamables — BACKBURNER while PR #34900 is open
 

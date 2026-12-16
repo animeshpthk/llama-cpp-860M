@@ -1,6 +1,6 @@
 # igpu — rolling autobuild branch
 
-Status: **live, updated 2026-12-15.** `igpu` is not a frozen branch. It is rebuilt from
+Status: **live, updated 2026-12-17 (`igpu-20261217`, base `98c03e148c`).** `igpu` is not a frozen branch. It is rebuilt from
 **upstream master + `patches/series`** whenever upstream moves, and every build
 is tagged. Anything that needs a stable base pins the **tag**, never the branch.
 

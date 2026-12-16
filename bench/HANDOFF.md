@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 21:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-17 04:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -31,8 +31,12 @@ mean 0/top-p 100 %, exact work removal proven, but d0 +1.01 %/+0.61 % d16K
 < 2 % bar; ub sweep 256-4096 max +1.62 % at ub2048; branch/worktree deleted));
 iter21 head_dim=512 WMMA validation tested and REJECTED (Tier1 4561/4561 both
 gates, decisive op gate-on 1.84x slower than q8_0 tile; evidence
-TUNING-EVIDENCE-iter21.md; branch/worktree deleted); overnight rebase/benchmark
-in progress); **Task 3 iter19 closed
+TUNING-EVIDENCE-iter21.md; branch/worktree deleted); **overnight mainline
+rebase + benchmark DONE** — igpu moved to tag `igpu-20261217` (`3bbb570ad9`,
+base `98c03e148c`, release checklist PASS), full Qwen4+Gemma matrix +
+single/multi-stream serving + quality recorded in
+`bench/results/IGPU-REBASE-2026-12-17.md` and refreshed
+`BENCHMARKS.md`/`README.md`); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -47,6 +51,41 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-17 04:45 IST — OVERNIGHT COMPLETE
+
+- **Overnight directive done** (`bench/results/OVERNIGHT-PLAN-2026-12-16.md`
+  historical): iter20/iter21 rejected, upstream fetched to **`98c03e148c`**,
+  9-patch series rebased (patch 5 GDN test context + patch 7 mmvq-fq
+  split-header includes), dual builds done, release checklist PASS, full matrix
+  run 22:24→03:23 IST with no failures, `igpu` moved to **`igpu-20261217`**
+  (`3bbb570ad9`) pushed to origin, docs/charts/benchmarks refreshed before
+  deadline.
+- **Results (details `bench/results/IGPU-REBASE-2026-12-17.md`):** Qwen4 HIP
+  prefill +15.1/+13.9/+34.8/+76.9/+154.7 % at 0/16/32/64/128K, tg128
+  +11.2/+17.7/+25.7/+41.0/+64.3 %; Vulkan parity. Gemma-4 E4B prefill parity
+  both backends; Vulkan decode parity; Gemma HIP decode gated arm −1.8 % @16K
+  to −9.3 % @128K — same-binary gate off/on only +0.5/−0.5 % (not env gates),
+  carried-code dense Gemma decode follow-up. Servings parity (Gemma np1
+  28.74/28.87 summary decode, np4 distinct 83.58/83.51, shared 82.50/82.75).
+  Quality all control floor/top-p 100 %; cross-backend drifts identical in ours
+  and upstream. Release checklist: 16K dual/single Vulkan −0.08 %, HIP −1.49 %;
+  64K dual Vulkan 228.17/HIP 275.94; 8K PPL identical; FA ops 6194/6194 Vulkan
+  4560/4560 HIP both dual/single.
+- **Trees:** ours source `/var/home/fine/gitclones/igpu-build` / canonical dual
+  build `build-igpu/bin`; stock reference `llama-upstream-dual/build/bin` at
+  `98c03e148c`; release single baselines `build-igpu-vk/bin`,
+  `build-igpu-hip/bin`; local `llama-igpu` worktree still old until checkout
+  tag (see Trees below). Harness changes retained: `run.py b|p --batch`
+  (`39a745262`, suite `batch=0` fix `6e3c66286`), check_docs new 4-table
+  headline validator.
+- **Follow-ups/open:** CHECKLIST #3 shallow Q4_0 `mul_mat_q` ubatch sensitivity
+  (current); Gemma dense HIP decode carried-code regression after gates
+  attribution; §6 gate-on KLD table; #6 serving row now backed by overnight
+  results; draft cost-benefit/decode; streaming PR #34900 open (no comments
+  without owner approval); upstreamability backburner/`_fq` parked.
+- **Host:** no GPU/build jobs at 04:45; `llama-swap` health OK; `gpu-first`
+  active; GPU card1.
 
 ## Compaction block — 2026-12-16 22:22 IST — OVERNIGHT BENCH RUN STARTING
 
@@ -555,8 +594,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 | tree | role |
 |---|---|
-| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
-| `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
+| `$BENCH_SRC/llama-fork-dual` | prior measured tree — `tools/kld-stream` at `fca76e14b` on `iter16-a1b` `89504443d`; old base `7b923e60a`, kept for iterative work; current release build is `build-igpu` below |
+| `/var/home/fine/gitclones/igpu-build` → `build-igpu/bin` | **current igpu source/build** — tag `igpu-20261217` (`3bbb570ad9`), base upstream `98c03e148c` + 9 patches + CI workflow; dual Vulkan+HIP gfx1152; single-backend release baselines `build-igpu-vk`, `build-igpu-hip` |
+| `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `98c03e148c`, dual build 2026-12-16 22:00 IST |
+| `$BENCH_SRC/llama-igpu` | local igpu worktree checked out at tag `igpu-20261217` (`3bbb570ad9`, branch `igpu`); canonical measured release build is `build-igpu/bin` above |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `ef35ec7d8` on current master `7b923e60a`; pushed to `origin` fork; PR https://github.com/ggml-org/llama.cpp/pull/34900 open; CPU build rc 0; drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md` |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | `_fq` fork branch worktree — `pr/mmvq-fq-rdna35` at `7d1bce3b3` on master `864f14b86`; cleanly rebased; pushed to `origin` fork; review accepted; tests/re-gate deferred (upstreamability backburner; no PR) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |

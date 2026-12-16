@@ -1914,3 +1914,61 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `bench/results/TUNING-EVIDENCE-iter21.md`. Next target: shallow Q4_0
   `mul_mat_q` ubatch sensitivity (CHECKLIST active #3). Overnight directive
   continues (rebase igpu to master + benchmark; see OVERNIGHT-PLAN).
+
+
+## 2026-12-16 22:24 – 2026-12-17 04:35 — overnight rebase, Qwen4+Gemma matrix, igpu-20261217
+
+- Owner overnight directive: finish iter21, rebase igpu to master, run full
+  benchmark before 2026-12-17 06:30 IST. Iter21 head_dim=512 WMMA was rejected
+  earlier (op gate-on 1.84x slower than q8_0 tile; evidence
+  `TUNING-EVIDENCE-iter21.md`, branch/worktree deleted) and excluded.
+- Fetched upstream master **`98c03e148c`**; refreshed two patch contexts for
+  clean replay: `hip-gdn-chunk-rdna35.patch` (`test_gated_delta_net` gained
+  `type_qkv`; kept beside `max_nmse_err`) and `hip-mmvq-fq-rdna35.patch`
+  (`mmvq-fq.cu` now includes `common-{arch,context,launch,reduce,fastdiv,math}.cuh`
+  after upstream `common.cuh` split). All 9 patches + CI workflow apply cleanly
+  on `98c03e148c` (20 commits).
+- Built same-base dual binaries: ours `build-igpu` (source
+  `/var/home/fine/gitclones/igpu-build`), stock upstream
+  `llama-upstream-dual/build`; same-tree single-backend `build-igpu-vk` and
+  `build-igpu-hip` for release checklist. Harness fixes this session:
+  `--batch N` for `run.py b|p` (`39a745262`), `cmd_suite` Namespace `batch=0`
+  fix (`6e3c66286`).
+- Overnight driver (tester only, `bench/run.py`, `-r 5`, q8_0, `gpu-first`,
+  27G guard, clocks maxed 2986-3000 MHz) completed 13/13 stages rc=0 at
+  03:23 IST: Qwen4 + Gemma-4 E4B `pp2048` and `tg128` at 0/16/32/64/128K for
+  ours/upstream × HIP/Vulkan; quality pairs; Gemma ctx1536 KLD; Gemma server
+  np1/np4 kvu0/kvu1 distinct/shared. Evidence
+  `bench/results/IGPU-REBASE-2026-12-17.md`; raw
+  `$BENCH_ROOT/results/runs/ovn-20261216-{qwen,gemma}/`, logs
+  `$BENCH_ROOT/results/overnight-*.log`.
+  - Qwen4 HIP prefill ours/upstream: d0 +15.1 %, 16K +13.9 %, 32K +34.8 %,
+    64K +76.9 % (269.0 vs 152.1 t/s), 128K +154.7 % (249.1 vs 97.8); Vulkan
+    parity (−1.4 % d0, +0.1..+1.0 % rest). tg128 HIP +11.2/+17.7/+25.7/+41.0/
+    +64.3 %; Vulkan −0.3..−1.3 %.
+  - Gemma prefill parity both backends (−0.4..+0.4 %); tg128 Vulkan parity,
+    HIP gated arm slower at depth (−1.8 % @16K → −9.3 % @128K). Same-binary
+    gate off/on attribution: 64K 20.55 off vs 20.66 on (+0.54 %), 128K 15.66
+    vs 15.58 (−0.51 %) → shipped gates not the cause; carried-code dense Gemma
+    HIP decode gap recorded as follow-up.
+  - Quality: Qwen HIP ours vs upstream mean −0.000009/max 0.000001/top-p
+    100 %, Vulkan mean 0.000001/max 0.000054/top-p 100 %; Gemma HIP −0.000000/
+    0.000051/100 %, Vulkan 0.000000/0.000063/100 %, ctx1536 −0.000000/0.000050/
+    100 %; cross-backend and q4_0 pairs are context and identical in ours and
+    upstream (Qwen 0.024050/0.980039/94.020 %; Gemma 0.001108/0.094732/98.627 %).
+  - Serving: ours vs upstream parity — np1 distinct 28.74/28.87 summary decode
+    (30.0/30.1 warm), np4 distinct kvu0 83.58/83.51 (91.0/91.5 warm), np4
+    shared kvu0 82.50/82.75, ours np4 kvu1 distinct 80.02, kvu1 shared 70.38.
+- Release checklist `bench/tools/igpu_release.py` PASS
+  (`bench/results/igpu-CHECKLIST-20261217.md`; raw
+  `$BENCH_ROOT/results/igpu-checklist-20261217/`): 16K pp2048 dual vs single
+  Vulkan −0.08 %, HIP −1.49 % (within ±3 % box); 64K dual Vulkan 228.17, HIP
+  275.94; 8K PPL identical (1.8332/1.8385); FLASH_ATTN_EXT 6194/6194 Vulkan
+  and 4560/4560 HIP dual=single 0 fails. `bench/igpu_update.sh --push` with
+  `BASE=98c03e148c` force-pushed `origin igpu` to `3bbb570ad9` and tagged
+  **`igpu-20261217`**.
+- Docs refreshed: `BENCHMARKS.md`, `README.md`, four Qwen/Gemma depth charts
+  `bench/docs/plots/ovn-20261216-{qwen4,gemma4}-depth-{pp2048,tg128}-v1.svg`,
+  `bench/charts/plot_depth.py`, `bench/charts/README.md`, `check_docs.py`
+  extended to validate all four headline tables, `STACK.md` replay notes,
+  `RELEASE-igpu.md`, `HANDOFF.md`, `CHECKLIST.md`.

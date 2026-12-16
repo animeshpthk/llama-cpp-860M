@@ -1,10 +1,11 @@
 #!/usr/bin/env -S uv run --quiet
 """Check doc-only drift between README.md, BENCHMARKS.md and the patch series.
 
-What: asserts that the headline numbers in README.md agree with the published
-tables in BENCHMARKS.md (prefill, decode, A1b, KLD/quality, base commit), and
-that the README "Current payload" list matches `patches/series` and
-`patches/manifest.tsv` (and the STACK overview table) in count, order and names.
+What: asserts that the four headline depth tables in README.md (Qwen4 and
+Gemma, pp2048 and tg128) agree cell-for-cell with the published 4-series
+tables in BENCHMARKS.md including base commit and deltas, and that the README
+"Current payload" list matches `patches/series` and `patches/manifest.tsv`
+(and the STACK overview table) in count, order and names.
 
 When: after any edit to README.md, BENCHMARKS.md, STACK.md, `patches/series` or
 `patches/manifest.tsv`; safe to run anywhere (stdlib only, no GPU, no model).
@@ -92,7 +93,7 @@ def main() -> int:
     btables = parse_tables(bench)
 
     # ---- base commit ---------------------------------------------------------
-    rb = re.search(r"upstream base `([0-9a-f]+)`", readme)
+    rb = re.search(r"upstream base \*{0,2}`([0-9a-f]+)`", readme)
     bb = re.search(r"same upstream base `([0-9a-f]+)`", bench)
     if not rb or not bb:
         errors.append(
@@ -101,54 +102,64 @@ def main() -> int:
     elif rb.group(1) != bb.group(1):
         errors.append(f"base commit: README {rb.group(1)} != BENCHMARKS {bb.group(1)}")
 
-    # ---- prefill table -------------------------------------------------------
-    r_pref = find_table(rtables, "pp2048", "ours", "upstream master", "delta")
-    b_pref = find_table(btables, "ours HIP", "upstream HIP", "ours Vulkan", "upstream Vulkan")
-    if not r_pref:
-        errors.append("README pp2048 headline table not found")
-    if not b_pref:
-        errors.append("BENCHMARKS prefill table not found")
-    if r_pref and b_pref:
-        bhead = b_pref[0]
-        bcols = {
-            "HIP": (
-                column_index(bhead, "ours HIP"),
-                column_index(bhead, "upstream HIP"),
-            ),
-            "Vulkan": (
-                column_index(bhead, "ours Vulkan"),
-                column_index(bhead, "upstream Vulkan"),
-            ),
+    # ---- headline depth tables (Qwen4 + Gemma, pp2048 + tg128) ---------------
+    # README exports 4 compact "ours HIP / upstream" + "ours Vulkan / upstream"
+    # tables in order (Qwen pp, Qwen tg, Gemma pp, Gemma tg); BENCHMARKS owns
+    # the same 4 full 4-series tables in that order. Check every cell and delta.
+    b_tables = [
+        t
+        for t in btables
+        if all(
+            x in " ".join(t[0])
+            for x in ("ours HIP", "upstream HIP", "ours Vulkan", "upstream Vulkan")
+        )
+    ]
+    r_tables = [t for t in rtables if "ours HIP / upstream" in " ".join(t[0])]
+    if not r_tables:
+        errors.append("README headline depth tables not found")
+    if not b_tables:
+        errors.append("BENCHMARKS 4-series depth tables not found")
+    if len(r_tables) != len(b_tables):
+        errors.append(
+            f"headline depth tables: README {len(r_tables)} != BENCHMARKS {len(b_tables)}"
+        )
+    for ti, (rt, bt) in enumerate(zip(r_tables, b_tables, strict=False)):
+        rhead, bhead = rt[0], bt[0]
+        r_hip = next((i for i, c in enumerate(rhead) if "ours HIP / upstream" in c), None)
+        r_vk = next((i for i, c in enumerate(rhead) if "Vulkan" in c and "/" in c), None)
+        b_ci = {
+            k: column_index(bhead, k)
+            for k in ("ours HIP", "upstream HIP", "ours Vulkan", "upstream Vulkan")
         }
-        brows = {r[0]: r for r in data_rows(b_pref)}
-        for row in data_rows(r_pref):
-            m = re.fullmatch(r"(\d+K)\s+(HIP|Vulkan)", row[0])
-            if not m:
-                continue
-            depth, backend = m.group(1), m.group(2)
+        if None in (r_hip, r_vk) or any(v is None for v in b_ci.values()):
+            errors.append(f"headline table {ti}: column headers incomplete")
+            continue
+        brows = {r[0]: r for r in data_rows(bt)}
+        for row in data_rows(rt):
+            depth = row[0]
             if depth not in brows:
-                errors.append(f"prefill {depth} {backend}: missing in BENCHMARKS prefill table")
+                errors.append(f"headline table {ti}: depth {depth!r} missing in BENCHMARKS")
                 continue
             b = brows[depth]
-            oi, ui = bcols[backend]
-            if oi is None or ui is None:
-                errors.append(f"prefill {depth} {backend}: BENCHMARKS column missing")
-                continue
-            for label, rcell, bcell in (
-                ("ours", row[1], b[oi]),
-                ("upstream", row[2], b[ui]),
+            for label, pair_col, delta_col, oi, ui in (
+                ("HIP", r_hip, r_hip + 1, b_ci["ours HIP"], b_ci["upstream HIP"]),
+                ("Vulkan", r_vk, r_vk + 1, b_ci["ours Vulkan"], b_ci["upstream Vulkan"]),
             ):
-                rv, bv = first_num(rcell), first_num(bcell)
-                if rv is None or bv is None or abs(rv - bv) > 1e-9:
+                parts = [first_num(p) for p in row[pair_col].split("/")]
+                bv = [first_num(b[oi]), first_num(b[ui])]
+                if len(parts) != 2 or any(v is None for v in parts) or any(v is None for v in bv):
+                    errors.append(f"headline table {ti} {depth} {label}: malformed cells")
+                    continue
+                for arm, rv, bval in (("ours", parts[0], bv[0]), ("upstream", parts[1], bv[1])):
+                    if abs(rv - bval) > 1e-9:
+                        errors.append(
+                            f"headline table {ti} {depth} {label} {arm}: README {rv} != BENCHMARKS {bval}"
+                        )
+                dv = first_num(row[delta_col])
+                exp = (parts[0] / parts[1] - 1.0) * 100.0
+                if dv is None or abs(exp - dv) > 0.3:
                     errors.append(
-                        f"prefill {depth} {backend} {label}: README {rcell!r} != BENCHMARKS {bcell!r}"
-                    )
-            rv, uv, dv = first_num(row[1]), first_num(row[2]), first_num(row[3])
-            if rv and uv and dv is not None:
-                exp = (rv / uv - 1.0) * 100.0
-                if abs(exp - dv) > 0.3:
-                    errors.append(
-                        f"prefill {depth} {backend} delta: README {dv:+.1f}% vs computed {exp:+.1f}%"
+                        f"headline table {ti} {depth} {label} delta: README {dv} vs computed {exp:+.1f}%"
                     )
 
     # ---- other table (decode, A1b, KLD, ops) --------------------------------
