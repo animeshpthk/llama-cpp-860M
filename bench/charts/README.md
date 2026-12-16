@@ -19,6 +19,27 @@
 - Numbers in `DATA` are transcribed from `BENCHMARKS.md` (the owner of numbers);
   update both together.
 
+## Gemma-4 E4B dense prefill profile charts
+
+`plot_gemma4_profile.py` renders the two profile charts embedded in
+`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`:
+
+- `bench/docs/plots/gemma4-e4b-prefill-depth-throughput-v1.svg`
+- `bench/docs/plots/gemma4-e4b-prefill-depth-breakdown-v1.svg`
+
+Same style rules (single-panel per metric, seaborn theme + Okabe-Ito palette,
+CI error bars, zero-origin linear depth axis, legend above the plot). Data is
+transcribed from the profile results doc: mean of the last 3 timed 2048-token
+`llama-bench` reps per depth, 95 % CI = `t(0.975,2)·sd/√3 = 2.484·sd`
+(n = 3). Run with the offline matplotlib/seaborn venv:
+
+```bash
+/home/fine/AI-slop/mplib/.venv/bin/python bench/charts/plot_gemma4_profile.py --out-dir bench/docs/plots
+```
+
+Bump the `--suffix` (`v1` → `v2`) after changing a chart and update links in the
+profile results doc.
+
 ## Run
 
 ```bash
