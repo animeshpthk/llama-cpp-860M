@@ -431,11 +431,20 @@ def execute(
 
 
 def lb_flags(
-    depth: int, pp: int, tg: int, dev: str, reps: int, kv: str = "q8_0", ub: int = 0
+    depth: int,
+    pp: int,
+    tg: int,
+    dev: str,
+    reps: int,
+    kv: str = "q8_0",
+    ub: int = 0,
+    batch: int = 0,
 ) -> list[str]:
     """llama-bench flags. `ub` > 0 overrides the compute ubatch (`-ub`); 0 keeps
-    the binary default (512). Raises the rows per weight read, so it is the knob
-    that tests whether a matmul-bound shape is limited by weight reuse."""
+    the binary default (512). `batch` > 0 overrides the logical batch (`-b`);
+    keep it >= `ub` because llama_context clamps n_ubatch to n_batch. Raises
+    the rows per weight read, so it is the knob that tests whether a
+    matmul-bound shape is limited by weight reuse."""
     flags = [
         "-p",
         str(pp),
@@ -464,6 +473,8 @@ def lb_flags(
         "--device",
         dev,
     ]
+    if batch:
+        flags += ["-b", str(batch)]
     if ub:
         flags += ["-ub", str(ub)]
     return flags
@@ -500,7 +511,16 @@ def cmd_bench(args) -> None:
                     binary,
                     "-m",
                     MODEL,
-                    *lb_flags(args.depth, args.pp, args.tg, args.dev, args.reps, args.kv, args.ub),
+                    *lb_flags(
+                        args.depth,
+                        args.pp,
+                        args.tg,
+                        args.dev,
+                        args.reps,
+                        args.kv,
+                        args.ub,
+                        args.batch,
+                    ),
                 ],
                 runtime=runtime,
                 extra_env=extra,
@@ -782,6 +802,7 @@ def cmd_profile(args) -> None:
                 getattr(args, "reps", 1),
                 args.kv,
                 args.ub,
+                args.batch,
             ),
         ],
         runtime=RUNTIME_CONTAINER,
@@ -1660,6 +1681,12 @@ def main() -> None:
             default=0,
             help="compute ubatch (-ub); 0 = binary default (512). Tests weight reuse",
         )
+        p.add_argument(
+            "--batch",
+            type=int,
+            default=0,
+            help="logical batch (-b); 0 = binary default (2048); keep >= --ub",
+        )
         p.add_argument("--note", default="")
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")
@@ -1716,6 +1743,12 @@ def main() -> None:
         type=int,
         default=0,
         help="compute ubatch (-ub); 0 = binary default (512)",
+    )
+    p.add_argument(
+        "--batch",
+        type=int,
+        default=0,
+        help="logical batch (-b); 0 = binary default (2048); keep >= --ub",
     )
 
     o = sub.add_parser("op", help="test-backend-ops perf")

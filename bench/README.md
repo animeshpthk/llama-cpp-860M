@@ -26,10 +26,10 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 ## Everyday commands
 
 ```bash
-bench/run.py b abs  TAG BIN DEPTH          # one number
+bench/run.py b abs  TAG BIN DEPTH [--ub N --batch N]  # one number; batch >= ub (llama clamps ub to batch)
 bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefill (plan file adds decode + KLD)
-bench/run.py b pair TAG A B DEPTH          # A B B A, order-reversed (resolves ~3 %)
-bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --tg traces decode)
+bench/run.py b pair TAG A B DEPTH [--ub N --batch N]  # A B B A, order-reversed (resolves ~3 %)
+bench/run.py p      TAG BIN DEPTH [--tg N] [--ub N --batch N]  # rocprofv3 trace + bins (<= 16K; --tg traces decode)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL

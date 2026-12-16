@@ -366,6 +366,17 @@ and test (`GGML_CUDA_FA_MASK_BOUNDS=1`).
    - If budget forces a trim, do not drop d0/d16K paired rows or tg128 at
      16K/64K; 64K/128K prefill rows are for deep no-regression and scan
      overhead.
+   - **Owner request (2026-12-16): ubatch sweep, `-ub` 256 → 4096.** At d0
+     run same-binary gate-off vs gate-on order-reversed pairs (`--reps 5`)
+     for `-ub` 256, 512, 1024, 2048, 4096, holding `--batch 4096` on every
+     arm. `llama_context` clamps `n_ubatch = min(n_batch, n_ubatch)`, so
+     `run.py b --batch 4096` is required or `-ub 4096` would silently run
+     as 2048. The SWA cache grows with `n_swa + n_ubatch` while the valid
+     window stays 512, so bounds skipping may scale with `-ub`; report each
+     ub point's gate-off/on pair and sclk, and if budget permits repeat the
+     sweep at d16K for at least 256/512/2048/4096. Use `run.py b abs` with
+     `--ub N --batch 4096`; do not change existing `--batch` defaults for
+     the primary matrix.
 4. **Traces to prove removed work (`run.py p`, rocprofv3, marker
    softcap_f32, family Gemma marker once per batch):**
    - Paired gate off/on at **d0** and **d16K** (`-r 3`, `--pp 2048 --marker
