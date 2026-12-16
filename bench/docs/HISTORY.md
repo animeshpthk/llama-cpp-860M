@@ -1844,3 +1844,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   as OUT in CHECKLIST; MTP/dspark do not help prefill and remain a separate
   draft cost-benefit/decode-profile item. HANDOFF compaction block updated for
   fresh-context start.
+
+
+## 2026-12-16 18:26-18:27 — SWA/cache ubatch accounting check
+
+- Tester ran `gemma4-ub{256,512,2048}-d0` via `run.py p` (d0 pp2048 `-r 3`,
+  marker `softcap_f32`, q8_0 KV, `gpu-first`, clocks max 2996–2997 MHz; all
+  rc 0). Evidence `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, raw runs
+  `$BENCH_ROOT/results/runs/gemma4-ub{256,512,2048}-d0/`.
+- Timed mean per 2048-token prefill: SWA `flash_attn_ext_f16<256,256,16,4>`
+  92.60/114.73/135.02 ms for SWA cache 768/1024/2560 cells and ub 256/512/2048;
+  full `flash_attn_tile<512,512,8,4>` 120.79/126.65/118.14 ms; total kernel sum
+  2099.0/2146.3/2203.9 ms (llama-bench 957.09/940.87/906.28 t/s). Confirms SWA
+  scans masked-out cache cells; at production ub512 `scan_mask` is off
+  (Q->ne[1]=512<1024), and even at ub2048 (scan on) leading masked cells still
+  cost. Side observation: `mul_mat_q` Q4_0 also slower with larger ub (1549.6→
+  1626.2 ms). Next: per-tile `KV_min`+`KV_max` bounds and enable scan at
+  Q->ne[1]=512 (iter20 plan). Tester started `tuned` daemon (was failed from
+  earlier OOM); `gpu-first` now active.

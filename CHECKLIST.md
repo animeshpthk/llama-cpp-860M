@@ -65,9 +65,6 @@ open (owner 2026-12-16).
          falls back to the F16 config (`get_config` fallback) — occupancy,
          nthreads, nbatch, ncols untuned for this shape. Add/sweep a Q8_0 512
          RDNA config on gfx1152; `test-backend-ops` + KLD, profile.
-      4. **Confirm SWA/cache accounting with a quick `-ub` check** (pp2048
-         profile at `-ub 256/512/2048`) before/alongside the kernel change;
-         already know SWA cache is bounded 1024 cells and flat vs depth.
       - **Explicitly OUT:** approximate attention work reduction (top-k/
         block-sparse/KV eviction/linear/low-rank/SWA substitution or precision
         reduction) — owner rejected 2026-12-16; do not implement.

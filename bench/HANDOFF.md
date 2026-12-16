@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 18:21**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 18:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -22,7 +22,10 @@ pp2048, clocks ramped to 3000 MHz; `flash_attn_tile<512,512,8,4>` 11.7% @0 ->
 `gemma4-e4b-prefill-depth-{throughput,breakdown}-v1.svg`); **SWA investigated**
 (genuinely windowed 1024-cell cache/flat, but masked slots not skipped; exact
 attention optimization ideas + approximate-rejection recorded in CHECKLIST;
-start next); **Task 3 iter19 closed
+quick `-ub 256/512/2048` accounting check DONE
+(`bench/results/GEMMA4-SWA-UB-2026-12-16.md`: SWA 92.6/114.7/135.0 ms for
+768/1024/2560-cell SWA cache; confirms masked-slot scanning; `tuned` started
+and `gpu-first` active); iter20 mask-bounds plan in progress); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
