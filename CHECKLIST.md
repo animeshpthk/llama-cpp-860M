@@ -10,7 +10,8 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
 sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 §10 Misc/look at later until the owner manually overrides. Next actionable:
-§6 gate-on KLD table, then §4 serving and §8 upstreamables.
+§6 gate-on KLD table, then §4 serving. Upstreamables §8 is on the
+backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
 ## Current tasks — priority order
 
@@ -46,15 +47,22 @@ sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 - [ ] Once §4 exists: **one `-np` aggregate row** via `run.py server` (entry
       exists; no server-mode measurements yet).
 
-### 8. Upstreamables — one `pr/<name>` branch each
+### 8. Upstreamables — BACKBURNER while PR #34900 is open
 
-- [ ] **Prepare `_fq` first** (self-contained, largest decode win): strix credit,
-      compile-time/shipped-stage gate instead of the 0/1/2/3 env matrix,
-      current-base gate-on decode-shaped KLD/PPL + gfx1151 datapoint.
-      Branch `pr/mmvq-fq-rdna35` at `a866e028a` in
-      `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`; review accepted;
-      HIP build of pre-minor-fix `5a632d826` rc=0 and current-base `3f4c934b9`
-      build rc=0; incremental rebuild + tests + re-gate pending.
+> Owner 2026-12-16: upstreamability is on the backburner for now since one
+> upstream PR (#34900) is already ongoing. Do not open/comment without explicit
+> owner approval. `_fq` branch is parked on the fork to test later.
+
+- [ ] **`_fq` — parked on fork; test later.** Branch
+      `pr/mmvq-fq-rdna35` at `7d1bce3b3` cleanly rebased onto upstream master
+      `864f14b86` and pushed to fork `animeshpthk/llama-cpp-860M` (no PR/issue
+      yet). Gate cleanup + review fixes accepted (fresh review accept):
+      always-on eligible RDNA3.5 decode (Q8_0 plain, Q4_K/Q5_K/Q6_K wide);
+      strix credit, `Assisted-by` trailer, no upstream numbers. Not tested
+      after rebase; pending: `test-backend-ops` cases, decode-shaped KLD/PPL,
+      tg128 A/B vs baseline (`pr/mmvq-fq-rdna35` build rc0 pre-rebase at
+      `a866e028a`; baseline `3f4c934b9` build ready). Upstreamability PAUSED
+      while PR #34900 is open; no draft/issue/PR for `_fq`.
 - [ ] **A1**: open only after `#32741` lands for RDNA3.5; needs the `61-virtual`
       float-sibling compile check, gate dropped/made compile-time, decode-shaped
       PPL/KLD, check `#30792` overlap.

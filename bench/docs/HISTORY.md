@@ -1718,3 +1718,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   https://github.com/ggml-org/llama.cpp/pull/34900 opened 16:40 IST from
   `animeshpthk:pr/perplexity-stream` to `ggml-org/llama.cpp:master`, linked
   to issue `#34897`. No comments posted.
+
+## 2026-12-16 16:45-16:47 — `_fq` branch rebased and parked on fork
+
+- Owner instruction: check clean rebase onto master; if clean, push to fork and
+  stop; put tests in CHECKLIST for later; upstreamability backburnered while
+  streaming PR #34900 open.
+- `pr/mmvq-fq-rdna35` cleanly rebased onto current upstream master
+  `864f14b86adb3bd42e318de97f8ffbe37f6d5293` at commit `7d1bce3b3` (4 files,
+  +876 lines: `mmvq-fq.cu`, `mmvq-fq.cuh`, `mmvq.cu`, test-backend-ops; same
+  diff as pre-rebase `a866e028a`), pushed to fork
+  `animeshpthk/llama-cpp-860M` branch `pr/mmvq-fq-rdna35`. No tests or builds
+  run after rebase; no `_fq` PR/issue/draft. CHECKLIST marks `_fq` parked/test
+  later and §8 backburner.

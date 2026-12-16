@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 16:42**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 16:47**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,7 +24,18 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 16:42 IST
+## Compaction block — 2026-12-16 16:47 IST
+
+- **`_fq` parked on fork (upstreamability backburner).** Branch
+  `pr/mmvq-fq-rdna35` cleanly rebased onto current upstream master
+  `864f14b86adb3bd42e318de97f8ffbe37f6d5293` at commit `7d1bce3b3` (only the 4
+  `_fq` files changed, +876 lines); pushed to fork
+  `animeshpthk/llama-cpp-860M` as `pr/mmvq-fq-rdna35`, tracking origin. No
+  tests/builds run after the rebase; earlier HIP build of `a866e028a` (and
+  pre-minor-fix `5a632d826`) rc=0; baseline `3f4c934b9` HIP build ready.
+  Existing `_fq` tests expanded but unrun; re-gate (decode KLD/PPL, tg128
+  A/B) deferred. Upstreamability on backburner while streaming PR #34900 is
+  open; no `_fq` PR/issue/draft. CHECKLIST §8 parked.
 
 - **Streaming perplexity upstream issue + PR OPEN.** Owner edited issue
   `#34897` (https://github.com/ggml-org/llama.cpp/issues/34897) to match the
@@ -56,14 +67,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   (same streaming path; PR branch nits differ only in KLD row buffer/comment).
   Host: llama-swap active/health OK; tuned daemon still down but sysfs gpu-first
   values persisted; no jobs running except any active tester.
-- **`_fq` PR branch:** `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
-  branch `pr/mmvq-fq-rdna35` at `a866e028a` (review accepted after fixes +
-  minor cx=nx fix); first HIP-only build of pre-cx-fix `5a632d826` rc=0
-  (`build/bin/{llama-bench,llama-perplexity,test-backend-ops}`). Baseline
-  current-master HIP-only build at `/var/home/fine/llama-swap/pr-worktrees/llama-base-3f4c/build`
-  rc=0. Incremental rebuild of `_fq` branch after `cx=nx` fix, targeted
-  `test-backend-ops`, and current-base decode-shaped PPL/KLD + tg128 A/B still
-  pending tester/owner action.
+- **`_fq` PR branch (parked):** `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
+  branch `pr/mmvq-fq-rdna35` at `7d1bce3b3`, cleanly rebased onto master
+  `864f14b86` and pushed to fork `pr/mmvq-fq-rdna35`; review accepted;
+  pre-rebase HIP build rc=0; baseline `3f4c934b9` build ready. No tests/re-gate
+  run; upstreamability backburner (see CHECKLIST §8).
 
 
 - **15:30 block (non-GPU while owner llama-swap model active).**
@@ -456,7 +464,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `ef35ec7d8` on current master `7b923e60a`; pushed to `origin` fork; PR https://github.com/ggml-org/llama.cpp/pull/34900 open; CPU build rc 0; drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md` |
-| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `a866e028a` on master `3f4c934b9`; review accepted; HIP build of pre-minor-fix `5a632d826` rc=0; incremental rebuild/tests/re-gate pending |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | `_fq` fork branch worktree — `pr/mmvq-fq-rdna35` at `7d1bce3b3` on master `864f14b86`; cleanly rebased; pushed to `origin` fork; review accepted; tests/re-gate deferred (upstreamability backburner; no PR) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
