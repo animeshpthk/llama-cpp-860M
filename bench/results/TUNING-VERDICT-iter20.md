@@ -1,7 +1,8 @@
 # TUNING-VERDICT — iter20
 
 Reviewer verdict on `iter20-fa-mask-bounds` commit `f9e1236d3` (base
-`89504443d`): **accept** for GPU measurement.
+`89504443d`): **accept** for GPU measurement. **Final outcome: owner rejected
+after phase 1 (below 2 % d0 bar); branch/worktree deleted.**
 
 ## Conformance verified
 

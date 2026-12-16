@@ -1862,3 +1862,34 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   1626.2 ms). Next: per-tile `KV_min`+`KV_max` bounds and enable scan at
   Q->ne[1]=512 (iter20 plan). Tester started `tuned` daemon (was failed from
   earlier OOM); `gpu-first` now active.
+
+
+## 2026-12-16 19:30-21:05 — iter20 exact mask bounds: tested, rejected
+
+- Plan `bench/results/TUNING-PLAN-iter20.md` (planner), implement/review
+  `iter20-fa-mask-bounds` at `0b3736cf2` on `89504443d` (implementer +
+  reviewer accept after should-fix `f9e1236d3`/`0b3736cf2`), worktree
+  `llama-iter20`; harness gained `run.py b|p --batch N` + README note
+  (`39a745262`, retained).
+- Change: gated `GGML_CUDA_FA_MASK_BOUNDS` (default off); per-tile leading
+  `KV_min` + trailing `KV_max` 256-block bounds and scan threshold 512;
+  tile/MMA(non-rotate)/vec consumers; sparse index semantics preserved; new
+  mask/bounds/SWA-wrap/stream-K/vec test cases.
+- Correctness `FLASH_ATTN_EXT --test` ROCm0: 4583/4583 both gate arms.
+  Same-binary KLD gates (q8_0): mean -0.000000, max 0.000050/0.000051/
+  0.000056, top-p 100 % on Gemma ctx1536/chunks1, Gemma ctx512/chunks4, Qwen4
+  ctx512/chunks4.
+- Speed `pp2048 -r5` Gemma q8_0: d0 off 940.10/941.97 vs on 949.77/951.37 t/s
+  = **+1.01 %**; d16K off 574.38/577.71 vs on 579.36/579.74 = **+0.61 %**.
+  Owner-requested `-ub` sweep at d0 (`--batch 4096`): ub256 -0.10 %, ub512
+  +0.94 %, ub1024 +0.73 %, ub2048 +1.62 % (sclk max 2979-2983), ub4096
+  +0.94 %; fastest overall still off ub256 ~962.6 t/s. Below plan's 2 % d0
+  bar; no deep 64K/128K or tg128 phase 2 run.
+- Traces prove exact removed work: d0 SWA 117.45->103.13 ms (-12.2 %), full
+  tile 127.21->117.19 ms (-7.9 %), scan +2.07 ms -> net flash -22.38 ms;
+  d16K SWA 127.70->117.07 ms, tile 1494.82->1474.98 ms, scan +2.15 ms -> net
+  flash -28.29 ms; d0 ub4096 SWA 137.68->101.61 ms (-26.2 %). Evidence
+  `bench/results/TUNING-EVIDENCE-iter20.md`.
+- Owner rejected 2026-12-16. Branch/worktree deleted; KLD base logits and
+  /tmp scratch removed; raw logs/traces/summaries kept. Next active target:
+  CHECKLIST #2 deep full-attention head_dim=512 WMMA validation (iter21).

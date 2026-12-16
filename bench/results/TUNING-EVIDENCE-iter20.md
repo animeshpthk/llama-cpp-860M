@@ -1,7 +1,7 @@
 # TUNING-EVIDENCE — iter20 (phase 1)
 
-Status: **phase 1 complete; below the 2 % d0 speed bar; deep 64K/128K and
-`tg128` validation not run pending owner decision (reject/no-ship or waive).**
+Status: **rejected by owner 2026-12-16 after phase 1 — below the 2 % d0 speed
+bar; branch/worktree deleted; deep 64K/128K and `tg128` phase 2 not run.**
 
 Binary/worktree: `/var/home/fine/llama-swap/bench/direct/src/llama-iter20`,
 branch `iter20-fa-mask-bounds` at `0b3736cf2` (base `89504443d`), built
@@ -85,5 +85,8 @@ baseline trailing-only scan under the same kernel name.
   say **reject/no-ship** unless the owner explicitly waives the 2 % bar.
 - Phase 2 (`tg128` 0/16K/64K/128K no-regression, deep 64K/128K prefill ladder,
   optional `-ub` d16K sweep) was not run because the primary bar is missed.
-- If rejected, next CHECKLIST target is #2 deep full-attention head_dim=512
-  (WMMA validation) or #3 shallow Q4_0 `mul_mat_q` ubatch sensitivity.
+- **Owner rejected 2026-12-16.** Worktree `llama-iter20` and branch
+  `iter20-fa-mask-bounds` deleted; large KLD base logits and /tmp scratch
+  removed; raw run logs/traces/summaries retained; harness `run.py --batch`
+  support and README retained. Next CHECKLIST target is #2 deep full-attention
+  head_dim=512 (WMMA validation).

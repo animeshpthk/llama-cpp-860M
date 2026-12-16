@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 18:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 21:10**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -25,7 +25,11 @@ attention optimization ideas + approximate-rejection recorded in CHECKLIST;
 quick `-ub 256/512/2048` accounting check DONE
 (`bench/results/GEMMA4-SWA-UB-2026-12-16.md`: SWA 92.6/114.7/135.0 ms for
 768/1024/2560-cell SWA cache; confirms masked-slot scanning; `tuned` started
-and `gpu-first` active); iter20 mask-bounds plan in progress); **Task 3 iter19 closed
+and `gpu-first` active); **iter20 exact mask-bounds tested and REJECTED by
+owner** (`TUNING-EVIDENCE-iter20.md`: correctness 4583/4583 both gates, KLD
+mean 0/top-p 100 %, exact work removal proven, but d0 +1.01 %/+0.61 % d16K
+< 2 % bar; ub sweep 256-4096 max +1.62 % at ub2048; branch/worktree deleted));
+next active CHECKLIST #2 head_dim=512 WMMA validation); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -40,6 +44,33 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-16 21:10 IST
+
+- **State:** iter20 exact masked-block skipping (`KV_min`+`KV_max`, scan at
+  `Q->ne[1]=512`, gate `GGML_CUDA_FA_MASK_BOUNDS`) completed and was **rejected
+  by owner** after phase 1: correctness 4583/4583 both gates, KLD mean
+  -0.000000 / max 5.0-5.6e-5 / top-p 100 %, traces prove removed work (d0 SWA
+  -12.2 %, tile -7.9 %, scan +2.1 ms, net flash -22.4 ms), but d0 speed
+  +1.01 % (ub512) / d16K +0.61 %, ub sweep 256-4096 max +1.62 % at ub2048 —
+  below the 2 % bar. Branch `iter20-fa-mask-bounds` + worktree `llama-iter20`
+  deleted; KLD base logits/tmp scratch removed; raw runs/logs/traces kept.
+  Evidence `bench/results/TUNING-EVIDENCE-iter20.md`; plan/verdict retained.
+  Harness `run.py b|p --batch N` retained (`39a745262`).
+- **Next move:** CHECKLIST #2 deep full-attention head_dim=512 (iter21):
+  prior-art first, evaluate enabling existing RDNA WMMA path (dispatch gates
+  `Q->ne[0] <= 256` at `fattn.cu:1145`; RDNA `fattn-mma-f16.cuh` configs exist
+  for `DKQ=512`), account k/v f16 conversion traffic/memory and non-bit-exact
+  MMA numerics (KLD/PPL gate), profile 16K/64K/128K. Then #3 shallow Q4_0
+  `mul_mat_q` ubatch sensitivity (accounting side observation: Q4_0 matmul
+  slows with larger ub; ub256 off ~962.6 t/s fastest d0 vs ub512 ~941).
+- **Host/runtime:** no GPU/build jobs; `llama-swap` health OK; `gpu-first`
+  active (`tuned` daemon started 2026-12-16); GPU `/sys/class/drm/card1`.
+  Streaming perplexity PR #34900 still open awaiting review; no upstream
+  comments/pushes without owner approval; `_fq` parked. Approximate attention
+  work reduction remains explicitly OUT. Deep 64K/128K + `tg128` phase 2 for
+  iter20 not run and not planned. Tonight's benchmark refresh (§6) still
+  pending.
 
 ## Compaction block — 2026-12-16 18:21 IST
 
