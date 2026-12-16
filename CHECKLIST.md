@@ -17,7 +17,8 @@ backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
 ## Active — exact Gemma-4 E4B attention (iter20)
 
-Evidence: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
+Plan: `bench/results/TUNING-PLAN-iter20.md`. Evidence:
+`bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `bench/results/GEMMA4-SWA-UB-2026-12-16.md`.
 
 - [ ] **1. Exact masked-block skipping — CURRENT.**
