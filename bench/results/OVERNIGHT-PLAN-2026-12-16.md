@@ -114,3 +114,23 @@ GPU; server uses same run.py guard):
 - Leave no GPU jobs/busy processes; verify `llama-swap` health and `gpu-first`.
 - Mission deadline **2026-12-17 06:30 IST**; checkpoint partial results and
   report even if matrix cannot finish.
+
+
+## Execution log (append-only)
+
+- 21:40 iter21 rejected (WMMA-512 op gate 1.84x slower); worktree/branch
+  deleted; evidence `TUNING-EVIDENCE-iter21.md`.
+- 21:47 upstream master fetched: `98c03e148c` (igpu old base stale).
+  `hip-gdn-chunk-rdna35.patch` test hunk conflicted with new upstream
+  `type_qkv` field; resolved keeping both declarations + `max_nmse_err`,
+  `patches/hip-gdn-chunk-rdna35.patch` updated; series applies clean (20
+  commits incl CI workflow) in `/var/home/fine/gitclones/igpu-build`
+  (branch `igpu-next`, HEAD after patches `5be683e03`).
+- 21:48 dual builds running in background inside steambox:
+  `build-igpu` (igpu master+9 patches) and `llama-upstream-dual/build`
+  (stock `98c03e148c`). Logs:
+  `$BENCH_ROOT/results/overnight-build-{igpu,upstream,summary}.log`.
+- Prepared suite plans: `$BENCH_ROOT/results/overnight-suite-qwen.json`,
+  `$BENCH_ROOT/results/overnight-suite-gemma.json` (depths
+  0/16K/32K/64K/128K; ours-hip/ours-vk = build-igpu; upstream =
+  llama-upstream-dual; Gemma logits q8_0 pairs + controls).

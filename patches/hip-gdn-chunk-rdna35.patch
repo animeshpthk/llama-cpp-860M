@@ -1,4 +1,4 @@
-From c3de103340b5a31011b9fcfd52250a520ea30cb6 Mon Sep 17 00:00:00 2001
+From 8beee23a794d06bcd17a36503e0674911d334418 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 12:04:02 +0530
 Subject: [PATCH] hip: chunked gated delta net prefill for RDNA3.5
@@ -743,7 +743,7 @@ index 000000000..6f8956e61
 +}
 +#endif // defined(GGML_USE_HIP)
 diff --git a/ggml/src/ggml-cuda/gated_delta_net.cu b/ggml/src/ggml-cuda/gated_delta_net.cu
-index 5bf983a7b..b5b440894 100644
+index 210652670..b0d43ad2c 100644
 --- a/ggml/src/ggml-cuda/gated_delta_net.cu
 +++ b/ggml/src/ggml-cuda/gated_delta_net.cu
 @@ -1,5 +1,6 @@
@@ -753,7 +753,7 @@ index 5bf983a7b..b5b440894 100644
  #include "ggml-cuda/common-context.cuh"
  #include "ggml-cuda/common-launch.cuh"
  #include "ggml-cuda/common-reduce.cuh"
-@@ -574,6 +575,11 @@ static void ggml_cuda_op_gated_delta_net_impl(
+@@ -588,6 +589,11 @@ static void ggml_cuda_op_gated_delta_net_t(
          return;
      }
  
@@ -763,15 +763,15 @@ index 5bf983a7b..b5b440894 100644
 +    }
 +
      if (!src_pend) {
-         ggml_cuda_gdn_mma_args args = ggml_cuda_gdn_mma_args_from_tensor(dst);
+         ggml_cuda_gdn_mma_args<T> args = ggml_cuda_gdn_mma_args_from_tensor<T>(dst);
          args.state_out = state_d;
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 5a951cb46..4d834e417 100644
+index 51ea13a7c..1865eeb54 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -6251,6 +6251,13 @@ struct test_gated_delta_net : public test_case {
-     // lower bound of the log-gate; a mild gate keeps the state alive over the whole sequence
-     const float   g_min;
+@@ -6258,6 +6258,13 @@ struct test_gated_delta_net : public test_case {
+ 
+     const ggml_type type_qkv; // type of q, k and v
  
 +    // the chunked prefill path runs its matrix products on fp16 WMMA operands (NMSE ~2e-7 vs the
 +    // fp32 reference) instead of the exact fp32 recurrence: HIP on RDNA3.5, S_v = 128, >= 256
