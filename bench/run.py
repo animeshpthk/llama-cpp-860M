@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import glob
 import json
 import os
 import re
@@ -84,9 +85,16 @@ GUARD = [
     "--",
 ]
 BASE_ENV = ["GGML_CUDA_ENABLE_UNIFIED_MEMORY=0"]
-SCLK_F = "/sys/class/drm/card0/device/pp_dpm_sclk"
-GTT_USED_F = "/sys/class/drm/card0/device/mem_info_gtt_used"
-GTT_TOTAL_F = "/sys/class/drm/card0/device/mem_info_gtt_total"
+
+
+def _drm_attr(name: str) -> str:
+    paths = sorted(glob.glob(f"/sys/class/drm/card*/device/{name}"))
+    return paths[0] if paths else f"/sys/class/drm/card0/device/{name}"
+
+
+SCLK_F = _drm_attr("pp_dpm_sclk")
+GTT_USED_F = _drm_attr("mem_info_gtt_used")
+GTT_TOTAL_F = _drm_attr("mem_info_gtt_total")
 
 
 # ---------------------------------------------------------------- infrastructure
