@@ -21,7 +21,7 @@ upstream build, release checklist PASS, and moved to tag **`igpu-20261217`**
 - **Release-check baselines**: same-tree single-backend builds
   `build-igpu-vk` and `build-igpu-hip` (22:16-22:21 IST).
 - Runner: tester subagent, `bench/run.py` only, `ovn-20261216-qwen` /
-  `ovn-20261216-gemma` plans (`$BENCH_ROOT/results/overnight-suite-{qwen,gemma}.json`),
+  `ovn-20261216-gemma` plans (`bench/suite.ovn-20261216-{qwen,gemma}.json` (copies also under `$BENCH_ROOT/results/`)),
   `-r 5`, q8_0 KV, `-fa on`, `-ngl 999 -t 7 -lm mmap -lzm on -ot
   per_layer_token_embd=CPU`, `gpu-first`, 27G memory guard, clocks maxed
   2986-3000 MHz. Models: Qwen4-35B-A3B UD-IQ4_XS and Gemma-4 E4B QAT Q4_K_XL.

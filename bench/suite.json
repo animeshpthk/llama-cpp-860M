@@ -3,13 +3,14 @@
   "depths": [
     0,
     16384,
+    32768,
     65536,
     131072
   ],
   "builds": [
     {
       "label": "ours-hip",
-      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-bench",
+      "bin": "/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin/llama-bench",
       "dev": "ROCm0",
       "env": [
         "GGML_CUDA_MMVQ_FQ=2",
@@ -19,7 +20,7 @@
     },
     {
       "label": "ours-vk",
-      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-bench",
+      "bin": "/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin/llama-bench",
       "dev": "Vulkan0"
     },
     {
@@ -94,6 +95,7 @@
   "tg_depths": [
     0,
     16384,
+    32768,
     65536,
     131072
   ]

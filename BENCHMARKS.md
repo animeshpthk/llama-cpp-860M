@@ -42,7 +42,7 @@ Both builds dual-backend (Vulkan + HIP), same upstream base `98c03e148c`:
   **`igpu-20261217`** (`3bbb570ad9`).
 - **upstream** — `$BENCH_SRC/llama-upstream-dual` at `98c03e148c`, no patches.
 - Runner: tester subagent, `ovn-20261216-qwen` / `ovn-20261216-gemma` plans
-  (`$BENCH_ROOT/results/overnight-suite-{qwen,gemma}.json`), `-r 5`, q8_0 KV,
+  (`bench/suite.ovn-20261216-{qwen,gemma}.json`), `-r 5`, q8_0 KV,
   `-fa on`, `gpu-first`, 27G guard; clocks maxed 2986-3000 MHz. Ours HIP arms
   hold the three shipped decode gates (`GGML_CUDA_MMVQ_FQ=2
   GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`); upstream arms are

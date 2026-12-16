@@ -1,0 +1,102 @@
+{
+  "kv": "q8_0",
+  "depths": [
+    0,
+    16384,
+    32768,
+    65536,
+    131072
+  ],
+  "tg_depths": [
+    0,
+    16384,
+    32768,
+    65536,
+    131072
+  ],
+  "builds": [
+    {
+      "label": "ours-hip",
+      "bin": "/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin/llama-bench",
+      "dev": "ROCm0",
+      "env": [
+        "GGML_CUDA_MMVQ_FQ=2",
+        "GGML_CUDA_FA_SPARSE_QUANT_KV=1",
+        "LLAMA_IDX_K_RAW=1"
+      ]
+    },
+    {
+      "label": "ours-vk",
+      "bin": "/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin/llama-bench",
+      "dev": "Vulkan0"
+    },
+    {
+      "label": "upstream-hip",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-upstream-dual/build/bin/llama-bench",
+      "dev": "ROCm0"
+    },
+    {
+      "label": "upstream-vk",
+      "bin": "/var/home/fine/llama-swap/bench/direct/src/llama-upstream-dual/build/bin/llama-bench",
+      "dev": "Vulkan0"
+    }
+  ],
+  "logits": {
+    "ctx": 512,
+    "chunks": 4,
+    "kv": [
+      "q8_0",
+      "q4_0"
+    ],
+    "pairs": [
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-hip",
+        "base_kv": "q8_0",
+        "test": "upstream-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "upstream-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q4_0"
+      },
+      {
+        "base": "ours-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q4_0"
+      },
+      {
+        "base": "ours-hip",
+        "base_kv": "q8_0",
+        "test": "ours-hip",
+        "test_kv": "q8_0"
+      },
+      {
+        "base": "ours-vk",
+        "base_kv": "q8_0",
+        "test": "ours-vk",
+        "test_kv": "q8_0"
+      }
+    ]
+  }
+}

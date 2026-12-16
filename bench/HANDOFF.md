@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-17 04:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-17 04:35**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -52,7 +52,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-17 04:45 IST — OVERNIGHT COMPLETE
+## Compaction block — 2026-12-17 04:35 IST — OVERNIGHT COMPLETE
 
 - **Overnight directive done** (`bench/results/OVERNIGHT-PLAN-2026-12-16.md`
   historical): iter20/iter21 rejected, upstream fetched to **`98c03e148c`**,
@@ -78,7 +78,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   `build-igpu-hip/bin`; local `llama-igpu` worktree still old until checkout
   tag (see Trees below). Harness changes retained: `run.py b|p --batch`
   (`39a745262`, suite `batch=0` fix `6e3c66286`), check_docs new 4-table
-  headline validator.
+  headline validator; overnight plans archived as
+  `bench/suite.ovn-20261216-{qwen,gemma}.json`, live `bench/suite.json` updated
+  to build-igpu/new upstream + 32K depth.
 - **Follow-ups/open:** CHECKLIST #3 shallow Q4_0 `mul_mat_q` ubatch sensitivity
   (current); Gemma dense HIP decode carried-code regression after gates
   attribution; §6 gate-on KLD table; #6 serving row now backed by overnight
