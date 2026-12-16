@@ -177,13 +177,32 @@ r1–r7, gate off→on / on→off / off→on / on→off / off→on / on→off / 
   the owner accepts the capacity exception. `llama-fork-dual` stays on that
   branch for this block (gate unset/0 = off path identical; build/bin at
   `c78c33b48`).
-- **Patch B/C (HIP kv_rows / fuse mask→indices):** not implemented in this
-  block; plan recommends adopting open PR #33992 as an arm (row-list mask
-  18+4.5 MiB vs 128 MiB at 128K, ~105.5 MiB mask + 4 MiB scratch saving at
-  128K, below 100 MB at 64K, not bit-exact → strict KLD gate may reject); fuse
-  mask→indices is fallback only. D2 measurement should precede B/C work.
+- **Patch B (#33992 HIP kv_rows arm) — tested, numeric reject.** Adopted PR
+  `4fa283ed4` on `iter19-mem-pr33992-kvrows` (`e0092a6de` cherry-pick +
+  `8f9fcda8e` local default-off `GGML_HIP_KV_ROWS=1` gate; reviewer accept
+  `MEMORY-VERDICT-B-2026-12-16.md`). `FLASH_ATTN_EXT` op tests 4546/4546 gate 0
+  and 4692/4692 gate 1 (146 previously unsupported kv_rows cases OK);
+  `ggml_internal_top_k_rows` 57/57 both. Same-binary KLD at the exercising QSA
+  shape (`-c 4096 --chunks 1 --ub 512` q8_0, base `GGML_HIP_KV_ROWS=0` ->
+  test `=1`): **mean KLD 0.015634 ± 0.000763, median 0.007511, 99.9 % 0.496727,
+  max 0.635719, top-p 93.405 ± 0.549 %**; PPL(Q) 8.059838 vs base 8.086957.
+  Decode-shaped PPL `--ctx 12288 --ub 1`: off **4.7690 ± 0.14651** vs on
+  **4.7654 ± 0.14644** (not identical). Far above the same-binary control
+  floor (mean ~0, max ~4.3e-5, top-p 100 %) -> **numeric reject** under the
+  pre-registered plan; no Tier 2 speed runs started. Gate-off logs show the
+  existing `Flash Attention over K/V rows not supported, set to disabled`
+  warning; gate-on logs have no mismatch/disabled warning and numerics moved
+  strongly (the `resolve_fused_ops: Flash Attention over K/V rows enabled`
+  INFO line is not emitted in default-verbosity `llama-perplexity` logs — only
+  WARN lines from the probe are captured). Branch deleted, worktree restored to
+  `iter19-mem-mmproj-release` (`c78c33b48`); not added to
+  series/manifest/STACK/suite/BENCHMARKS.
+- **Patch C (fuse mask→indices):** not implemented; D2 showed no separate
+  128 MiB mask GTT spike beyond the reserved compute buffer, so its relaxation
+  premise is not established; closed with the memory plan pending owner input.
 
 Raw runs: `$BENCH_ROOT/results/runs/mem128-load-{base,pool}`,
 `mem-mm-{base,pool}`, `memA-{r1..r7}-{off,on}` (r6/r7 GTT caveat),
 `memA-cold-{off,on}`, `memA-eq-*`, `memA-cpu-{off,on}`, `memA-kld`,
-`memA-ctl-r{1,2}-{a,b}`.
+`memA-ctl-r{1,2}-{a,b}`, `memB-{fa,rows}-test-hiprows{0,1}`, `memB-kld4k`,
+`memB-ppl-{off,on}`.

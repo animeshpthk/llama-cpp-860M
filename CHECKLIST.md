@@ -8,9 +8,9 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
-sections 2, 3 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to §10
-Misc/look at later until the owner manually overrides. Next actionable: §5
-(D2 full 128K fill / Patch B arm or owner decision on Patch A), then §4 and §6.
+sections 2, 3, 5-Patch-B and 7 are removed. Task 1 (iter18 BF16 mmproj) is
+deferred to §10 Misc/look at later until the owner manually overrides. Next
+actionable: owner decision on Patch A (§5), then §4 and §6.
 
 ## Current tasks — priority order
 
@@ -31,17 +31,6 @@ Misc/look at later until the owner manually overrides. Next actionable: §5
 
 ### 5. Memory / capacity
 
-- [ ] **HIP `kv_rows` / full F16 mask.** D1/D2 measured peak GTT 21,433.4 MiB
-      at full 128.6K prompt fill (same as 103K; only +45.5 MiB over load/2K
-      request; compute buffer stays 571.20 MiB), so the full F16 mask does not
-      appear as a separate resident GTT spike beyond the reserved compute
-      buffer (`MEMORY-EVIDENCE-2026-12-16.md`). HIP's `fused_kv_rows` probe
-      still fails (NVIDIA `turing_mma_available` only). `MEMORY-PLAN-2026-12-16.md`:
-      next test adopt open PR #33992 as an arm (row-list mask 18+4.5 MiB vs
-      128 MiB at 128K; <100 MB at 64K; not bit-exact → strict KLD gate may
-      reject; speed/row-list claim independent of mask residency). Fuse
-      mask→indices only if compute-buffer accounting shows a ≥100 MB reserve
-      reduction; re-check premise first (planner/implementer/reviewer/tester).
 - [ ] **mmproj compute release (Patch A) — measured pass, owner confirmation
       pending; keep experimental default off.** Branch
       `iter19-mem-mmproj-release` at `c78c33b48` (on `fca76e14b`); gate

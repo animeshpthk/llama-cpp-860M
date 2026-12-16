@@ -2,6 +2,11 @@
 
 **Verdict: accept** (ready for tester; no blocking code defects found)
 
+**Post-measure disposition: numeric reject.** Tester KLD at `-c 4096 --chunks 1
+--ub 512` gave mean 0.015634 / max 0.635719 / top-p 93.405 % (vs control floor
+~0 / 4.3e-5 / 100 %) and decode PPL differed (4.7690 vs 4.7654); no speed tier
+run. Branch deleted, worktree restored; see `MEMORY-EVIDENCE-2026-12-16.md`.
+
 Scope reviewed: worktree `/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual`, branch `iter19-mem-pr33992-kvrows` at `8f9fcda8ebafec616a6b459a174311a602770350`, base `fca76e14b`; commits `e0092a6de` (upstream PR head `4fa283ed4b45988f403b0d5b5045a012b41f27de` cherry-pick) and `8f9fcda8e` (`GGML_HIP_KV_ROWS` gate). Production diff is the two PR files (`ggml/src/ggml-cuda/fattn.cu`, `ggml/src/ggml-cuda/fattn-mma-f16.cuh`); local gate is confined to `fattn.cu`. Build log `/tmp/opencode/pr33992-kvrows-build-final.log` rc 0, `ggml commit: 8f9fcda8e`, binary sha `8f9fcda8ebaf`; op logs `$BENCH_ROOT/results/runs/memB-fa-test-hiprows{0,1}/` and `memB-rows-test-hiprows{0,1}/`. Read-only review: no GPU, no build, no edits.
 
 ## Plan conformance

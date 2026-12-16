@@ -1561,3 +1561,32 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   under-estimates SHARED_TEXT ~5.46 chars/token.
 - **Harness:** `GttSampler`/`--gtt-trace` on run.py b/server + mmproj.py,
   server `--hold-s` and `--lv N` (`d91b0c70f`, `a38025629`).
+
+## 2026-12-16 (09:30 block) — Task 5 Patch B PR #33992 HIP kv_rows arm: numeric reject
+
+- **Implementation:** fetched upstream PR #33992 head `4fa283ed4` ("hip :
+  support kv_rows flash attention on RDNA3/4", 2 files +81/-55) and
+  cherry-picked it cleanly onto `fca76e14b` (`e0092a6de`) on branch
+  `iter19-mem-pr33992-kvrows`; added local default-off gate
+  `GGML_HIP_KV_ROWS=1` in `fattn.cu` (`8f9fcda8e`). Built dual-backend rc 0
+  (log `/tmp/opencode/pr33992-kvrows-build-final.log`).
+- **Correctness/review:** `FLASH_ATTN_EXT --test --dev ROCm0` 4546/4546 gate 0
+  vs 4692/4692 gate 1 (146 previously unsupported kv_rows cases OK);
+  `ggml_internal_top_k_rows` 57/57 both. Reviewer accept
+  (`bench/results/MEMORY-VERDICT-B-2026-12-16.md`, commit `68860d862`), noting
+  the env arms must be `GGML_HIP_KV_ROWS=0/1` with `LLAMA_KV_ROWS_DISABLE`
+  unset and PPL `--dev ROCm0`.
+- **Measurements (tester, `gpu-first`):** KLD same-binary `-c 4096 --chunks 1
+  --ub 512` q8_0 base gate 0 -> test gate 1: **mean 0.015634 ± 0.000763,
+  median 0.007511, 99.9 % 0.496727, max 0.635719, top-p 93.405 ± 0.549 %**,
+  PPL(Q) 8.059838 vs base 8.086957. Decode-shaped PPL `--ctx 12288 --ub 1`:
+  off **4.7690 ± 0.14651**, on **4.7654 ± 0.14644**. Gate-off logs show the
+  existing `Flash Attention over K/V rows not supported, set to disabled`
+  warning; gate-on logs have no mismatch/disabled warning and numerics moved
+  strongly (enabled INFO line is not emitted at perplexity default verbosity).
+- **Outcome:** far above the same-binary control floor -> **numeric reject**;
+  no Tier 2 speed runs per pre-registered stop rule; not added to
+  series/manifest/STACK/suite/BENCHMARKS. Branch deleted, worktree restored to
+  `iter19-mem-mmproj-release` (`c78c33b48`) and rebuilt. Patch C closed with
+  the memory plan (D2 shows no separate mask GTT spike). Evidence appended to
+  `bench/results/MEMORY-EVIDENCE-2026-12-16.md`; raw runs `memB-*`.
