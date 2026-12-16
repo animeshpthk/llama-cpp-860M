@@ -27,49 +27,37 @@ open (owner 2026-12-16).
 
 ## Backlog — lower priority (priority order)
 
-- [ ] **Gemma-4 E4B exact attention optimizations — START NEXT (owner
-      2026-12-16; approximate work reduction rejected).** Profile + charts:
-      `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md` (`pp2048` at
-      0/8K/16K/32K/64K/128K; `flash_attn_tile<512,512,8,4>` full attention is
-      11.7 % @0 → 45.9 % @16K → 84.9 % @128K; matmul Q4_0 flat ~1575 ms/2048
-      tok, 73.6 % @0; SWA flat ~124–127 ms; 955→162 t/s). Exact ideas, priority:
-      1. **Skip fully masked attention blocks (per-tile KV bounds).** SWA is
-         genuinely windowed: `llama_kv_cache_iswa` uses cache
-         `PAD(n_swa+n_ubatch,256)` = 1024 cells (512 window + 512 ubatch; log
-         confirms 1024 cells/20 layers), so SWA is flat vs depth; it does not
-         scan 131K. But SWA/per-query valid window is ~512 of 1024 cached cells,
-         and the kernels still loop all masked slots. Existing partial:
-         `scan_mask`/`KV_max` (`fattn-common.cuh`, `fattn.cu`) skips only
-         trailing masked blocks, and is disabled when `Q->ne[1]<1024 &&
-         Q->ne[3]==1 && !kv_rows` (our 512-token prefill, one stream, kv_rows
-         off). Add per-tile `KV_min` + `KV_max` (or equivalent mask-bound scan)
-         to tile/MMA/vec kernels and enable scan at `Q->ne[1]=512`; skip
-         leading/trailing all-masked blocks. Exact semantics (skipped blocks are
-         all `-inf`), needs mask-boundary/wrap/padding edge tests + KLD/PPL
-         gate. Expected: ~2× SWA work reduction (~60 ms/2048 tok; ~3 % @d0,
-         ~0.5 % @128K) and ~half full-attention work at d0 only (causal future
-         blocks; negligible at depth). Existing `kv_rows`/`get_kv_rows_slices`
-         is slice-union-wide, auto-enabled only for unified/QSA, and the HIP
-         `FLASH_ATTN_EXT_ROWS` arm was previously rejected (Patch B) — not a
-         drop-in.
-      2. **Enable/validate existing RDNA WMMA path for head_dim=512.** RDNA
-         WMMA dispatch (`fattn.cu:1145`) explicitly requires
-         `Q->ne[0] <= 256`, so the 4 full layers fall back to vector
-         `flash_attn_tile`; `fattn-mma-f16.cuh` already has RDNA configs for
-         `DKQ=512` (`512,512,{8,16,32,64}`). Effective tile rate ~1.66 TF vs
-         4.3 measured FP16 GEMM / 12.3 peak. Gate/allow WMMA for eligible
-         prefill shapes, account for K/V f16 conversion traffic/memory, KLD/PPL
-         gate (MMA accumulation order differs), re-profile 16K/64K/128K.
-      3. **Tune RDNA Q8_0 tile config for head_dim=512.** RDNA Q8_0 tile
-         configs exist only up to head_dim=256 (`fattn-tile.cuh`), so Q8_0 512
-         falls back to the F16 config (`get_config` fallback) — occupancy,
-         nthreads, nbatch, ncols untuned for this shape. Add/sweep a Q8_0 512
-         RDNA config on gfx1152; `test-backend-ops` + KLD, profile.
+- [ ] **Gemma-4 E4B exact attention optimizations — iter20 (owner 2026-12-16;
+      approximate work reduction rejected).** Evidence:
+      `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
+      `bench/results/GEMMA4-SWA-UB-2026-12-16.md`. Priorities:
+      1. **Exact masked-block skipping (iter20).** Per-tile `KV_min` +
+         `KV_max` mask bounds; skip leading/trailing all-`-inf`
+         `FATTN_KQ_STRIDE` blocks in tile/MMA/vec kernels; enable `scan_mask`
+         at `Q->ne[1]=512` (production prefill), leaving decode and sparse
+         index semantics untouched. SWA cache accounting is confirmed in the
+         evidence; exact semantics require mask-boundary/all-masked/padded-tail/
+         wrapped-cache tests + same-binary KLD/PPL gate, then profile shallow
+         and deep to prove SWA/full kernel work drop with no decode or deep
+         regression.
+      2. **Deep full-attention head_dim=512 path.** The full-attention tile
+         fallback dominates at long depth. First evaluate enabling the existing
+         RDNA WMMA path (dispatch currently gates head_dim>256; RDNA configs
+         exist) for eligible prefill shapes, accounting for K/V f16 conversion
+         traffic/memory and non-bit-exact MMA numerics (KLD/PPL gate). Then
+         tune/add an RDNA Q8_0 tile config for head_dim=512 (currently falls
+         back to F16 config) only if direct tile remains needed. Prior art
+         first; generic dispatch/tiling only.
+      3. **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch sensitivity.**
+         Accounting probe found Q4_0 matmul slows as `-ub` grows even though
+         weight reuse should improve. Investigate config/occupancy/dispatch per
+         ubatch shape and tune generically (exact/numerically same); profile
+         shallow prefill and check no deep/decode regression.
       - **Explicitly OUT:** approximate attention work reduction (top-k/
-        block-sparse/KV eviction/linear/low-rank/SWA substitution or precision
+        block-sparse/KV eviction/linear/low-rank/SWA substitution/precision
         reduction) — owner rejected 2026-12-16; do not implement.
-      - Note: MTP/dspark drafts do not help prefill; decoding profile /
-        draft cost-benefit is the separate item below.
+      - Note: MTP/dspark drafts do not help prefill; draft cost-benefit/decode
+        profile stays separate below.
 
 - [ ] **Gemma-4 E4B draft cost-benefit + dense decode profile.** Memory done
       2026-12-16 (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`): ctx32768
