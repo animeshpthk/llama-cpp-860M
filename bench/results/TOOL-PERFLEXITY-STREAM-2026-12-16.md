@@ -225,3 +225,14 @@ differs only by the later code-review nits). Shape:
   `stream16k-b512-stock`. Scratch captures `/tmp/opencode/stream16k-test/`.
   Caveat: arm 2 used the `tools/kld-stream` binary on the fork series base
   (same streaming code path) rather than rebuilding the PR branch on `3f4c934b9`.
+
+## Upstream issue/PR opened (2026-12-16 16:40)
+
+- Issue: https://github.com/ggml-org/llama.cpp/issues/34897
+- PR: https://github.com/ggml-org/llama.cpp/pull/34900
+- Branch `pr/perplexity-stream` rebased onto current master
+  `7b923e60af99239b876f33c192b736623ab573cf` at commit `ef35ec7d8` (only
+  `tools/perplexity/perplexity.cpp`, +88/-49), pushed to
+  `animeshpthk:pr/perplexity-stream`; CPU build rc 0.
+- PR body links the issue and keeps the AI usage disclosure; no extra footer
+  per owner. Issue body was edited by the owner to the `Eval bug:` template.

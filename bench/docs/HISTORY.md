@@ -1702,3 +1702,19 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Also `_fq` PR branch minor `cx=nx` fix amended to `a866e028a` (review accepted
   pre-fix `5a632d826`); build of `5a632d826` succeeded HIP-only rc=0; baseline
   `3f4c934b9` build succeeded rc=0; rebuild/tests/re-gate pending.
+
+## 2026-12-16 16:25-16:42 — Streaming perplexity issue and PR opened
+
+- Issue `#34897` was created at
+  https://github.com/ggml-org/llama.cpp/issues/34897 before explicit owner
+  approval (harness/AGENTS violation); owner flagged it and then edited the
+  issue body/title to follow the `Eval bug:` model-use template. No PR had
+  been created at that point.
+- After owner approval of the PR draft (footer removed; AI usage disclosure
+  kept in Requirements), branch `pr/perplexity-stream` was rebased onto
+  current master `7b923e60af99239b876f33c192b736623ab573cf` (commit
+  `ef35ec7d8`, only `tools/perplexity/perplexity.cpp`, +88/-49; CPU build
+  rc 0) and pushed to the `animeshpthk` fork. PR
+  https://github.com/ggml-org/llama.cpp/pull/34900 opened 16:40 IST from
+  `animeshpthk:pr/perplexity-stream` to `ggml-org/llama.cpp:master`, linked
+  to issue `#34897`. No comments posted.

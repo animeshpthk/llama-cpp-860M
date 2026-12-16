@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 16:21**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 16:42**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,9 +24,24 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 16:21 IST
+## Compaction block — 2026-12-16 16:42 IST
 
+- **Streaming perplexity upstream issue + PR OPEN.** Owner edited issue
+  `#34897` (https://github.com/ggml-org/llama.cpp/issues/34897) to match the
+  `Eval bug:` model-use template; PR `#34900`
+  (https://github.com/ggml-org/llama.cpp/pull/34900) opened 2026-12-16 16:40 IST
+  from `animeshpthk:pr/perplexity-stream` into `ggml-org/llama.cpp:master`,
+  title `perplexity : stream log-softmax per batch`, linked issue #34897,
+  AI disclosure in Requirements, no extra footer per owner. Branch rebased
+  onto current master `7b923e60af99239b876f33c192b736623ab573cf` and pushed at
+  `ef35ec7d8` (`tools/perplexity/perplexity.cpp` only, +88/-49; earlier CPU
+  build rc 0 after rebase; original verified 16K streaming test used
+  `tools/kld-stream` `fca76e14b`). Drafts remain durable at
+  `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`.
+  No upstream comments posted. Earlier mistake: issue was created before
+  explicit approval; owner corrected/edited it and then approved PR.
 - **Streaming 16K non-fitting-size test DONE (tester, guarded).**
+
   `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md` appended. At
   `--ctx 16384 --chunks 1 --ub 512 --batch 512 --kv q8_0 --dev ROCm0` under
   `BENCH_MEMORY_MAX=4G`: stock current-base `3f4c934b9` llama-perplexity
@@ -415,8 +430,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   current `ggml-org/llama.cpp` master `3f4c934b9`, single commit `4e86887af`
   (`tools/perplexity/perplexity.cpp` sha identical to verified `fca76e14b`),
   upstream `skills/code-review/SKILL.md` self-review no blocking findings;
-  private draft PR body `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md`; **waiting for
-  owner approval before any upstream push/PR**. Chunk sweep evidence appended
+  private draft PR body `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md`; **opened as
+  https://github.com/ggml-org/llama.cpp/pull/34900 (linked issue
+  https://github.com/ggml-org/llama.cpp/issues/34897) after owner approval**. Chunk sweep evidence appended
   to `TOOL-PERFLEXITY-STREAM-2026-12-16.md`: correction — `-ub` does not change
   `num_batches`, so earlier ctx512 ub runs were non-streaming path; real
   streaming tests `memD-*` at `-c 2304/4096 --chunks 1 --ub 512` (num_batches=2)
@@ -439,8 +455,8 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 |---|---|
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
-| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; recreated after `/tmp/opencode` cleanup (no build artifacts; CPU build was rc 0 before); private drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`; no upstream push/PR |
-| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `5a632d826` on master `3f4c934b9`; always-on stage-2 gate cleanup, no env matrix; fresh review fixes applied (header includes, wave64 compile guard, Q8_0 negative-id early return, exact q8_1 block sum, weight block-size gate check, added Q8_0 rows/id/fused tests); not built/re-gated yet (owner server active) |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `ef35ec7d8` on current master `7b923e60a`; pushed to `origin` fork; PR https://github.com/ggml-org/llama.cpp/pull/34900 open; CPU build rc 0; drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md` |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | upstream `_fq` PR worktree — branch `pr/mmvq-fq-rdna35` at `a866e028a` on master `3f4c934b9`; review accepted; HIP build of pre-minor-fix `5a632d826` rc=0; incremental rebuild/tests/re-gate pending |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
