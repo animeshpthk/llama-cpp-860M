@@ -1552,6 +1552,12 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   series/manifest/STACK/upstream. Evidence
   `bench/results/MEMORY-EVIDENCE-2026-12-16.md`; plan/implement/verdict
   alongside.
+- **D2 full 128K prompt fill:** `mem128-fill` (`--pp 125500` -> 103,492 actual
+  tokens, 285.77 t/s, 362.6 s) and `mem128-fill-full` (`--pp 156000` ->
+  128,642 tokens, 276.60 t/s, 465.5 s) both peaked at **21,433.4 MiB** GTT
+  (steady 21,431.3), only +45.5 MiB over D1 load/2K peak 21,387.9; compute
+  buffer stayed 571.20 MiB; no separate multi-hundred-MiB F16 mask spike
+  beyond the reserved compute buffer; no ROCm error/OOM. SERVER_CPT=4.5
+  under-estimates SHARED_TEXT ~5.46 chars/token.
 - **Harness:** `GttSampler`/`--gtt-trace` on run.py b/server + mmproj.py,
-  server `--hold-s` and `--lv N` (`d91b0c70f`, `a38025629`). D2 full 128K
-  prompt fill remains scheduled for the next block start (~8-10 min).
+  server `--hold-s` and `--lv N` (`d91b0c70f`, `a38025629`).

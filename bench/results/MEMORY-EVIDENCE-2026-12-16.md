@@ -141,10 +141,32 @@ r1–r7, gate off→on / on→off / off→on / on→off / off→on / on→off / 
 ## 4. Outcome and disposition
 
 - **Diagnostics:** D1 128K decomposition and HIP pool retention done; D3
-  mmproj peak/plateau done. All components are recorded above with sysfs GTT
-  ground truth. D2 full 128K prompt fill is still scheduled (start of a later
-  block; ~8–10 min) to test whether the full F16 mask/scratch is live at 128K;
-  it was not started near a block end.
+  mmproj peak/plateau done; **D2 full 128K prompt fill done.**
+  - `mem128-fill` (`--pp 125500` -> actual 103,492 tokens; runner SERVER_CPT
+    4.5 under-estimates SHARED_TEXT ~5.46 chars/token): `prompt eval` 362,148 ms
+    /103,492 tok = **285.77 t/s**, eval 8 tok 431 ms, total 362.6 s; GTT
+    baseline 108.1, steady plateau **21,431.3**, peak **21,433.4**, tail
+    21,423.4 MiB. GTT time series is flat at 21,431.3 MiB across the whole
+    100K fill.
+  - `mem128-fill-full` (`--pp 156000` -> actual **128,642 tokens** in 131,072
+    ctx): `prompt eval` 465,075 ms /128,642 tok = **276.60 t/s**, eval 8 tok
+    461 ms, total 465.5 s; GTT baseline 108.1, peak **21,433.4**, tail
+    20,818.4 MiB (post-run context-checkpoint/state frees after hold); same
+    buffers (model 18655.56, QSA KV 1360 + indexer KV 340, RS 63.09, compute
+    571.20); no ROCm error/OOM. End-of-run memory breakdown:
+    `ROCm0 22888 = 1563 + (20995 = 18655 model + 1768 context + 571 compute)
+    + 330`.
+  - **Finding:** peak GTT is identical at 103K and 128.6K prompt tokens and only
+    **+45.5 MiB** above the D1 load/2K-request peak (21,387.9 -> 21,433.4),
+    with the compute buffer still 571.20 MiB. The full F16 QSA mask does not
+    create a multi-hundred-MiB resident GTT spike beyond the reserved compute
+    buffer at these shapes (it lives inside/reuses the compute buffer); any
+    saving from Patch B/C would therefore show as a smaller compute buffer
+    reserve or reduced work, not as a separate live allocation. Patch C's
+    premise needs re-checking against that compute-buffer accounting before
+    implementation; Patch B's #33992 speed/row-list claim remains the next arm.
+  - Note `run.py server` SERVER_CPT=4.5 under-estimates the SHARED_TEXT token
+    rate (~5.46 chars/token); size future server prompts accordingly.
 - **Patch A:** bit-exact/equality pass, ≥100 MB idle GTT return proven
   (−250.0 MiB), hot encode flat; total_ms borderline at the pre-registered 2 %
   line with a noisy prompt-eval component. Since the patch adds re-reserve

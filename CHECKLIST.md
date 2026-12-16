@@ -31,25 +31,17 @@ Misc/look at later until the owner manually overrides. Next actionable: §5
 
 ### 5. Memory / capacity
 
-- [ ] **D2 full 128K prompt fill (schedule at a block start, ~8–10 min).**
-      `run.py server mem128-fill "$BIN/llama-server" --np 1 --ctx 131072
-      --pp 125500 --tg 8 --reps 1 --gtt-trace --hold-s 10 --lv 4`: confirms
-      whether the full F16 QSA mask/scratch is live at 128K and gives the
-      request-time peak (D1 load/2K-request peak already 21,387.9 MiB;
-      components in `MEMORY-EVIDENCE-2026-12-16.md`). Do not start near a block
-      end.
-- [ ] **HIP `kv_rows` / full F16 mask.** HIP's `fused_kv_rows` probe fails
-      (NVIDIA `turing_mma_available` path only), so the fallback materializes a
-      full F16 `[n_kv, n_tokens]` mask per layer: ~16.8 MB/layer at 16K,
-      67 MB at 64K, **134 MB/layer at 128K prefill ub512**, then compacts it
-      with mask→indices. The row-list/group path (`sel_group`,
-      `qsa_top_k_rows`) exists but is inert on HIP. `MEMORY-PLAN-2026-12-16.md`:
-      adopt open PR #33992 as an arm (row-list mask 18+4.5 MiB vs 128 MiB at
-      128K, ~105.5 MiB mask + 4 MiB scratch saving at 128K; <100 MB at 64K;
-      not bit-exact → strict KLD gate may reject); fuse mask→indices only as
-      bit-exact fallback after D2 confirms mask residency and B is rejected.
-      Planner/prior-art already done in the memory plan; implementer/reviewer/
-      tester still required.
+- [ ] **HIP `kv_rows` / full F16 mask.** D1/D2 measured peak GTT 21,433.4 MiB
+      at full 128.6K prompt fill (same as 103K; only +45.5 MiB over load/2K
+      request; compute buffer stays 571.20 MiB), so the full F16 mask does not
+      appear as a separate resident GTT spike beyond the reserved compute
+      buffer (`MEMORY-EVIDENCE-2026-12-16.md`). HIP's `fused_kv_rows` probe
+      still fails (NVIDIA `turing_mma_available` only). `MEMORY-PLAN-2026-12-16.md`:
+      next test adopt open PR #33992 as an arm (row-list mask 18+4.5 MiB vs
+      128 MiB at 128K; <100 MB at 64K; not bit-exact → strict KLD gate may
+      reject; speed/row-list claim independent of mask residency). Fuse
+      mask→indices only if compute-buffer accounting shows a ≥100 MB reserve
+      reduction; re-check premise first (planner/implementer/reviewer/tester).
 - [ ] **mmproj compute release (Patch A) — measured pass, owner confirmation
       pending; keep experimental default off.** Branch
       `iter19-mem-mmproj-release` at `c78c33b48` (on `fca76e14b`); gate

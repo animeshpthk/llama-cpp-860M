@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 05:29**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 05:48**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -20,7 +20,7 @@ docs audit applied; no benchmark/build job running. After a compaction read this
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 05:29 IST
+## Compaction block — 2026-12-16 05:48 IST
 
 - **iter19 Task 3 — closed no-win at 16K headline; default change dropped.**
   Plan/implement/verdict/evidence `TUNING-{PLAN,IMPLEMENT,VERDICT,EVIDENCE}-iter19.md`.
@@ -33,18 +33,21 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   Paired 16K 3 order-reversed rounds: -1.65/-0.68/-0.72 % (mean -1.01 %, all
   negative) -> fails 2 % bar and direction. No 64K/decode/KLD run (plan stop
   rule). Patch not shipped; branch deleted; worktree restored.
-- **Task 5 memory diagnostics DONE (D2 full 128K fill still pending).**
-  `MEMORY-EVIDENCE-2026-12-16.md`; plan `MEMORY-PLAN-2026-12-16.md`.
-  D1 128K q8_0: model 18655.56; QSA KV 1360 + indexer KV 340; RS 63.09;
-  rotation 5.16; compute 571.20; baseline 115.7; CPU_Mapped 333.44+20752.42
-  host mmap; accounted 21110.71 vs sysfs peak 21387.9 MiB (277.2 unaccounted
-  HIP runtime/allocator). Pool debug vs default: peak -31.0 / tail -41.0 MiB
-  (no text pool patch). D3 8K mmproj: weights 860.98; mtmd compute 248.10
-  (+CPU 24.93); main compute 509.95; peak 21443.8; post-encode plateau
-  21044.7; pool debug tail -117.2 MiB but encode +15.5 %/total +41.1 % (not
-  usable). 128K+mmproj arithmetic 22497.0 of 22888.2 MiB before encode scratch;
-  no combined 128K ub512 load. D2 full 128K fill (`--pp 125500 --tg 8
-  --gtt-trace --hold-s 10 --lv 4`, ~8-10 min) queued for next block start.
+- **Task 5 memory diagnostics DONE (D1/D2/D3).** `MEMORY-EVIDENCE-2026-12-16.md`;
+  plan `MEMORY-PLAN-2026-12-16.md`. D1 128K q8_0: model 18655.56; QSA KV
+  1360 + indexer KV 340; RS 63.09; rotation 5.16; compute 571.20; baseline
+  115.7; CPU_Mapped 333.44+20752.42 host mmap; accounted 21110.71 vs sysfs
+  peak 21387.9 MiB (277.2 unaccounted HIP runtime/allocator). Pool debug vs
+  default: peak -31.0 / tail -41.0 MiB (no text pool patch). D3 8K mmproj:
+  weights 860.98; mtmd compute 248.10 (+CPU 24.93); main compute 509.95; peak
+  21443.8; post-encode plateau 21044.7; pool debug tail -117.2 MiB but encode
+  +15.5 %/total +41.1 % (not usable). 128K+mmproj arithmetic 22497.0 of
+  22888.2 MiB before encode scratch; no combined 128K ub512 load. **D2**
+  `mem128-fill` (103,492 tok, 285.77 t/s) and `mem128-fill-full` (128,642 tok,
+  276.60 t/s) both peak **21433.4 MiB** (steady 21431.3), only +45.5 MiB over
+  D1 load/2K peak, compute buffer still 571.20; no multi-hundred-MiB mask
+  spike beyond the reserved compute buffer; no ROCm errors/OOM. SERVER_CPT=4.5
+  under-estimates SHARED_TEXT (~5.46 chars/token).
 - **Task 5 Patch A mmproj compute release — measured pass, experimental
   default-off pending owner.** Branch `iter19-mem-mmproj-release` at `c78c33b48`
   on `fca76e14b` (7 files +80/-4; reviewer accept, `MEMORY-VERDICT-A-2026-12-16.md`),
@@ -121,7 +124,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state (2026-12-16 05:29):** harness `main` clean/pushed after this
+- **Git/state (2026-12-16 05:48):** harness `main` clean/pushed after this
   handoff/docs commit (earlier today: task2 `c18fee5bc`, docs/task7
   `d03728881`, GTT harness `d91b0c70f`, server `--lv` `a38025629`, iter19
   docs/evidence `4d09846b6`, Patch A verdict `637533eda`; older state in
@@ -301,15 +304,14 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 ## Next move — after 2026-12-16 early block (05:30)
 
-- **At 09:30 block start:** run D2 full 128K prompt fill first (`run.py server
-  mem128-fill "$BIN/llama-server" --np 1 --ctx 131072 --pp 125500 --tg 8
-  --reps 1 --gtt-trace --hold-s 10 --lv 4`, ~8–10 min; use current worktree
-  binary; gate default off) to confirm full-mask residency/peak. Then either
-  implement/test Patch B (adopt PR #33992 arm + env gate; memory plan already
-  has prior art) or do task 6 gate-on KLD table now that run.py env inheritance
-  is fixed and streaming perplexity is on `tools/kld-stream` (`run.py k/logits
-  --ub`). Patch A is ready for tester/owner review; do not add to series until
-  owner accepts the capacity exception.
+- **At 09:30 block start:** D1/D2/D3 memory diagnostics are complete; review
+  whether to test Patch B (adopt PR #33992 arm + env gate; memory plan has
+  prior art; note D2 shows no separate mask GTT spike so B's case is
+  speed/row-list rather than capacity) or run task 6 gate-on KLD table now that
+  run.py env inheritance is fixed and streaming perplexity is on
+  `tools/kld-stream` (`run.py k/logits --ub`), then serving §4. Patch A is
+  measured and ready for owner capacity-exception confirmation; do not add to
+  series until owner accepts.
 - **Remaining backlog:** serving §4 (`-kvu` matrix + Gemma4 E4B), gate-on KLD
   table §6, upstreamables §8 (clamping audit first), model experiments §9, misc
   §10 (iter18 BF16 deferred by owner until manual override).
