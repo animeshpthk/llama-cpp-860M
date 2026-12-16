@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 10:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 11:07**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,7 +24,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 10:45 IST
+## Compaction block — 2026-12-16 11:07 IST
 
 - **Task 5 Patch B (PR #33992 HIP kv_rows) — numeric reject, branch deleted.**
   Fetched upstream PR `4fa283ed4` (+81/-55, 2 files); branch
@@ -328,6 +328,15 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 ## Next move — after 2026-12-16 09:30 block (10:45)
 
+- **Streaming perplexity upstream setup (owner-requested 11:00):** branch
+  `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity` based on
+  current `ggml-org/llama.cpp` master `3f4c934b9`, single commit `4e86887af`
+  (`tools/perplexity/perplexity.cpp` sha identical to verified `fca76e14b`),
+  upstream `skills/code-review/SKILL.md` self-review no blocking findings;
+  private draft PR body `/tmp/opencode/pr-perplexity-body.md`; **waiting for
+  owner approval before any upstream push/PR**. Chunk sweep evidence appended
+  to `TOOL-PERFLEXITY-STREAM-2026-12-16.md` (old==new at chunks 1/2/4 ub64;
+  KLD control floor at all chunk counts; absolute PPL varies with shapes).
 - **At 15:30 block start:** Patch A rejected by owner and dropped (worktree
   restored to `tools/kld-stream` `fca76e14b`); Patch B is closed numerically
   (do not retune); D2 shows no separate mask GTT spike so Patch C is closed.

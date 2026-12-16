@@ -82,3 +82,67 @@ same-build q8_0 pair, run `run.py suite task2-envfix --plan ... --only logits,pa
 - `bench/tools/check_docs.py` (task 7): README vs BENCHMARKS headline tables,
   quality/A1b rows, base commit and payload list vs series/manifest/STACK; also
   docs drift cleanups committed separately (`d03728881`).
+
+## Chunk-size and old/new sweep (2026-12-16 10:55–11:04, tester, gpu-first)
+
+Fixed `-c 512 --kv q8_0 --dev ROCm0`; old = pre-streaming
+`libllama-perplexity-impl.so` via `LD_LIBRARY_PATH=/tmp/opencode/iter16-prestream-bin:...`
+as in task2 runs; new = `tools/kld-stream` `fca76e14b` build.
+
+### PPL fixed ub64, chunks 1/2/4 (old vs new)
+
+| chunks | old | new | progression |
+|---:|---:|---:|---|
+| 1 | 4.0042 ± 0.58653 | 4.0042 ± 0.58653 | `[1]4.0042` |
+| 2 | 4.5767 ± 0.47678 | 4.5767 ± 0.47678 | `[1]4.0042,[2]4.5767` |
+| 4 | 6.0579 ± 0.48540 | 6.0579 ± 0.48540 | `[1]4.0042,[2]4.5767,[3]5.4255,[4]6.0579` |
+
+Old/new full-log diff only in non-numeric timing lines. Tags
+`memC-ppl-ub64-c{1,2,4}-{old,new}`.
+
+### PPL fixed ub512 (non-streaming path), chunks 1/2/4 (new)
+
+| chunks | PPL | progression |
+|---:|---:|---|
+| 1 | 4.0692 ± 0.60191 | `[1]4.0692` |
+| 2 | 4.6176 ± 0.48336 | `[1]4.0697,[2]4.6176` |
+| 4 | 5.9506 ± 0.47349 | `[1]4.1074,[2]4.5722,[3]5.3395,[4]5.9506` |
+
+Tags `memC-ppl-ub512-c{1,2,4}`. Absolute PPL changes with chunk count and
+ubatch size (different corpus windows / batch paths), so shapes must be
+compared like-for-like; streaming itself does not shift values relative to
+the pre-change binary at any fixed shape.
+
+### Same-binary KLD fixed ub64, chunks 1/2/4 (new)
+
+| chunks | mean KLD | max | top-p | base logits bytes |
+|---:|---:|---:|---:|---:|
+| 1 | -0.000001 ± 0.000001 | 0.000055 | 100.000 % | 126,647,308 |
+| 2 | -0.000000 ± 0.000001 | 0.000055 | 100.000 % | 253,294,596 |
+| 4 | -0.000000 ± 0.000000 | 0.000055 | 100.000 % | 506,589,172 |
+
+Tags `memC-kld-ub64-c{1,2,4}`. Control floor holds at every chunk count.
+
+## Upstream PR setup (2026-12-16, owner-requested)
+
+- Base frozen: current `ggml-org/llama.cpp` `master`
+  `3f4c934b9534bc311f8cc3ed8259e6c58455ac91` (`tools/perplexity/perplexity.cpp`
+  unchanged since our old base `330962f16d`). Branch `pr/perplexity-stream`
+  in `/tmp/opencode/llama-pr-perplexity` (worktree off `llama-fork-dual`),
+  single commit `4e86887af` (`perplexity : stream log-softmax per batch`,
+  `Assisted-by: DeepSeek V4.1 Flash`, no issue/PR numbers), 1 file +87/-49.
+  `tools/perplexity/perplexity.cpp` sha256 `24314ff7...` is identical to
+  verified `fca76e14b` (so old/new equality and KLD controls above apply);
+  CPU-only `llama-perplexity` build completed (see build log).
+- Llama.cpp `skills/code-review/SKILL.md` run read-only in self-review mode
+  on `3f4c934b9..4e86887af` (General + Tests + Security): **no blocking
+  findings**. Will-slow-review items are addressed by the evidence above and
+  the draft PR body: full PPL/KLD commands/output, logits round-trip, chunk
+  sweep, no automated repo test (no tool-test harness/model fixture; CI only
+  smoke-runs PPL at `-c 1024 -b 512`); no duplicate open PR/issue found.
+  Non-blocking notes: optional hoist of KLD row-buffer size, duplicated
+  worker fanout snippet, `n_seq_batch` vs `n_seq` comment wording, and
+  first-pass timing/ETA now includes per-batch log-softmax/KLD work.
+- Private draft PR description: `/tmp/opencode/pr-perplexity-body.md`
+  (not committed to repo; not posted; no upstream push/PR without owner
+  approval).

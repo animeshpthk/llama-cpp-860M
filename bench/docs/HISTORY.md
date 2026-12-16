@@ -1604,3 +1604,20 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   to `tools/kld-stream` (`fca76e14b`) and rebuilt; CHECKLIST §5 removed.
   Evidence/verdict updated (`MEMORY-EVIDENCE-2026-12-16.md`,
   `MEMORY-VERDICT-A-2026-12-16.md`).
+
+## 2026-12-16 — Streaming perplexity upstream prep (owner-requested)
+
+- Chunk-size/equivalence sweep (tester): public `-c 512 --kv q8_0 --dev ROCm0`:
+  old pre-streaming vs new `tools/kld-stream` PPL identical at `--ub 64` for
+  `--chunks 1/2/4` (4.0042 / 4.5767 / 6.0579); `--ub 512` non-streaming
+  chunks 1/2/4 = 4.0692 / 4.6176 / 5.9506; same-binary KLD `--ub 64` chunks
+  1/2/4 control floor mean ~0, max 0.000055, top-p 100 %. Absolute PPL changes
+  with chunk/ubatch shape, so shapes must be compared like-for-like.
+- PR setup: branch `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity`
+  off current upstream master `3f4c934b9`, commit `4e86887af` (1 file
+  `tools/perplexity/perplexity.cpp`, sha matches verified `fca76e14b`),
+  `Assisted-by` trailer, no issue/PR numbers; upstream code-review skill run
+  in self-review (no blocking findings; evidence/nits documented in
+  `TOOL-PERFLEXITY-STREAM-2026-12-16.md`); private PR draft
+  `/tmp/opencode/pr-perplexity-body.md`; no upstream push/PR yet (owner
+  approval required).
