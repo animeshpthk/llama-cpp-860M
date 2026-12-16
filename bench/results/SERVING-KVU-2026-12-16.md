@@ -84,3 +84,22 @@ was added and the four arms rerun as above.
 Caveat: `tuned.service` is down (previous OOM); sysfs `gpu-first` values
 (`platform_profile=performance`, `boost=1`, max 3500000 kHz) were verified
 unchanged before/after. `llama-swap` remained healthy and no other GPU job ran.
+
+## Single-stream reference (`np=1`)
+
+Matching-shape reference (`serv4-gemma-ie-np1-distinct`, same binary/model,
+`--np 1 --ctx 16384 --pp 512 --tg 128 --reps 3 --kv q8_0 --dev ROCm0
+--cache-prompt --ignore-eos --prefix distinct`, shipped gates fixed on):
+
+- `rc=0`, summary `28.44 ± 2.17 t/s` (includes cold rep 1 prompt time);
+- decode-only `predicted_per_second`: **29.80 / 30.07 / 29.95 t/s** over reps
+  1–3 (~30 t/s steady); prompt tokens 418 cold, then 5 with `cache_n=413`;
+  cold prompt eval ~664 ms (629.6 t/s), warm prompt eval ~73–76 ms;
+  request wall **4.93 s cold / 4.30–4.32 s warm**.
+
+Comparison with the 4-stream matrix (`np=4`, per-stream decode ~22.1–23.1 t/s,
+aggregate 88.9–92.5 t/s): 4 concurrent streams give **~3.0–3.1× the
+single-stream aggregate decode**, while each stream runs at **~74–77 % of the
+single-stream rate (~23–26 % slower per stream)**; warm per-request wall rises
+from 4.30–4.32 s to 5.65–6.02 s for distinct/kvu0-shared (`7.07 s` kvu1
+shared partial-cache case). Raw run: `$BENCH_ROOT/results/runs/serv4-gemma-ie-np1-distinct/`.
