@@ -21,14 +21,14 @@ Plan: `bench/results/TUNING-PLAN-iter20.md`. Evidence:
 `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `bench/results/GEMMA4-SWA-UB-2026-12-16.md`.
 
-- [ ] **1. Exact masked-block skipping — CURRENT.**
-      - Per-tile `KV_min` + `KV_max` mask bounds in tile/MMA/vec kernels;
-        skip leading/trailing all-`-inf` `FATTN_KQ_STRIDE` blocks.
-      - Enable `scan_mask` at `Q->ne[1]=512` (production prefill); keep
-        decode and sparse-index semantics untouched.
-      - Exact gate: mask-boundary/all-masked/padded-tail/wrapped-cache tests
-        + same-binary KLD/PPL; profile shallow/deep to prove SWA/full kernel
-        work drop with no decode or deep regression.
+- [ ] **1. Exact masked-block skipping — TESTED; awaiting OWNER DECISION.**
+      - Evidence `bench/results/TUNING-EVIDENCE-iter20.md`: phase-1
+        correctness/KLD/speed/`-ub` 256–4096 sweep/traces complete; mechanism
+        exact and removes work, but primary d0 gain is below the 2 % speed bar.
+      - Phase 2 deep 64K/128K + `tg128` no-regression was not run.
+      - Decision: reject/no-ship and move to #2, or waive the 2 % bar and run
+        phase 2 before accept. Implementation is on `llama-iter20` branch
+        `iter20-fa-mask-bounds` at `0b3736cf2` (default-off env gate).
 - [ ] **2. Deep full-attention head_dim=512 — next.**
       - Evaluate enabling the existing RDNA WMMA path for eligible prefill
         (currently gated >256; RDNA configs exist).
