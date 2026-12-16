@@ -33,7 +33,7 @@ bench/run.py p      TAG BIN DEPTH [--tg N] # rocprofv3 trace + bins (<= 16K; --t
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
-bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt]
+bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos]
                                     # multi-stream server: N concurrent requests per rep
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
@@ -42,7 +42,8 @@ bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shar
 `server` runs a private `llama-server` on a free loopback port (`-np N`,
 optional `--kv-unified`, `--cache-reuse N`), sends `--np` concurrent
 `/completion` requests per rep (prompt ~`--pp` tokens, `n_predict --tg`,
-`temperature 0`, `cache_prompt` from `--cache-prompt`, default off), and writes
+`temperature 0`, `cache_prompt` from `--cache-prompt`, default off,
+`ignore_eos` from `--ignore-eos` to force `--tg` tokens per stream), and writes
 `server-<shape>-<stamp>.jsonl` (full per-request timings and client wall) plus a
 `summary.tsv` row: `value` = mean aggregate decode t/s (`sum(predicted_n)/round
 wall`), `sd` = spread of that value across reps, and the note carries aggregate

@@ -1266,7 +1266,7 @@ def cmd_server(args) -> None:
     a prompt of roughly `--pp` tokens (distinct streams get distinct rotated text
     of the same character length; `--prefix shared` gives every stream identical
     text) and `n_predict = --tg`, `temperature 0`, `top_k 1`, `seed 1`,
-    `cache_prompt = --cache-prompt`.
+    `cache_prompt = --cache-prompt`, `ignore_eos = --ignore-eos`.
 
     Per request we record the response `timings` (prompt_n, prompt_ms,
     prompt_per_second, predicted_n, predicted_ms, predicted_per_second, cache_n)
@@ -1384,6 +1384,7 @@ def cmd_server(args) -> None:
                         "top_k": 1,
                         "seed": 1,
                         "cache_prompt": args.cache_prompt,
+                        "ignore_eos": args.ignore_eos,
                     }
                 ).encode(),
                 headers={"Content-Type": "application/json"},
@@ -1481,7 +1482,8 @@ def cmd_server(args) -> None:
     )
     flags = (
         f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
-        f"cache_prompt={int(args.cache_prompt)} prefix={args.prefix} "
+        f"cache_prompt={int(args.cache_prompt)} ignore_eos={int(args.ignore_eos)} "
+        f"prefix={args.prefix} "
         f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
         + (f" {gtt.note()}" if gtt is not None else "")
         + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
@@ -1763,6 +1765,11 @@ def main() -> None:
         "--cache-prompt",
         action="store_true",
         help="send cache_prompt=true in each request (default false)",
+    )
+    sv.add_argument(
+        "--ignore-eos",
+        action="store_true",
+        help="send ignore_eos=true so every stream generates --tg tokens",
     )
     sv.add_argument("--host", action="store_true", help="no ROCm: run the binary directly")
     sv.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
