@@ -14,6 +14,15 @@ sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 
 ## Current tasks — priority order
 
+- [ ] **Streaming perplexity upstream PR/issue — prepared, owner approval
+      required before opening.** Worktree `/tmp/opencode/llama-pr-perplexity`,
+      branch `pr/perplexity-stream` at `1dc57773b` on current master
+      `3f4c934b9`; code-review skill clean (no blocking/will-slow); private
+      drafts `/tmp/opencode/pr-perplexity-body.md` and
+      `/tmp/opencode/pr-perplexity-issue.md`; real `num_batches=2` streaming
+      tests (`memD-*`) pass old==new PPL, byte-identical logits, KLD floor.
+      No upstream push/PR/issue yet.
+
 ## Backlog — lower priority (priority order)
 
 ### 4. Multi-stream serving

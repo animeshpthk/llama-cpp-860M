@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 11:07**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 11:26**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,9 +24,33 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 11:07 IST
+## Compaction block — 2026-12-16 11:26 IST
 
-- **Task 5 Patch B (PR #33992 HIP kv_rows) — numeric reject, branch deleted.**
+- **Streaming perplexity upstream PR setup + verification correction.**
+  Branch `pr/perplexity-stream` in `/tmp/opencode/llama-pr-perplexity` based on
+  current `ggml-org/llama.cpp` master `3f4c934b9534bc311f8cc3ed8259e6c58455ac91`;
+  single commit `1dc57773b` (`perplexity : stream log-softmax per batch`,
+  only `tools/perplexity/perplexity.cpp`, +88/-50; `Assisted-by: DeepSeek
+  V4.1 Flash`; no issue/PR numbers; CPU build rc 0). Upstream
+  `skills/code-review/SKILL.md` self-review run twice in fresh context
+  (General+Tests+Security): no blocking or will-slow findings after fixing
+  nits (KLD `n_rows_buf` hoist, `n_seq_batch` comments); only optional
+  `seq=0` cleanup remains. Private drafts:
+  `/tmp/opencode/pr-perplexity-body.md` and
+  `/tmp/opencode/pr-perplexity-issue.md`; **no upstream push/PR/issue yet,
+  waiting owner approval**.
+  Key correction: `num_batches` uses `-b` (`n_batch`), not `-ub`; earlier
+  `--ctx 512 --ub 64/1` runs had `num_batches == 1` and exercised the
+  non-streaming path only. Real streaming (`memD-*`, `-c 2304`/`-c 4096`,
+  `--chunks 1 --ub 512`, default `-b 2048` => 2 batches): PPL old==new
+  (7.0939, 8.0882); save-all-logits old/new byte-identical 571,651,084 B
+  sha `3a95dbda...`; same-binary and old-base KLD control floor (mean
+  -0.000009/max 0.000039/top-p 100 %; ctx4096 mean -0.000012/max 0.000004).
+  Optional old logits ctx4096 run was interrupted at 11:20 when
+  `user@1000.service` failed (signal); `llama-swap` restored via
+  `start-llama-swap.sh` supervisor (health 200, supervisor PID alive), user
+  systemd unit inactive until owner login/restart. No jobs running.
+- **Task 5 Patch B (PR #33992 HIP kv_rows) — numeric reject, branch deleted.**- **Task 5 Patch B (PR #33992 HIP kv_rows) — numeric reject, branch deleted.**
   Fetched upstream PR `4fa283ed4` (+81/-55, 2 files); branch
   `iter19-mem-pr33992-kvrows` at `8f9fcda8e` (cherry-pick `e0092a6de` +
   default-off local gate `GGML_HIP_KV_ROWS=1` in `fattn.cu`). Implementer
@@ -357,6 +381,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 |---|---|
 | `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
+| `/tmp/opencode/llama-pr-perplexity` | upstream PR worktree — branch `pr/perplexity-stream` at `1dc57773b` on current master `3f4c934b9`; clean; CPU build rc 0; private drafts `/tmp/opencode/pr-perplexity-{body,issue}.md`; no upstream push/PR |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 
 ## Traps worth carrying into a fresh context
