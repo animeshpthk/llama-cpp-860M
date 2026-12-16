@@ -1682,3 +1682,23 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   always compute integer block sum, added `ne10 % ggml_blck_size` check, and
   added Q8_0 rows/id/fused decode tests. Still unbuilt/unmeasured pending
   owner server idle.
+
+## 2026-12-16 16:10-16:21 — Streaming 16K containment test
+
+- Added diagnostic `BENCH_MEMORY_MAX` scope-cap override (`76627f723`, default
+  27G unchanged for published measurements) and `--batch N` (`-b`) to
+  ppl/logits/k (`134776b68`).
+- First attempt at `BENCH_MEMORY_MAX=8G`, default `-b 2048`, `-c 16384 --ub 512`:
+  stock current base `3f4c934b9` llama-perplexity OOM-killed in its scope
+  (rc=-9, 8G peak), but kernel OOM also killed unrelated
+  `app-trivalent-685573.scope` (collateral; llama-swap stayed healthy).
+  Streaming fork-stream `fca76e14b` completed PPL 4.1109 ± 0.10419 (MAXRSS
+  8,359,396 KiB near cap because llama-context output buffers scale with `-b`).
+- Safe retry at `BENCH_MEMORY_MAX=4G --batch 512` (`-ctx 16384 --chunks 1 --ub 512`,
+  q8_0, ROCm0): streaming rc=0 **PPL 4.1109 ± 0.10419** (82.40 s, 4G journal
+  peak); stock rc=-9 cgroup-killed only in its own transient scope (4G peak),
+  no unrelated unit kills, health OK, GTT back to baseline, no leftover process.
+  Evidence appended to `TOOL-PERFLEXITY-STREAM-2026-12-16.md`.
+- Also `_fq` PR branch minor `cx=nx` fix amended to `a866e028a` (review accepted
+  pre-fix `5a632d826`); build of `5a632d826` succeeded HIP-only rc=0; baseline
+  `3f4c934b9` build succeeded rc=0; rebuild/tests/re-gate pending.

@@ -182,3 +182,46 @@ interrupted by a server restart after writing its file (253,448,192 B) and is
 excluded. Raw tags `memD-ppl-2304-{old,new}`, `memD-ppl-4096-{old,new}`,
 `memD-logits-2304-{old,new}`, `memD-kld-2304-{new,oldbase}`,
 `memD-kld-4096-new`.
+
+## Non-fitting-size containment test (2026-12-16 16:10–16:19, tester)
+
+Purpose: verify that the streaming tool completes a size where the stock
+current-base tool's `n_ctx * n_vocab * 4` logits reservation fails, while
+keeping the failure contained in its own systemd scope. Added harness support:
+`BENCH_MEMORY_MAX` (diagnostic cap override; default 27G) and `--batch N`
+(`-b N`) on `run.py ppl`/`logits`/`k` (`76627f723`, `134776b68`).
+
+Host: `llama-swap.service` active; sysfs `gpu-first` values persisted
+(`performance`, boost 1, `balance_power`, max 3.5 GHz; `tuned` daemon down).
+Binaries: stock current master `3f4c934b9` unpatched
+`/var/home/fine/llama-swap/pr-worktrees/llama-base-3f4c/build/bin/llama-perplexity`
+(sha256 `68eb159e…`); streaming `tools/kld-stream` `fca76e14b`
+`/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual/build/bin/llama-perplexity`
+(sha256 `3c19547b…`; same streaming path as PR commit `1dc57773b`, which
+differs only by the later code-review nits). Shape:
+`--ctx 16384 --chunks 1 --ub 512 --batch 512 --kv q8_0 --dev ROCm0`.
+
+- **First attempt at `BENCH_MEMORY_MAX=8G` with default `-b 2048`** (16:10:50–16:14:13):
+  stock arm was OOM-killed inside `run-p898143-i906747.scope` (rc=-9, 8G
+  memory peak, no PPL line) as expected, but the kernel OOM also killed the
+  unrelated user `app-trivalent-685573.scope` in the same 16:12:33 window
+  (collateral; llama-swap stayed healthy). Streaming arm completed rc=0 with
+  PPL `4.1109 ± 0.10419` (wall 71.57 s; process MAXRSS 8,359,396 KiB, near the
+  8G cap because llama-context output buffers scale with default `-b 2048`).
+  This arm is retained as raw `stream16k-new`; the retry below avoids the
+  near-cap global-pressure condition.
+- **Retry with `BENCH_MEMORY_MAX=4G --batch 512`** (16:16:56–16:19:29):
+  streaming arm **rc=0**, **PPL 4.1109 ± 0.10419** (wall 82.40 s; journal
+  4G memory peak; log `stream16k-b512-new/...`; GTT returned to baseline; no
+  OOM messages; health OK). Stock arm **rc=-9, OOM-killed in its own transient
+  scope only** (`run-p945321-i967505.scope`: "The kernel OOM killer killed some
+  processes in this unit", result `oom-kill`, 4G memory peak; no PPL line;
+  log ends after `calculating perplexity ... batch_size=512`). Journal window
+  checked for unrelated/app scope kills: **none**. `llama-swap` stayed active
+  and `/health` 200; no leftover process; GTT returned from 19.69 GB to
+  baseline 129,933,312 B after exit; sysfs unchanged.
+- Raw tags: `stream16k-new` (8G b2048 streaming), `stream16k-stock` (8G b2048
+  stock, with collateral app-trivalent kill), `stream16k-b512-new`,
+  `stream16k-b512-stock`. Scratch captures `/tmp/opencode/stream16k-test/`.
+  Caveat: arm 2 used the `tools/kld-stream` binary on the fork series base
+  (same streaming code path) rather than rebuilding the PR branch on `3f4c934b9`.

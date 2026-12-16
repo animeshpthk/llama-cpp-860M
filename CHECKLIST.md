@@ -20,8 +20,10 @@ sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
       `3f4c934b9`; code-review skill clean (no blocking/will-slow); private
       drafts `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-body.md` and
       `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-issue.md`; real `num_batches=2` streaming
-      tests (`memD-*`) pass old==new PPL, byte-identical logits, KLD floor.
-      No upstream push/PR/issue yet.
+      tests (`memD-*`) pass old==new PPL, byte-identical logits, KLD floor;
+      guarded 16K test: streaming PPL completes under 4G cap while stock
+      current-base OOM-killed only in its scope (`stream16k-b512-*`, evidence
+      in `TOOL-PERFLEXITY-STREAM-2026-12-16.md`). No upstream push/PR/issue yet.
 
 ## Backlog — lower priority (priority order)
 
@@ -53,6 +55,10 @@ sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 - [ ] **Prepare `_fq` first** (self-contained, largest decode win): strix credit,
       compile-time/shipped-stage gate instead of the 0/1/2/3 env matrix,
       current-base gate-on decode-shaped KLD/PPL + gfx1151 datapoint.
+      Branch `pr/mmvq-fq-rdna35` at `a866e028a` in
+      `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`; review accepted;
+      HIP build of pre-minor-fix `5a632d826` rc=0 and current-base `3f4c934b9`
+      build rc=0; incremental rebuild + tests + re-gate pending.
 - [ ] **A1**: open only after `#32741` lands for RDNA3.5; needs the `61-virtual`
       float-sibling compile check, gate dropped/made compile-time, decode-shaped
       PPL/KLD, check `#30792` overlap.

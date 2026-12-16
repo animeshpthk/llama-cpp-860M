@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 15:42**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 16:21**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,7 +24,32 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 15:42 IST
+## Compaction block — 2026-12-16 16:21 IST
+
+- **Streaming 16K non-fitting-size test DONE (tester, guarded).**
+  `bench/results/TOOL-PERFLEXITY-STREAM-2026-12-16.md` appended. At
+  `--ctx 16384 --chunks 1 --ub 512 --batch 512 --kv q8_0 --dev ROCm0` under
+  `BENCH_MEMORY_MAX=4G`: stock current-base `3f4c934b9` llama-perplexity
+  rc=-9/cgroup OOM-killed in its own scope (4G peak, no unrelated unit kills),
+  streaming `tools/kld-stream` `fca76e14b` rc=0 PPL **4.1109 ± 0.10419**
+  (82.40 s, journal 4G peak). First 8G/default-b2048 attempt: stock OOM-killed
+  its scope but **also collaterally killed user `app-trivalent-685573.scope`**
+  (browser app failed/dead; do not touch/restart unless owner asks);
+  llama-swap stayed healthy. Harness additions pushed (`76627f723`
+  `BENCH_MEMORY_MAX` diagnostic-only cap override; `134776b68` `--batch` option
+  for ppl/logits/k). Caveat: streaming arm used existing fork-stream build
+  (same streaming path; PR branch nits differ only in KLD row buffer/comment).
+  Host: llama-swap active/health OK; tuned daemon still down but sysfs gpu-first
+  values persisted; no jobs running except any active tester.
+- **`_fq` PR branch:** `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq`,
+  branch `pr/mmvq-fq-rdna35` at `a866e028a` (review accepted after fixes +
+  minor cx=nx fix); first HIP-only build of pre-cx-fix `5a632d826` rc=0
+  (`build/bin/{llama-bench,llama-perplexity,test-backend-ops}`). Baseline
+  current-master HIP-only build at `/var/home/fine/llama-swap/pr-worktrees/llama-base-3f4c/build`
+  rc=0. Incremental rebuild of `_fq` branch after `cx=nx` fix, targeted
+  `test-backend-ops`, and current-base decode-shaped PPL/KLD + tg128 A/B still
+  pending tester/owner action.
+
 
 - **15:30 block (non-GPU while owner llama-swap model active).**
   - F16 clamp/overflow audit DONE for all 9 carried patches:
