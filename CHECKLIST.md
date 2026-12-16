@@ -10,9 +10,9 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
 sections 2, 3, 4, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred
 to §10 Misc/look at later until the owner manually overrides. Active work is
-the exact Gemma-4 E4B attention optimization #2 below (iter20 masked-block
-skipping was tested and rejected below the speed bar); approximate work
-reduction is rejected by owner 2026-12-16. Tonight's full benchmarks (§6 gate-on KLD
+the shallow Q4_0 matmul ubatch sensitivity below (iter20 mask-bounds and
+iter21 head_dim-512 WMMA were rejected); approximate work reduction is
+rejected by owner 2026-12-16. Tonight's full benchmarks (§6 gate-on KLD
 table + one `-np` serving row) remain pending. Upstreamables §8 is on the
 backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
@@ -22,19 +22,12 @@ Overnight run plan: `bench/results/OVERNIGHT-PLAN-2026-12-16.md` (owner
 directive through 2026-12-17 06:30 IST: finish iter21, rebase igpu to master,
 Qwen4 + Gemma pp2048/tg128 0/16K/32K/64K/128K, Gemma single/multi-stream,
 all gates/docs).
-Plan: `bench/results/TUNING-PLAN-iter21.md` (item 2). Evidence:
+Evidence:
 `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `bench/results/GEMMA4-SWA-UB-2026-12-16.md`; iter20 rejection:
 `bench/results/TUNING-EVIDENCE-iter20.md`.
 
-- [ ] **2. Deep full-attention head_dim=512 — CURRENT.**
-      - Evaluate enabling the existing RDNA WMMA path for eligible prefill
-        (currently gated >256; RDNA configs exist).
-      - Account for K/V f16 conversion traffic/memory and non-bit-exact MMA
-        numerics (KLD/PPL gate).
-      - Tune/add RDNA Q8_0 tile config for head_dim=512 only if direct tile
-        remains needed; prior art first, generic dispatch/tiling only.
-- [ ] **3. Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch sensitivity — next.**
+- [ ] **3. Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch sensitivity — CURRENT.**
       - Accounting probe found Q4_0 matmul slows as `-ub` grows.
       - Investigate config/occupancy/dispatch per ubatch shape; generic and
         exact; profile shallow with no deep/decode regression.

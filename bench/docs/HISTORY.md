@@ -1893,3 +1893,24 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Owner rejected 2026-12-16. Branch/worktree deleted; KLD base logits and
   /tmp scratch removed; raw logs/traces/summaries kept. Next active target:
   CHECKLIST #2 deep full-attention head_dim=512 WMMA validation (iter21).
+
+
+## 2026-12-16 21:05-21:40 — iter21 head_dim 512 WMMA validation: rejected
+
+- Plan `bench/results/TUNING-PLAN-iter21.md`; implementer branch
+  `iter21-wmma-512` at `27a387044` on `89504443d` (3 files +32/-1; gate
+  `GGML_CUDA_FA_WMMA_512` default off; dispatch Q/K/V 512 even-GQA prefill
+  threshold; device guard permits only D=512/512 total cols 16/32; reuses
+  whole-cache q8_0->f16 conversion; 15 new D=512 tests). Reviewer accepted
+  source diff.
+- Tester Tier 1: `FLASH_ATTN_EXT --test` ROCm0 4561/4561 both gates.
+  Decisive op perf `kv=33280,nb=512` D=512 GQA4 q8_0 off/on/on/off:
+  off 171632.33/169707.00 us/run (mean 170669.67, 1.63 TFLOPS); on
+  310445.00/317287.75 (mean 313866.38, 0.899 TFLOPS) = **+83.9 % slower**
+  (pair1 +80.9 %, pair2 +87.0 %), backend OK no fallback. Matches prior-art
+  issue #30838 RDNA4 direction.
+- Plan decisive gate failed -> **reject/no-ship**; no KLD/Tier2 run. Worktree
+  `llama-iter21`/branch `iter21-wmma-512` deleted; raw runs kept; evidence
+  `bench/results/TUNING-EVIDENCE-iter21.md`. Next target: shallow Q4_0
+  `mul_mat_q` ubatch sensitivity (CHECKLIST active #3). Overnight directive
+  continues (rebase igpu to master + benchmark; see OVERNIGHT-PLAN).

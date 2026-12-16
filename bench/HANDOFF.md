@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 21:20**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 21:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -29,7 +29,10 @@ and `gpu-first` active); **iter20 exact mask-bounds tested and REJECTED by
 owner** (`TUNING-EVIDENCE-iter20.md`: correctness 4583/4583 both gates, KLD
 mean 0/top-p 100 %, exact work removal proven, but d0 +1.01 %/+0.61 % d16K
 < 2 % bar; ub sweep 256-4096 max +1.62 % at ub2048; branch/worktree deleted));
-next active CHECKLIST #2 head_dim=512 WMMA validation); **Task 3 iter19 closed
+iter21 head_dim=512 WMMA validation tested and REJECTED (Tier1 4561/4561 both
+gates, decisive op gate-on 1.84x slower than q8_0 tile; evidence
+TUNING-EVIDENCE-iter21.md; branch/worktree deleted); overnight rebase/benchmark
+in progress); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -44,6 +47,20 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-16 21:45 IST
+
+- **iter21 REJECTED:** `iter21-wmma-512` (`27a387044`) reviewer-accepted;
+  correctness 4561/4561 both gates; op gate `kv=33280,nb=512` gate-on
+  313.9 ms vs gate-off 170.7 ms (+83.9% slower, both orders); plan stopped at
+  Tier1, no KLD/Tier2. Worktree/branch deleted; raw runs kept; evidence
+  `bench/results/TUNING-EVIDENCE-iter21.md`. Next CHECKLIST target:
+  shallow Q4_0 `mul_mat_q` ubatch sensitivity (#3).
+- **Overnight directive now active (deadline 2026-12-17 06:30 IST):** read
+  `bench/results/OVERNIGHT-PLAN-2026-12-16.md`. Next step: fetch upstream
+  master, rebase igpu series/build + matching upstream dual build, then run
+  full pp2048/tg128 0/16K/32K/64K/128K for Qwen4+Gemma, Gemma single/multi
+  server, gates/docs before deadline. No GPU jobs currently; host healthy.
 
 ## Compaction block — 2026-12-16 21:20 IST — OVERNIGHT DIRECTIVE
 
