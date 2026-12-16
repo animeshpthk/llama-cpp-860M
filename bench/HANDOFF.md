@@ -335,8 +335,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   upstream `skills/code-review/SKILL.md` self-review no blocking findings;
   private draft PR body `/tmp/opencode/pr-perplexity-body.md`; **waiting for
   owner approval before any upstream push/PR**. Chunk sweep evidence appended
-  to `TOOL-PERFLEXITY-STREAM-2026-12-16.md` (old==new at chunks 1/2/4 ub64;
-  KLD control floor at all chunk counts; absolute PPL varies with shapes).
+  to `TOOL-PERFLEXITY-STREAM-2026-12-16.md`: correction — `-ub` does not change
+  `num_batches`, so earlier ctx512 ub runs were non-streaming path; real
+  streaming tests `memD-*` at `-c 2304/4096 --chunks 1 --ub 512` (num_batches=2)
+  old==new PPL, byte-identical save-all-logits, KLD control floor old/new base.
 - **At 15:30 block start:** Patch A rejected by owner and dropped (worktree
   restored to `tools/kld-stream` `fca76e14b`); Patch B is closed numerically
   (do not retune); D2 shows no separate mask GTT spike so Patch C is closed.

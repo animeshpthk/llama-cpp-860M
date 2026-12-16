@@ -33,7 +33,7 @@ selected via `LD_LIBRARY_PATH`); new is the rebuilt worktree binary.
 | shape | old | new |
 |---|---|---|
 | `--ctx 512 --chunks 4 --ub 512` (standard) | `[1]4.1074,[2]4.5722,[3]5.3395,[4]5.9506,` / `PPL = 5.9506 +/- 0.47349` | same |
-| `--ctx 512 --chunks 2 --ub 64` (streaming, 8 batches) | `[1]4.0042,[2]4.5767,` / `PPL = 4.5767 +/- 0.47678` | same |
+| `--ctx 512 --chunks 2 --ub 64` (num_batches==1 path) | `[1]4.0042,[2]4.5767,` / `PPL = 4.5767 +/- 0.47678` | same |
 | `--ctx 512 --chunks 1 --ub 1` (streaming, 512 batches) | `[1]4.0502,` / `PPL = 4.0502 +/- 0.59205` | same |
 
 Logs: `$BENCH_ROOT/results/runs/task2-ppl-{std,ub64,ub1}-{old,new}/`.
@@ -129,14 +129,16 @@ Tags `memC-kld-ub64-c{1,2,4}`. Control floor holds at every chunk count.
   `3f4c934b9534bc311f8cc3ed8259e6c58455ac91` (`tools/perplexity/perplexity.cpp`
   unchanged since our old base `330962f16d`). Branch `pr/perplexity-stream`
   in `/tmp/opencode/llama-pr-perplexity` (worktree off `llama-fork-dual`),
-  single commit `4e86887af` (`perplexity : stream log-softmax per batch`,
+  single commit `1dc57773b` (`perplexity : stream log-softmax per batch`,
   `Assisted-by: DeepSeek V4.1 Flash`, no issue/PR numbers), 1 file +87/-49.
-  `tools/perplexity/perplexity.cpp` sha256 `24314ff7...` is identical to
-  verified `fca76e14b` (so old/new equality and KLD controls above apply);
-  CPU-only `llama-perplexity` build completed (see build log).
+  After the first review, optional nits were fixed in the same commit
+  (hoisted KLD `n_rows_buf` size, `n_seq_batch` comments); CPU-only
+  `llama-perplexity` build completed rc 0. Real streaming-path evidence is in
+  the correction section above (`memD-*`, real `num_batches=2`).
 - Llama.cpp `skills/code-review/SKILL.md` run read-only in self-review mode
-  on `3f4c934b9..4e86887af` (General + Tests + Security): **no blocking
-  findings**. Will-slow-review items are addressed by the evidence above and
+  twice (fresh context; final on `3f4c934b9..1dc57773b`, General + Tests +
+  Security): **no blocking or will-slow findings**; only optional `seq=0`
+  cleanup nit left. Will-slow-review items are addressed by the evidence above and
   the draft PR body: full PPL/KLD commands/output, logits round-trip, chunk
   sweep, no automated repo test (no tool-test harness/model fixture; CI only
   smoke-runs PPL at `-c 1024 -b 512`); no duplicate open PR/issue found.
@@ -146,3 +148,37 @@ Tags `memC-kld-ub64-c{1,2,4}`. Control floor holds at every chunk count.
 - Private draft PR description: `/tmp/opencode/pr-perplexity-body.md`
   (not committed to repo; not posted; no upstream push/PR without owner
   approval).
+
+
+## Correction and real streaming-path verification (2026-12-16 11:10)
+
+`num_batches` in `llama-perplexity` is computed from `-b` (`params.n_batch`), not
+from `-ub` (`params.n_ubatch`). With default `-b 2048` and `-c 512`, all the
+`--ub 64` and `--ub 1` runs above had `batch_size=2048`, `num_batches == 1`,
+and therefore exercised only the old non-streaming path (`num_batches == 1`
+code branch). They verify unchanged behavior of that branch, not the new
+streaming branch.
+
+Real streaming requires `n_batch < n_ctx`: either pass an explicit smaller
+`-b`, or use a context larger than the default `-b 2048` (for example
+`-c 2304 --chunks 1 --ub 512` or `-c 4096 --chunks 1 --ub 512`, both giving
+`num_batches == 2`, the former with a partial second batch). Dedicated
+old-vs-new PPL, save-all-logits byte comparison, and KLD tests (`memD-*`) were
+run on those shapes (tester, 11:11-11:21 IST, `gpu-first`):
+
+| shape (all `--chunks 1 --ub 512`) | old | new | notes |
+|---|---:|---:|---|
+| `-c 2304` PPL (batch 2048, 2 batches, partial 2nd) | 7.0939 ± 0.53335 | 7.0939 ± 0.53335 | old == new |
+| `-c 4096` PPL (batch 2048, 2 full batches) | 8.0882 ± 0.46536 | 8.0882 ± 0.46536 | old == new |
+
+`--save-all-logits` at `-c 2304 --chunks 1 --ub 512`: old and new files both
+571,651,084 bytes, `cmp` rc 0, sha256
+`3a95dbdac8e8a475f61f5c47e172b57d25d69ed9dc019f50e6cc7b9fae6f6763`.
+Same-binary KLD at `-c 2304`: mean **-0.000009 ± 0.000000**, max **0.000039**,
+top-p **100.000 %**; reading the old-format save-all-logits file (`--base-kld`
+old `.bin`) gave identical stats. `-c 4096` same-binary KLD: mean -0.000012,
+max 0.000004, top-p 100.000 %. An optional old logits run at `-c 4096` was
+interrupted by a server restart after writing its file (253,448,192 B) and is
+excluded. Raw tags `memD-ppl-2304-{old,new}`, `memD-ppl-4096-{old,new}`,
+`memD-logits-2304-{old,new}`, `memD-kld-2304-{new,oldbase}`,
+`memD-kld-4096-new`.

@@ -1621,3 +1621,8 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `TOOL-PERFLEXITY-STREAM-2026-12-16.md`); private PR draft
   `/tmp/opencode/pr-perplexity-body.md`; no upstream push/PR yet (owner
   approval required).
+
+## 2026-12-16 11:21 — Streaming verification correction + PR tip update
+
+- **Correction:** `num_batches` in `llama-perplexity` comes from `-b` (`n_batch`), not `-ub`; with default `-b 2048` and `-c 512`, the earlier `--ub 64/1` runs had `num_batches == 1` and exercised only the non-streaming branch. Real streaming-path tests (`memD-*`) at `-c 2304 --chunks 1 --ub 512` (2 batches, partial second) and `-c 4096 --chunks 1 --ub 512` (2 full batches): PPL old == new (7.0939 and 8.0882), save-all-logits old/new `cmp` 0 byte-identical 571,651,084 B sha `3a95dbda...`, same-binary and old-base KLD control floor (mean -0.000009/max 0.000039/top-p 100 %; ctx4096 mean -0.000012/max 0.000004). Optional old logits ctx4096 run interrupted by server restart after file write; excluded.
+- **PR tip:** code-review nits fixed; commit `1dc57773b`; fresh-context rerun of `skills/code-review/SKILL.md` no blocking / no will-slow findings (only optional `seq=0` clean nit); evidence/PR/issue drafts updated (`/tmp/opencode/pr-perplexity-{body,issue}.md`), new harness docs commit.
