@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 10:40**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 10:45**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -11,11 +11,12 @@ pair env inheritance + streaming per-batch log-softmax in `tools/kld-stream`);
 **Task 7 doc-drift checker DONE** (`check_docs.py`); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
-retention; Patch A mmproj compute release measured -250.0 MiB plateau, bit-exact,
-kept experimental default-off pending owner capacity-exception confirmation);
-**Patch B (PR #33992 HIP kv_rows arm) tested and numerically rejected** (KLD
-mean 0.015634 / max 0.635719 / top-p 93.405 %, PPL 12K 4.7690 vs 4.7654;
-branch deleted, worktree restored); Task 0 closed null; A1b accepted, replay CI
+retention; Patch A mmproj compute release rejected by owner — plateau-only
+saving does not drop peak allocation and image load slightly slower; branch
+deleted, worktree restored to `tools/kld-stream`); **Patch B (PR #33992 HIP
+kv_rows arm) tested and numerically rejected** (KLD mean 0.015634 / max
+0.635719 / top-p 93.405 %, PPL 12K 4.7690 vs 4.7654; branch deleted); Task 0
+closed null; A1b accepted, replay CI
 green, charts linear/zero-origin, docs audit applied; no benchmark/build job
 running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `BENCHMARKS.md` numbers, `bench/docs/STACK.md` patches,
@@ -23,7 +24,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 10:40 IST
+## Compaction block — 2026-12-16 10:45 IST
 
 - **Task 5 Patch B (PR #33992 HIP kv_rows) — numeric reject, branch deleted.**
   Fetched upstream PR `4fa283ed4` (+81/-55, 2 files); branch
@@ -39,9 +40,8 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   on **4.7654**. Far above control floor → numeric reject; no Tier 2 speed
   runs; gate-off logs show pre-existing not-supported warning, gate-on shows
   no warning and strong numeric shift. Evidence in
-  `MEMORY-EVIDENCE-2026-12-16.md`. Worktree restored to
-  `iter19-mem-mmproj-release` (`c78c33b48`) and rebuilt; `llama-fork-dual`
-  measured branch is Patch A again (gate default off). Patch C closed with
+  `MEMORY-EVIDENCE-2026-12-16.md`. Worktree restored to `tools/kld-stream`
+  (`fca76e14b`) and rebuilt after owner declined Patch A. Patch C closed with
   the memory plan (D2 shows no separate mask spike).
 - **iter19 Task 3 — closed no-win at 16K headline; default change dropped.**
   Plan/implement/verdict/evidence `TUNING-{PLAN,IMPLEMENT,VERDICT,EVIDENCE}-iter19.md`.
@@ -69,8 +69,10 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   D1 load/2K peak, compute buffer still 571.20; no multi-hundred-MiB mask
   spike beyond the reserved compute buffer; no ROCm errors/OOM. SERVER_CPT=4.5
   under-estimates SHARED_TEXT (~5.46 chars/token).
-- **Task 5 Patch A mmproj compute release — measured pass, experimental
-  default-off pending owner.** Branch `iter19-mem-mmproj-release` at `c78c33b48`
+- **Task 5 Patch A mmproj compute release — owner rejected, dropped.**
+  Owner decision 2026-12-16: plateau-only saving does not drop peak allocation
+  and makes image loading slightly slower; capacity exception declined. Branch
+  `iter19-mem-mmproj-release` at `c78c33b48`
   on `fca76e14b` (7 files +80/-4; reviewer accept, `MEMORY-VERDICT-A-2026-12-16.md`),
   gate `MTMD_RELEASE_COMPUTE=1` (unset/0 off). Adds
   `ggml_gallocr_free_buffers` + `ggml_backend_sched_free_compute_buffers`,
@@ -81,9 +83,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   drop **250.0 MiB** clean rounds (21044.7->20794.7; A/A null 0). Hot encode
   mean +0.38 %/median +0.32 % (flat); total_ms mean +1.47 %/median +2.04 % at
   the 2 % line driven by prompt-eval drift (null A/A +1.24/-0.66 %, rep spread
-  ~5 %); cold encode -5.8 %. Keep default off, not in series/manifest/STACK
-  until owner accepts capacity exception (re-reserve not literally strictly
-  removes work).
+  ~5 %); cold encode -5.8 %. **Dropped 2026-12-16 by owner** (peak allocation
+  unchanged; image load slightly slower); branch deleted, not in
+  series/manifest/STACK/upstream.
 - **Task 2 quality infrastructure DONE (2026-12-16 early).** `bench/run.py`:
   `merge_env` makes KLD suite pairs/quality runs inherit each build's gate env
   on base/test with pair-env overrides; `logits`/`k` gained `--ub`. Verified
@@ -145,18 +147,17 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   flat; Vulkan probe logs not supported/disabled. Op: raw gather 21.22 µs
   (74.1 GB/s), q8_0 indexer 13.82 vs F32 27.84 µs. Test-only `89504443d`
   deduped perf registrations; production commits `699cb10cf` + `4245fa2a5`.
-- **Git/state (2026-12-16 10:40):** harness `main` clean/pushed after this
+- **Git/state (2026-12-16 10:45):** harness `main` clean/pushed after this
   handoff/docs commit (earlier today: task2 `c18fee5bc`, docs/task7
   `d03728881`, GTT harness `d91b0c70f`, server `--lv` `a38025629`, iter19
   docs/evidence `4d09846b6`, Patch A verdict `637533eda`, Patch B verdict
-  `68860d862`, D2 evidence `e2c915a36`; older state in HISTORY). Measured
-  worktree `llama-fork-dual` is on branch `iter19-mem-mmproj-release` at
-  `c78c33b48` (clean; build/bin rebuilt after Patch B rejection; Patch A
-  default off) with `tools/kld-stream` at `fca76e14b` (streaming perplexity)
-  and baseline `iter16-a1b` `89504443d`; rejected branches
-  `iter19-fa-sparse-prefill` and `iter19-mem-pr33992-kvrows` deleted;
-  `iter18-bf16-mmproj` at `784d22660` preserved; `llama-upstream-dual` clean
-  `330962f16d`. `/var/home/fine/llama-swap/config/config.yaml` and
+  `68860d862`, D2 evidence `e2c915a36`, Patch B reject `fa89efe80`; older
+  state in HISTORY). Measured worktree `llama-fork-dual` is on branch
+  `tools/kld-stream` at `fca76e14b` (clean; build/bin rebuilt after owner
+  dropped Patch A) on baseline `iter16-a1b` `89504443d`; rejected branches
+  `iter19-fa-sparse-prefill`, `iter19-mem-pr33992-kvrows` and
+  `iter19-mem-mmproj-release` deleted; `iter18-bf16-mmproj` at `784d22660`
+  preserved; `llama-upstream-dual` clean `330962f16d`. `/var/home/fine/llama-swap/config/config.yaml` and
   `llama-slot-wrapper.sh` carry the Task 1 machine-local fixes (originals in
   `/tmp/opencode/*.pre-task1`); `llama-swap.service` active via systemd (health
   OK, no model loaded); bundle `libmtmd.so.1` removed. No bench/build/jobs
@@ -252,12 +253,11 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   needs planner/prior-art then paired 16K+64K. Evidence
   `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`.
 - **Next (CHECKLIST):** task 2/3/7 DONE; task 1 deferred to §10 until owner
-  override; task 5 diagnostics DONE, Patch A measured pending owner
-  capacity-exception confirmation, Patch B (#33992 HIP kv_rows) numerically
-  rejected and branch deleted; Patch C closed (D2 no separate mask spike).
-  Next actionable: owner decision on Patch A, then gate-on KLD table §6,
-  serving §4, upstreamables §8. Run approved measurement matrices through the
-  **tester subagent** only; never call `vision_describe_image`.
+  override; task 5 diagnostics DONE, Patch A rejected by owner and dropped,
+  Patch B (#33992 HIP kv_rows) numerically rejected and branch deleted;
+  Patch C closed (D2 no separate mask spike). Next actionable: gate-on KLD
+  table §6, serving §4, upstreamables §8. Run approved measurement matrices
+  through the **tester subagent** only; never call `vision_describe_image`.
 
 ## Where we are
 
@@ -326,17 +326,16 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   overnight order complete. Top of plan: prepare `_fq` first, A1 after #32741,
   GDN chunk third; do-not-push list covers the external-author patches.
 
-## Next move — after 2026-12-16 09:30 block (10:40)
+## Next move — after 2026-12-16 09:30 block (10:45)
 
-- **At 15:30 block start:** Patch B is closed numerically (do not retune); D2
-  shows no separate mask GTT spike so Patch C has no capacity premise. Patch A
-  is measured and ready for owner capacity-exception confirmation (keep
-  default-off branch `iter19-mem-mmproj-release`; do not add to series until
-  owner accepts). Next actionable: task 6 gate-on KLD table now that run.py
-  env inheritance is fixed and streaming perplexity is on `tools/kld-stream`
-  (`run.py k/logits --ub`), then serving §4 (`-kvu` matrix + Gemma4 E4B load
-  check), upstreamables §8 (clamping audit first), model experiments §9, misc
-  §10 (iter18 BF16 deferred by owner until manual override).
+- **At 15:30 block start:** Patch A rejected by owner and dropped (worktree
+  restored to `tools/kld-stream` `fca76e14b`); Patch B is closed numerically
+  (do not retune); D2 shows no separate mask GTT spike so Patch C is closed.
+  Next actionable: task 6 gate-on KLD table now that run.py env inheritance is
+  fixed and streaming perplexity is on `tools/kld-stream` (`run.py k/logits
+  --ub`), then serving §4 (`-kvu` matrix + Gemma4 E4B load check),
+  upstreamables §8 (clamping audit first), model experiments §9, misc §10
+  (iter18 BF16 deferred by owner until manual override).
 - **Bench refresh:** published `cfg1215r5` is pre-A1b baseline; next
   `run.py suite` refresh measures the 3-gate shipped config and updates
   `BENCHMARKS.md`, `README.md` headline and charts (fresh `--suffix`).
@@ -345,7 +344,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
 | tree | role |
 |---|---|
-| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `iter19-mem-mmproj-release` at `c78c33b48` on `fca76e14b` (`tools/kld-stream`, streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after Patch B rejection; Patch A gate default off; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
+| `$BENCH_SRC/llama-fork-dual` | **the measured build** — branch `tools/kld-stream` at `fca76e14b` (tool-only streaming log-softmax) on `iter16-a1b` `89504443d`; clean; build/bin rebuilt after owner dropped Patch A; baseline `iter16-a1b` `89504443d`, `bb24a6211` baseline commit; iter18 experimental branch preserved |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference — clean detached `330962f16d`, `libggml-hip.so` `c60d5840…a67808e` (2026-12-14 23:31) |
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` — source of `_fq` and chunked GDN |
 

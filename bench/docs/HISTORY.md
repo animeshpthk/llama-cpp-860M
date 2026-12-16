@@ -1546,10 +1546,13 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   median +0.32 % (mixed signs); hot total_ms mean +1.47 % / median +2.04 % at
   the pre-registered 2 % boundary, driven by prompt-eval drift (null A/A
   round means +1.24/-0.66 %, per-rep spread ~5 %); cold encode -5.8 %.
-  Disposition: bit-exact + 250 MiB idle return proven; keep Patch A
+  Disposition: bit-exact + 250 MiB idle return proven; kept
   experimental/default-off pending owner confirmation of the capacity
   exception (re-reserve means not literally "strictly removes work"); not in
-  series/manifest/STACK/upstream. Evidence
+  series/manifest/STACK/upstream. **Owner decision 2026-12-16: rejected and
+  dropped** — does not drop peak allocation and makes image loading slightly
+  slower; branch `iter19-mem-mmproj-release` deleted, worktree restored to
+  `tools/kld-stream` (`fca76e14b`) and rebuilt. Evidence
   `bench/results/MEMORY-EVIDENCE-2026-12-16.md`; plan/implement/verdict
   alongside.
 - **D2 full 128K prompt fill:** `mem128-fill` (`--pp 125500` -> 103,492 actual
@@ -1586,7 +1589,18 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   strongly (enabled INFO line is not emitted at perplexity default verbosity).
 - **Outcome:** far above the same-binary control floor -> **numeric reject**;
   no Tier 2 speed runs per pre-registered stop rule; not added to
-  series/manifest/STACK/suite/BENCHMARKS. Branch deleted, worktree restored to
-  `iter19-mem-mmproj-release` (`c78c33b48`) and rebuilt. Patch C closed with
-  the memory plan (D2 shows no separate mask GTT spike). Evidence appended to
-  `bench/results/MEMORY-EVIDENCE-2026-12-16.md`; raw runs `memB-*`.
+  series/manifest/STACK/suite/BENCHMARKS. Branch deleted; worktree restored to
+  `tools/kld-stream` (`fca76e14b`) and rebuilt after the Patch A decision
+  below. Patch C closed with the memory plan (D2 shows no separate mask GTT
+  spike). Evidence appended to `bench/results/MEMORY-EVIDENCE-2026-12-16.md`;
+  raw runs `memB-*`.
+
+## 2026-12-16 — Owner decision: Patch A (mmproj compute release) rejected/dropped
+
+- Owner declined the capacity exception for Patch A: the release only lowers
+  the post-encode idle plateau and **does not drop peak allocation**, and makes
+  image loading slightly slower (+2.04 % median total_ms). Patch A is dropped.
+  Branch `iter19-mem-mmproj-release` (`c78c33b48`) deleted; worktree restored
+  to `tools/kld-stream` (`fca76e14b`) and rebuilt; CHECKLIST §5 removed.
+  Evidence/verdict updated (`MEMORY-EVIDENCE-2026-12-16.md`,
+  `MEMORY-VERDICT-A-2026-12-16.md`).

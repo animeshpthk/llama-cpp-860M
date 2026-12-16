@@ -2,6 +2,11 @@
 
 **Verdict: accept** (ready for tester; no blocking code defects found)
 
+**Post-measure owner decision (2026-12-16): rejected/dropped.** Owner declined
+the capacity exception: the release does not drop peak allocation and image
+loading is slightly slower. Branch deleted; worktree restored to
+`tools/kld-stream` (`fca76e14b`); see `MEMORY-EVIDENCE-2026-12-16.md`.
+
 Scope reviewed: worktree `/var/home/fine/llama-swap/bench/direct/src/llama-fork-dual`, branch `iter19-mem-mmproj-release`, commit `c78c33b48` on `fca76e14b` (baseline `89504443d`), 7 files +80/−4, plus plan `bench/results/MEMORY-PLAN-2026-12-16.md` §"Patch candidate A" and implementation note `bench/results/MEMORY-IMPLEMENT-A-2026-12-16.md`. Read-only review: no GPU, no build, no edits.
 
 ## Plan conformance

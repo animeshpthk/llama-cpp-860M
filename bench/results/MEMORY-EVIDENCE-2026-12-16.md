@@ -169,14 +169,13 @@ r1–r7, gate off→on / on→off / off→on / on→off / off→on / on→off / 
     rate (~5.46 chars/token); size future server prompts accordingly.
 - **Patch A:** bit-exact/equality pass, ≥100 MB idle GTT return proven
   (−250.0 MiB), hot encode flat; total_ms borderline at the pre-registered 2 %
-  line with a noisy prompt-eval component. Since the patch adds re-reserve
-  work (not literally "strictly removes work") and review required owner
-  confirmation of the pre-registered capacity-exception reading, **keep Patch A
-  experimental, default off** on branch `iter19-mem-mmproj-release`
-  (`c78c33b48`); do not add to `patches/series`/manifest/STACK/upstream until
-  the owner accepts the capacity exception. `llama-fork-dual` stays on that
-  branch for this block (gate unset/0 = off path identical; build/bin at
-  `c78c33b48`).
+  line with a noisy prompt-eval component. **Owner rejected 2026-12-16:** the
+  release only lowers the post-encode idle plateau, not peak allocation, and
+  image loading is slightly slower (+2.04 % median total_ms; re-reserve is not
+  literally "strictly removes work"), so the capacity exception was declined.
+  Patch A is dropped: branch `iter19-mem-mmproj-release` (`c78c33b48`) deleted,
+  worktree restored to `tools/kld-stream` (`fca76e14b`) and rebuilt; not in
+  `patches/series`/manifest/STACK/upstream.
 - **Patch B (#33992 HIP kv_rows arm) — tested, numeric reject.** Adopted PR
   `4fa283ed4` on `iter19-mem-pr33992-kvrows` (`e0092a6de` cherry-pick +
   `8f9fcda8e` local default-off `GGML_HIP_KV_ROWS=1` gate; reviewer accept
@@ -194,9 +193,9 @@ r1–r7, gate off→on / on→off / off→on / on→off / off→on / on→off / 
   warning; gate-on logs have no mismatch/disabled warning and numerics moved
   strongly (the `resolve_fused_ops: Flash Attention over K/V rows enabled`
   INFO line is not emitted in default-verbosity `llama-perplexity` logs — only
-  WARN lines from the probe are captured). Branch deleted, worktree restored to
-  `iter19-mem-mmproj-release` (`c78c33b48`); not added to
-  series/manifest/STACK/suite/BENCHMARKS.
+  WARN lines from the probe are captured). Branch deleted; worktree later
+  restored to `tools/kld-stream` (`fca76e14b`) after owner dropped Patch A; not
+  added to series/manifest/STACK/suite/BENCHMARKS.
 - **Patch C (fuse mask→indices):** not implemented; D2 showed no separate
   128 MiB mask GTT spike beyond the reserved compute buffer, so its relaxation
   premise is not established; closed with the memory plan pending owner input.

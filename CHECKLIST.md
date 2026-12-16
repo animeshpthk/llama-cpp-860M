@@ -8,9 +8,9 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
-sections 2, 3, 5-Patch-B and 7 are removed. Task 1 (iter18 BF16 mmproj) is
-deferred to §10 Misc/look at later until the owner manually overrides. Next
-actionable: owner decision on Patch A (§5), then §4 and §6.
+sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
+§10 Misc/look at later until the owner manually overrides. Next actionable:
+§6 gate-on KLD table, then §4 serving and §8 upstreamables.
 
 ## Current tasks — priority order
 
@@ -28,20 +28,6 @@ actionable: owner decision on Patch A (§5), then §4 and §6.
       verify it loads in this tree before planning. Q4_K is covered by `_fq`
       stage 2; `#34122` (producer-side q8_1) is a no-op on Qwen4 but real on
       gemma4 — candidate once a serving model is fixed.
-
-### 5. Memory / capacity
-
-- [ ] **mmproj compute release (Patch A) — measured pass, owner confirmation
-      pending; keep experimental default off.** Branch
-      `iter19-mem-mmproj-release` at `c78c33b48` (on `fca76e14b`); gate
-      `MTMD_RELEASE_COMPUTE=1`; `MEMORY-EVIDENCE-2026-12-16.md`: embeddings sha
-      `eb42c835...` identical off/on, greedy equal on all 4 fixed images,
-      `--no-mmproj-offload` identical, text KLD control floor; GTT post-encode
-      plateau -250.0 MiB every clean round; hot encode mean +0.38 %/median
-      +0.32 % (flat); hot total_ms median +2.04 % at the 2 % line with null
-      A/A noise ±1.2 %; cold encode -5.8 %. Capacity exception (re-reserve is
-      not literally "strictly removes work") needs owner sign-off before adding
-      to `patches/series`/manifest/STACK/upstream.
 
 ### 6. Benchmarks
 
