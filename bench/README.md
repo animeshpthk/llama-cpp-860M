@@ -35,6 +35,7 @@ bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [-
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos]
                                     # multi-stream server: N concurrent requests per rep
+                                    # optional --mmproj P, --draft-model P, --spec-type T, --spec-draft-n-max N
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
 ```
@@ -44,7 +45,8 @@ optional `--kv-unified`, `--cache-reuse N`), sends `--np` concurrent
 `/completion` requests per rep (prompt ~`--pp` tokens, `n_predict --tg`,
 `temperature 0`, `cache_prompt` from `--cache-prompt`, default off,
 `ignore_eos` from `--ignore-eos` to force `--tg` tokens per stream), and writes
-`server-<shape>-<stamp>.jsonl` (full per-request timings and client wall) plus a
+`server-<shape>-<stamp>.jsonl` (full per-request timings and client wall; also
+`draft_n`/`draft_n_accepted` when speculative decoding reports them) plus a
 `summary.tsv` row: `value` = mean aggregate decode t/s (`sum(predicted_n)/round
 wall`), `sd` = spread of that value across reps, and the note carries aggregate
 prompt t/s (`sum(prompt_n)/wall`), flags and the server log. Per-stream latency

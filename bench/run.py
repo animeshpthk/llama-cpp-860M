@@ -1267,6 +1267,10 @@ def cmd_server(args) -> None:
     of the same character length; `--prefix shared` gives every stream identical
     text) and `n_predict = --tg`, `temperature 0`, `top_k 1`, `seed 1`,
     `cache_prompt = --cache-prompt`, `ignore_eos = --ignore-eos`.
+    Optional `--draft-model`, `--spec-type`, `--spec-draft-n-max` and `--mmproj`
+    forward the corresponding llama-server flags for speculative decoding or
+    multimodal load accounting. Draft acceptance (`draft_n`,
+    `draft_n_accepted`) is recorded from response timings when present.
 
     Per request we record the response `timings` (prompt_n, prompt_ms,
     prompt_per_second, predicted_n, predicted_ms, predicted_per_second, cache_n)
@@ -1337,6 +1341,14 @@ def cmd_server(args) -> None:
         argv.append("--kv-unified")
     if args.cache_reuse > 0:
         argv += ["--cache-reuse", str(args.cache_reuse)]
+    if args.mmproj:
+        argv += ["--mmproj", args.mmproj]
+    if args.draft_model:
+        argv += ["--spec-draft-model", args.draft_model]
+    if args.spec_type:
+        argv += ["--spec-type", args.spec_type]
+    if args.spec_draft_n_max:
+        argv += ["--spec-draft-n-max", str(args.spec_draft_n_max)]
     if getattr(args, "lv", None) is not None:
         argv += ["-lv", str(args.lv)]
     argv += ["--host", "127.0.0.1", "--port", str(port)]
@@ -1406,6 +1418,9 @@ def cmd_server(args) -> None:
             }
             if "cache_n" in t:
                 row["cache_n"] = t.get("cache_n")
+            if "draft_n" in t:
+                row["draft_n"] = t.get("draft_n")
+                row["draft_n_accepted"] = t.get("draft_n_accepted")
             return row
 
         with open(jsonl_path, "w") as jf:
@@ -1484,7 +1499,13 @@ def cmd_server(args) -> None:
         f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
         f"cache_prompt={int(args.cache_prompt)} ignore_eos={int(args.ignore_eos)} "
         f"prefix={args.prefix} "
-        f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
+        + (
+            f"spec_type={args.spec_type} draft_model={args.draft_model} "
+            f"spec_draft_n_max={args.spec_draft_n_max} mmproj={args.mmproj} "
+            if args.draft_model or args.spec_type or args.mmproj
+            else ""
+        )
+        + f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
         + (f" {gtt.note()}" if gtt is not None else "")
         + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
     )
@@ -1755,6 +1776,15 @@ def main() -> None:
         help="llama-server log verbosity (-lv N), e.g. 4 to log buffer breakdown lines",
     )
     sv.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+    sv.add_argument("--mmproj", help="optional multimodal projector (--mmproj)")
+    sv.add_argument("--draft-model", help="speculative draft model (--spec-draft-model)")
+    sv.add_argument("--spec-type", help="speculative decoding types (--spec-type)")
+    sv.add_argument(
+        "--spec-draft-n-max",
+        type=int,
+        default=0,
+        help="max draft tokens per step (--spec-draft-n-max; 0 = server default)",
+    )
     sv.add_argument(
         "--prefix",
         choices=("distinct", "shared"),
