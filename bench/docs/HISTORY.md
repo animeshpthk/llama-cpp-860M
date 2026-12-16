@@ -1731,3 +1731,29 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `animeshpthk/llama-cpp-860M` branch `pr/mmvq-fq-rdna35`. No tests or builds
   run after rebase; no `_fq` PR/issue/draft. CHECKLIST marks `_fq` parked/test
   later and §8 backburner.
+
+## 2026-12-16 17:00-17:10 — CHECKLIST §4 serving: Gemma-4 E4B load check + `-kvu` matrix
+
+- Owner deferred §6.1 gate-on KLD table to tonight's full benchmark refresh and
+  moved focus to §4 multi-stream serving.
+- Gemma-4 E4B QAT Q4_K_XL (`gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`) load smoke in
+  `llama-fork-dual` (`fca76e14b`) via `bench/run.py server` passed (ROCm0,
+  rc=0, load ~4.4 s, single-stream decode 27.3 t/s; tag
+  `serv4-gemma-load-smoke`).
+- First four-arm `-kvu` matrix (`serv4-gemma-kvu*`, `np=4`, `-c 16384`,
+  `pp512/tg128`, `--cache-prompt`) confounded: distinct prompts hit EOG after
+  ~2 tokens while shared generated 128. Added `bench/run.py server
+  --ignore-eos` (and README/docstring; commit `2f3ad1054`) to force fixed
+  `--tg` generations.
+- Tester reran four arms `serv4-gemma-ie-kvu{0,1}-{distinct,shared}` with
+  shipped gates fixed on (`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1
+  LLAMA_IDX_K_RAW=1`). Warm active decode 88.9-92.5 t/s (per-stream
+  22.1-23.1 t/s); `kvu0` shared all 4 slots hit prompt cache (2048 cache_n,
+  ~56-80 ms prompt eval, warm wall 5.65 s); `kvu1` shared only 2/4 slots hit
+  (1020 cache_n, ~1.2 s prompt, warm wall 7.07 s). `--kvu` is a capacity knob
+  (`n_ctx_slot` 16384 shared vs 4096 per slot), not a throughput win.
+- Evidence `bench/results/SERVING-KVU-2026-12-16.md`; raw runs
+  `$BENCH_ROOT/results/runs/serv4-gemma-ie-kvu*/`. CHECKLIST §4 removed; one
+  `-np` serving row remains for tonight's benchmark refresh. Host caveat:
+  `tuned.service` still down from earlier OOM, sysfs `gpu-first` persisted and
+  verified; llama-swap healthy; no builds.

@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 16:48**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 17:10**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -8,7 +8,10 @@ iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
 Misc/look-later by owner; solid red 256×256 gives `Red` on both gates (upstream
 #34457 not reproduced here); **Task 2 quality infrastructure DONE** (run.py KLD
 pair env inheritance + streaming per-batch log-softmax in `tools/kld-stream`);
-**Task 7 doc-drift checker DONE** (`check_docs.py`); **Task 3 iter19 closed
+**Task 7 doc-drift checker DONE** (`check_docs.py`); **CHECKLIST §4 serving
+DONE** (Gemma-4 E4B QAT Q4_K_XL load smoke; `np=4` × `{kvu0,kvu1}` ×
+`{distinct,shared}` matrix via `run.py server --cache-prompt --ignore-eos`,
+harness `2f3ad1054`; evidence `bench/results/SERVING-KVU-2026-12-16.md`); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -24,18 +27,35 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 16:48 IST
+## Compaction block — 2026-12-16 17:10 IST
 
 - **Immediate next move:** streaming perplexity PR
   https://github.com/ggml-org/llama.cpp/pull/34900 is open (linked issue
   #34897); await maintainer review and do not post upstream comments/pushes
   without owner approval. Upstreamability §8 is on the backburner while this
   PR is open; `_fq` is parked on fork branch `pr/mmvq-fq-rdna35` at
-  `7d1bce3b3` to test later. Next local work when resumed: §6 gate-on KLD
-  table (tools/kld-stream `run.py k/logits --ub`; shapes that exercise decode
-  gates), then §4 serving (`--kvu` 4-arm matrix + Gemma4 E4B load check).
-  Task 1/iter18 BF16 remains deferred §10. No jobs running; llama-swap
-  health OK; tuned daemon down but sysfs `gpu-first` settings persisted.
+  `7d1bce3b3` to test later. **CHECKLIST §4 serving DONE 2026-12-16**:
+  Gemma-4 E4B QAT Q4_K_XL verified loading on ROCm0; 4-arm `np=4`
+  `{kvu0,kvu1}` × `{distinct,shared}` matrix measured (`run.py server
+  --cache-prompt --ignore-eos`, harness `2f3ad1054`); evidence
+  `bench/results/SERVING-KVU-2026-12-16.md`. Next local work: tonight's full
+  benchmark refresh — §6.1 gate-on KLD table plus one `-np` serving row
+  (owner 2026-12-16). Task 1/iter18 BF16 remains deferred §10. No jobs
+  running; llama-swap health OK; tuned daemon down but sysfs `gpu-first`
+  settings persisted.
+
+- **Serving `-kvu` matrix (tester, 2026-12-16 17:06–17:08).** Gemma-4 E4B
+  `gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` smoke passed. First matrix
+  `serv4-gemma-kvu*` confounded (distinct prompts EOG at ~2 tokens); added
+  `bench/run.py server --ignore-eos` (`2f3ad1054`) so all streams generate
+  `--tg`; rerun `serv4-gemma-ie-kvu{0,1}-{distinct,shared}`. Warm active
+  decode 88.9–92.5 t/s (per-stream ~22.1–23.1 t/s); kvu0 shared warm holds
+  all 4 prompt-cache hits (~56–80 ms prompt eval), kvu1 shared only 2/4
+  slots hit (~1.2 s prompt, warm wall 7.07 s vs 5.65 s); kvu1 buys shared
+  context capacity (`n_ctx_slot` 16384 vs 4096), not throughput. All raw
+  runs `$BENCH_ROOT/results/runs/serv4-gemma-ie-kvu*/`; preconditions OK,
+  tuned daemon down with sysfs gpu-first unchanged. CHECKLIST §4 removed;
+  §6 serving row remains for tonight's benchmark refresh.
 
 - **`_fq` parked on fork (upstreamability backburner).** Branch
   `pr/mmvq-fq-rdna35` cleanly rebased onto current upstream master

@@ -8,10 +8,12 @@ Rules: `AGENTS.md`. Method and traps: `bench/docs/METHOD.md`. Loop contract:
 `bench/docs/TUNING-ROLES.md`. Current state: `bench/HANDOFF.md`.
 
 Sections keep the 2026-12-16 numbered labels for open backlog work; completed
-sections 2, 3, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
+sections 2, 3, 4, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred to
 §10 Misc/look at later until the owner manually overrides. Next actionable:
-§6 gate-on KLD table, then §4 serving. Upstreamables §8 is on the
-backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
+full benchmarks tonight — §6 gate-on KLD table and the one `-np` serving row
+(§4 completed 2026-12-16: `bench/results/SERVING-KVU-2026-12-16.md`).
+Upstreamables §8 is on the backburner while streaming perplexity PR #34900 is
+open (owner 2026-12-16).
 
 ## Current tasks — priority order
 
@@ -24,19 +26,6 @@ backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
 ## Backlog — lower priority (priority order)
 
-### 4. Multi-stream serving
-
-- [ ] **The `-kvu` question, measured not assumed**: 4 arms, `np=4` ×
-      `{per-slot, --kvu}` (`run.py server --kvu` forwards `--kv-unified`) ×
-      `{repeated prefix, distinct prefixes}` via `run.py server` — aggregate
-      t/s, per-stream latency and prefix-hit time are three metrics; one t/s
-      number conflates them. Frame as capacity/aggregate/prefix questions;
-      launch overhead is already closed (`HIP graphs` default on, ~1 %).
-- [ ] **Model choice:** `gemma-4 E4B` (QAT Q4_K_XL) is intended for multi-stream;
-      verify it loads in this tree before planning. Q4_K is covered by `_fq`
-      stage 2; `#34122` (producer-side q8_1) is a no-op on Qwen4 but real on
-      gemma4 — candidate once a serving model is fixed.
-
 ### 6. Benchmarks
 
 - [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at
@@ -44,8 +33,10 @@ backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
       quant, A1b). Runner env inheritance is fixed (`c18fee5bc`); streaming
       perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits-cap
       and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`).
-- [ ] Once §4 exists: **one `-np` aggregate row** via `run.py server` (entry
-      exists; no server-mode measurements yet).
+- [ ] Tonight's full benchmark refresh: add **one `-np` aggregate serving row**
+      via `run.py server` to `BENCHMARKS.md` / `README.md` (candidate evidence:
+      `bench/results/SERVING-KVU-2026-12-16.md`; report cold vs warm steady and
+      prefix-hit separately, not one conflated t/s).
 
 ### 8. Upstreamables — BACKBURNER while PR #34900 is open
 
