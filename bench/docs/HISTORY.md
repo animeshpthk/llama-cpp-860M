@@ -1757,3 +1757,28 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `-np` serving row remains for tonight's benchmark refresh. Host caveat:
   `tuned.service` still down from earlier OOM, sysfs `gpu-first` persisted and
   verified; llama-swap healthy; no builds.
+
+## 2026-12-16 17:15-17:30 — Gemma-4 draft/mmproj memory accounting; harness GTT fix
+
+- Downloaded BF16 Gemma-4 MTP `mtp-gemma-4-E4B-it-BF16.gguf` (164 MiB, 23 BF16
+  + 26 F32 tensors) and BF16 dspark `gemma-4-E4B-it-dspark-BF16.gguf` (1.1 GiB,
+  33 BF16 tensors); deleted old 57 MiB Q4_0 `mtp-gemma-4-E4B-it.gguf` and
+  updated `GemmaE4BChat` config `SPEC_DRAFT_MODEL` to the BF16 MTP.
+  `GemmaE4BDspark` stays on Q8_0 pending cost-benefit.
+- `bench/run.py server` extended with `--draft-model`, `--spec-type`,
+  `--spec-draft-n-max`, `--mmproj` and JSONL `draft_n`/`draft_n_accepted`
+  capture (`9c216d16d`). GTT/SCLK sysfs paths resolved via glob because the
+  GPU is `card1`, not hardcoded `card0` (`bf643584b`).
+- Tester memory sweep (`serv4-gemma-mem2-*`, ctx32768 np1 q8_0, pp64/tg16):
+  clocks stayed low (avg 885-1199 / max 1525-1928 MHz), so timing is not
+  evidence. GTT footprint (tail - pre-load baseline) target-only ~3148 MiB,
+  target+BF16 mmproj ~4212 MiB, +MTP BF16 +~216 MiB, +dspark Q8_0 +~1879 MiB,
+  +dspark BF16 +~2400 MiB (+~522 over Q8). Server `-lv 4`: target GPU model
+  2493.32 MiB, KV 293.25, compute 140.09; mmproj worst-case 1101.80; MTP model
+  148.77 + KV 71.19 + compute 53; dspark model 554.11/1042.73 + KV 158 +
+  compute ~1030-1040. First `serv4-gemma-mem-*` sweep discarded for GTT
+  (card0 bug, logs kept).
+- Evidence `bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`; CHECKLIST adds
+  Gemma-4 dense profiling + sustained draft cost-benefit open item. Owner
+  feedback: short runs do not ramp clocks; timing/profile runs must use
+  sustained warmed workloads and report ramped `sclk`.

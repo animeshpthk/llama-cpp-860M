@@ -26,6 +26,17 @@ open (owner 2026-12-16).
 
 ## Backlog — lower priority (priority order)
 
+- [ ] **Gemma-4 E4B dense profiling + draft cost-benefit.** Memory accounting
+      done 2026-12-16 (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`): at
+      ctx32768 np1 q8_0, base+mmproj ~4.11 GiB GTT; +MTP BF16 ~+0.2 GiB;
+      +dspark Q8_0 ~+1.8 GiB; +dspark BF16 ~+2.4 GiB. Next: sustained warmed
+      base vs MTP BF16 vs dspark Q8/BF16 speed + acceptance cost-benefit
+      (require ramped `sclk`; do not use short mem-arm timing), then dense
+      Gemma-4 kernel profiling (adapt `run.py p`/`trace_bins.py` for a model
+      with no lightning indexer; current bin cutter requires QSA calls).
+      `GemmaE4BChat` config already points at BF16 MTP; `GemmaE4BDspark`
+      remains Q8_0 pending cost-benefit.
+
 ### 6. Benchmarks
 
 - [ ] **Gate-on KLD table.** Rerun the main KLD table on the current series at

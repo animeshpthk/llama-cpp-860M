@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 17:10**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 17:30**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -11,7 +11,11 @@ pair env inheritance + streaming per-batch log-softmax in `tools/kld-stream`);
 **Task 7 doc-drift checker DONE** (`check_docs.py`); **CHECKLIST §4 serving
 DONE** (Gemma-4 E4B QAT Q4_K_XL load smoke; `np=4` × `{kvu0,kvu1}` ×
 `{distinct,shared}` matrix via `run.py server --cache-prompt --ignore-eos`,
-harness `2f3ad1054`; evidence `bench/results/SERVING-KVU-2026-12-16.md`); **Task 3 iter19 closed
+harness `2f3ad1054`; evidence `bench/results/SERVING-KVU-2026-12-16.md`);
+**Gemma-4 draft/mmproj memory accounting DONE** (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`:
+BF16 MTP downloaded / old Q4_0 MTP deleted / `GemmaE4BChat` points BF16; BF16
+dspark downloaded; GTT fixed card1; base+mmproj ~4.11 GiB, +MTP +~0.2, +dspark
+Q8 +~1.8, +dspark BF16 +~2.4 GiB); **Task 3 iter19 closed
 no-win** (dense wins 12K/14K, sparse wins 16K/20K; paired 16K dense -1.01 %;
 default change dropped); **Task 5 diagnostics DONE** (128K breakdown + pool
 retention; Patch A mmproj compute release rejected by owner — plateau-only
@@ -27,7 +31,7 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 17:10 IST
+## Compaction block — 2026-12-16 17:30 IST
 
 - **Immediate next move:** streaming perplexity PR
   https://github.com/ggml-org/llama.cpp/pull/34900 is open (linked issue
@@ -38,11 +42,28 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   Gemma-4 E4B QAT Q4_K_XL verified loading on ROCm0; 4-arm `np=4`
   `{kvu0,kvu1}` × `{distinct,shared}` matrix measured (`run.py server
   --cache-prompt --ignore-eos`, harness `2f3ad1054`); evidence
-  `bench/results/SERVING-KVU-2026-12-16.md`. Next local work: tonight's full
-  benchmark refresh — §6.1 gate-on KLD table plus one `-np` serving row
-  (owner 2026-12-16). Task 1/iter18 BF16 remains deferred §10. No jobs
+  `bench/results/SERVING-KVU-2026-12-16.md`. **Draft/mmproj memory accounting
+  DONE** (`bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`; GTT fixed card1
+  `bf643584b`; spec/mmproj harness `9c216d16d`; BF16 MTP and BF16 dspark
+  downloaded; old Q4_0 MTP deleted; `GemmaE4BChat` config now uses BF16 MTP,
+  `GemmaE4BDspark` still Q8_0). Next local work: sustained warmed Gemma-4
+  E4B draft cost-benefit + dense-model profiling (adapt `run.py p`/trace_bins
+  for non-indexer model; require ramped `sclk`; short mem-arm t/s not usable);
+  tonight's full benchmark refresh also pending (§6.1 gate-on KLD table +
+  one `-np` serving row). Task 1/iter18 BF16 remains deferred §10. No jobs
   running; llama-swap health OK; tuned daemon down but sysfs `gpu-first`
   settings persisted.
+
+- **Gemma-4 draft/mmproj memory accounting (tester, 2026-12-16 17:25–17:27).**
+  Five short `pp64/tg16` arms (`serv4-gemma-mem2-*`; clocks stayed low
+  885–1199 avg / 1525–1928 max MHz, so **timing not evidence**): GTT footprint
+  at ctx32768 q8_0 np1 target+BF16 mmproj ~4212 MiB (base-nomm ~3148,
+  mmproj ~1064 MiB); +MTP BF16 +~216 MiB; +dspark Q8_0 +~1879 MiB; +dspark
+  BF16 +~2400 MiB (+~522 vs Q8). `-lv 4` buffers: target GPU model 2493.32,
+  KV 293.25, compute 140.09; mmproj worst-case 1101.80; MTP model 148.77+KV
+  71.19+compute 53; dspark model 554.11/1042.73 Q8/BF16 + KV 158 + compute
+  ~1030–1040. First pass `serv4-gemma-mem-*` discarded for GTT (card0 bug).
+  CHECKLIST open item added for profiling/cost-benefit.
 
 - **Serving `-kvu` matrix (tester, 2026-12-16 17:06–17:08).** Gemma-4 E4B
   `gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` smoke passed. First matrix
