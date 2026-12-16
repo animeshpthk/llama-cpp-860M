@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-16 16:47**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-16 16:48**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -24,7 +24,18 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
 
-## Compaction block — 2026-12-16 16:47 IST
+## Compaction block — 2026-12-16 16:48 IST
+
+- **Immediate next move:** streaming perplexity PR
+  https://github.com/ggml-org/llama.cpp/pull/34900 is open (linked issue
+  #34897); await maintainer review and do not post upstream comments/pushes
+  without owner approval. Upstreamability §8 is on the backburner while this
+  PR is open; `_fq` is parked on fork branch `pr/mmvq-fq-rdna35` at
+  `7d1bce3b3` to test later. Next local work when resumed: §6 gate-on KLD
+  table (tools/kld-stream `run.py k/logits --ub`; shapes that exercise decode
+  gates), then §4 serving (`--kvu` 4-arm matrix + Gemma4 E4B load check).
+  Task 1/iter18 BF16 remains deferred §10. No jobs running; llama-swap
+  health OK; tuned daemon down but sysfs `gpu-first` settings persisted.
 
 - **`_fq` parked on fork (upstreamability backburner).** Branch
   `pr/mmvq-fq-rdna35` cleanly rebased onto current upstream master
