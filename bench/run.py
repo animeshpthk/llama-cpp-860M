@@ -1692,8 +1692,9 @@ def main() -> None:
         p.add_argument("--note", default="")
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")
-    b.add_argument("mode", choices=("abs", "pair"))
-    common(b)
+    b_sub = b.add_subparsers(dest="mode", required=True)
+    common(b_sub.add_parser("abs", help="single binary at one depth"))
+    common(b_sub.add_parser("pair", help="A B B A order-reversed pair of binaries"), pair=True)
 
     su = sub.add_parser(
         "suite",
