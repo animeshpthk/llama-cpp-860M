@@ -39,7 +39,12 @@ Evidence:
       (+0.32 %); 128K q8_0 15.53 vs 17.08 (−9.07 %), f16 14.14 vs 14.13
       (+0.07 %); raw `gemma-kvdiff-*`. Next: bisect carried q8_0 attention-path
       changes (patch 8 dense tile loader template and/or patch 4 FA changes);
-      do not claim Gemma decode parity until fixed.
+      do not claim Gemma decode parity until fixed. **Update 2026-12-17:**
+      Stage-1 patch-8 revert restores parity (64K −0.56 %, 128K 0.00 %).
+      Stage-2 separate sparse loader with dense template restored still 20.24
+      t/s at 64K with gate1 (ops 4560/4560 both gates); not accepted. Next
+      isolate gate1/host predicate/may_use_sparse/get_alloc_size or same-TU
+      sparse instantiations; see `TUNING-EVIDENCE-iter22.md`.
 - **OUT:** approximate work reduction (top-k/block-sparse/KV eviction/linear/
   low-rank/SWA substitution/precision reduction) — owner rejected 2026-12-16.
 - **Note:** MTP/dspark drafts do not help prefill; draft cost-benefit/decode

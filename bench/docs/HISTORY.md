@@ -1989,3 +1989,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   time per 2048 prefill 1533.5→1565.0→1612.5 ms (+4.9 % ub256→ub2048), with
   grid X scaling 64→128→512 and per-call time superlinear; evidence
   `GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`.
+
+## 2026-12-17 09:30–11:20 — iter22 Gemma q8_0 decode bisect (cutoff shutdown)
+
+- Fixed harness `b pair` parser (nested abs/pair subparsers, `4ef514a65`).
+- Stage 1: patch-8 revert restores Gemma q8_0 HIP decode parity: 64K −0.56 %
+  mean (21.57/22.48 vs 22.00/21.78), 128K 0.00 % (17.22/17.16 vs 17.12/17.26).
+- Stage 2: separate sparse q8_0 loader + dense loader restored to upstream
+  (`b7eb02a2a`) passed reviewer and `FLASH_ATTN_EXT` 4560/4560 both gates, but
+  Gemma 64K q8_0 with shipped gate1 stayed 20.24 ± 0.19 t/s; 128K stopped by
+  hard cutoff. Fix candidate not accepted; next isolate gate1/host predicate/
+  same-TU sparse codegen. Evidence `TUNING-PLAN-iter22.md`,
+  `TUNING-EVIDENCE-iter22.md`, `TUNING-VERDICT-iter22-stage{1,2}.md`.
+- Host shut down at owner-requested 11:25 cutoff.
