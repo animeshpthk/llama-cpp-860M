@@ -12,9 +12,9 @@ sections 2, 3, 4, 5 and 7 are removed. Task 1 (iter18 BF16 mmproj) is deferred
 to §10 Misc/look at later until the owner manually overrides. Active work is
 the shallow Q4_0 matmul ubatch sensitivity below (iter20 mask-bounds and
 iter21 head_dim-512 WMMA were rejected); approximate work reduction is
-rejected by owner 2026-12-16. Tonight's full benchmarks (§6 gate-on KLD
-table + one `-np` serving row) remain pending. Upstreamables §8 is on the
-backburner while streaming perplexity PR #34900 is open (owner 2026-12-16).
+rejected by owner 2026-12-16. Overnight matrix and `-np` serving rows are done;
+§6 gate-on KLD table remains pending. Upstreamables §8 is on the backburner
+while streaming perplexity PR #34900 is open (owner 2026-12-16).
 
 ## Active — exact Gemma-4 E4B attention
 
@@ -32,11 +32,14 @@ Evidence:
       - Investigate config/occupancy/dispatch per ubatch shape; generic and
         exact; profile shallow with no deep/decode regression.
 - [ ] **Gemma-4 E4B dense HIP decode carried-code gap — follow-up.**
-      `IGPU-REBASE-2026-12-17.md`: prefill/Vulkan parity, but ours HIP gated
-      decode is −1.8 % @16K to −9.3 % @128K vs upstream; same-binary gate
-      off/on at 64K/128K is only +0.5/−0.5 %, so not the shipped env gates.
-      Locate the carried patch causing dense Gemma HIP decode loss before
-      claiming Gemma decode parity; evidence raw `gemma-gate-*`/`ovn-*`.
+      `IGPU-REBASE-2026-12-17.md`: prefill/Vulkan parity, ours HIP gated decode
+      −1.8 % @16K to −9.3 % @128K vs upstream. Same-binary gates off/on only
+      +0.5/−0.5 % (not shipped env gates). **KV-type attribution 2026-12-17:
+      q8_0 only** — 64K q8_0 20.63 vs 21.48 (−3.96 %), f16 18.73 vs 18.67
+      (+0.32 %); 128K q8_0 15.53 vs 17.08 (−9.07 %), f16 14.14 vs 14.13
+      (+0.07 %); raw `gemma-kvdiff-*`. Next: bisect carried q8_0 attention-path
+      changes (patch 8 dense tile loader template and/or patch 4 FA changes);
+      do not claim Gemma decode parity until fixed.
 - **OUT:** approximate work reduction (top-k/block-sparse/KV eviction/linear/
   low-rank/SWA substitution/precision reduction) — owner rejected 2026-12-16.
 - **Note:** MTP/dspark drafts do not help prefill; draft cost-benefit/decode

@@ -66,7 +66,7 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   +11.2/+17.7/+25.7/+41.0/+64.3 %; Vulkan parity. Gemma-4 E4B prefill parity
   both backends; Vulkan decode parity; Gemma HIP decode gated arm −1.8 % @16K
   to −9.3 % @128K — same-binary gate off/on only +0.5/−0.5 % (not env gates),
-  carried-code dense Gemma decode follow-up. Servings parity (Gemma np1
+  KV attribution q8_0-only (f16 parity), carried q8_0 attention follow-up. Servings parity (Gemma np1
   28.74/28.87 summary decode, np4 distinct 83.58/83.51, shared 82.50/82.75).
   Quality all control floor/top-p 100 %; cross-backend drifts identical in ours
   and upstream. Release checklist: 16K dual/single Vulkan −0.08 %, HIP −1.49 %;

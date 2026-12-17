@@ -84,6 +84,22 @@ decode (follow-up target, not a Qwen-path gate). Logs
 `$BENCH_ROOT/results/runs/gemma-gate-*`. Qwen decode is improved by the carried
 decode gates.
 
+Follow-up KV-type attribution (`tg128 -r 5`, ROCm0, same binaries, raw
+`$BENCH_ROOT/results/runs/gemma-kvdiff-*`):
+
+| depth | KV | ours t/s | upstream t/s | ours − up |
+|---:|---|---:|---:|---:|
+| 64K | q8_0 | 20.63 ± 0.07 | 21.48 ± 0.14 | −3.96 % |
+| 64K | f16 | 18.73 ± 0.07 | 18.67 ± 0.05 | +0.32 % |
+| 128K | q8_0 | 15.53 ± 0.04 | 17.08 ± 0.10 | −9.07 % |
+| 128K | f16 | 14.14 ± 0.04 | 14.13 ± 0.05 | +0.07 % |
+
+The gap is **q8_0 KV only**: f16 KV is parity at both depths, ruling out
+general Gemma HIP decode/matvec/combine overhead and pointing at the carried
+q8_0 KV attention path (the dense q8_0 tile loader modified by patch 8 and/or
+the carried FA changes around patch 4). f16 parity with identical sclk
+(2947–2980/3000 MHz) confirms the effect tracks the q8_0 cache path.
+
 ## Quality gates (same-binary controls and ours vs upstream, q8_0)
 
 | pair | mean KLD | max KLD | 99.9 % KLD | top-p |
@@ -124,8 +140,8 @@ column in the KLD tool is the known uint16 base-log-prob reconstruction drift
 
 Summary `value` is aggregate decode throughput over all reps (cold rep
 included); warm reps give ~91 t/s aggregate / ~22.8 t/s per stream for np4
-distinct and ~30 t/s single-stream. Gemma matches upstream across prefill,
-decode and serving; `--kvu` shared again hits only ~2/4 slots on non-unified
+distinct and ~30 t/s single-stream. Gemma matches upstream across prefill and
+serving (HIP q8_0 decode is the open follow-up above); `--kvu` shared again hits only ~2/4 slots on non-unified
 per-slot cache. (`ctx = 16384` is per-slot capacity; 4× sees all 4 slots.)
 
 ## Release checklist and tag

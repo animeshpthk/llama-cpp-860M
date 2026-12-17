@@ -93,9 +93,9 @@ Both builds dual-backend (Vulkan + HIP), same upstream base `98c03e148c`:
 Gemma prefill matches upstream on both backends (within ±0.4 %), and Gemma
 I/O/serving is at parity on every arm measured. The HIP decode gap at depth is
 on the gated ours arm; Vulkan is flat. Same-binary gate-off/on attribution at
-64K/128K was +0.5 %/−0.5 % (not the shipped env gates), so the gap is carried
-code on dense Gemma HIP decode — recorded as follow-up, not a Qwen-style gate
-regression. (Fork patches target Qwen4's sparse/indexer decode; Gemma dense has
+64K/128K was +0.5 %/−0.5 % (not the shipped env gates); KV-type attribution
+showed the gap is **q8_0-KV only** (f16 KV parity: +0.32 % @64K, +0.07 % @128K)
+— carried q8_0 attention-path code, recorded as follow-up. (Fork patches target Qwen4's sparse/indexer decode; Gemma dense has
 no Qwen-style indexer.)
 
 ### Quality (same-binary and ours-vs-upstream, q8_0 KV)

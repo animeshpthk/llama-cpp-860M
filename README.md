@@ -65,7 +65,8 @@ KV, `-fa on`, dual-backend binaries, 2026-12-17 (`ovn-20261216-{qwen,gemma}`,
 
 Gemma prefill is at parity on both backends; its HIP decode gap at depth is on
 the gated ours arm (Vulkan flat), and same-binary gate-off/on attribution at
-64K/128K was +0.5 %/−0.5 % (not the shipped env gates) — carried-code follow-up.
+64K/128K was +0.5 %/−0.5 % (not the shipped env gates); it is **q8_0-KV only**
+(f16 KV parity) — carried q8_0 attention-path follow-up.
 Full quality, Gemma ctx1536 KLD and `kvu` serving rows are in
 [BENCHMARKS.md](BENCHMARKS.md).
 

@@ -1972,3 +1972,20 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `bench/charts/plot_depth.py`, `bench/charts/README.md`, `check_docs.py`
   extended to validate all four headline tables, `STACK.md` replay notes,
   `RELEASE-igpu.md`, `HANDOFF.md`, `CHECKLIST.md`.
+
+## 2026-12-17 05:05–06:05 — Gemma HIP decode KV-type attribution, Q4_0 ubatch trace check
+
+- Gemma-4 E4B HIP decode gap narrowed by bounded tester same-binary/upstream
+  runs (`tg128 -r 5`, ROCm0, q8_0 vs f16 KV at 64K/128K):
+  64K q8_0 ours 20.63±0.07 vs upstream 21.48±0.14 (−3.96 %), f16 18.73±0.07 vs
+  18.67±0.05 (+0.32 %); 128K q8_0 15.53±0.04 vs 17.08±0.10 (−9.07 %), f16
+  14.14±0.04 vs 14.13±0.05 (+0.07 %). Gap is **q8_0 KV only**, not general
+  matvec/combine and not shipped env gates; points at carried q8_0 attention
+  path (patch 8 dense tile loader template / carried FA changes). Raw
+  `$BENCH_ROOT/results/runs/gemma-kvdiff-*`; recorded in
+  `IGPU-REBASE-2026-12-17.md` and CHECKLIST follow-up.
+- Q4_0 `mul_mat_q` ubatch trace check (existing `gemma4-ub{256,512,2048}-d0`
+  traces, no GPU): same `mul_mat_q<Q4_0,128>` kernel/VGPR232/WG32; total Q4_0
+  time per 2048 prefill 1533.5→1565.0→1612.5 ms (+4.9 % ub256→ub2048), with
+  grid X scaling 64→128→512 and per-call time superlinear; evidence
+  `GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`.
