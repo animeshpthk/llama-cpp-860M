@@ -2172,3 +2172,29 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `gemma-d512-tile` parked low: iter20 SWA mask bounds sub-bar, iter21 WMMA
   rejected, iter24 config rejected, iter25 coalesced loader rejected. Owner
   direction: pivot to multi-instance serving optimizations and/or other models.
+
+## 2026-12-19 00:37 — Phase-1 multi-model static ISA audit
+
+- Completed CPU-only static audit of the baseline `98ab422e0` HIP build: 172
+  `.cu.o` objects (162 with gfx1152 device code, 10 host-only), 10,340 kernels
+  (7,595 non-stub), validated exact match to the existing D512 q8_0 tile numbers
+  (167 VGPR, 0 spills, 59,392 B LDS, 12,999 static instr, 2,048 dot2 / 4,096
+  pk_fma / 0 WMMA). Artifact `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`;
+  temp scan/results `/tmp/opencode/model-isa-audit/{scan.py,results.json}`.
+- Key static leads: Nanbeige recommended K=q8_0/V=q5_1 has no compiled native FA
+  kernel (Q5_1 absent from `GGML_CUDA_FA_QUANTS`; fallback dequantizes both K/V
+  to F16 + `flash_attn_ext_vec<128,1,F16,F16>`), D128 GQA6 prefill MMA
+  `<128,128,32,2>` spills 70 VGPR/18 SGPR, Q6_K/Q8_0 MMQ clean. Groot prefill
+  dense D256 GQA8 `<256,256,8,8>` has 273 VGPR/10 SGPR spills, 812 B private;
+  BF16 KV runs whole-cache BF16->F16 conversion before FA; GDN/SSM/MoE clean.
+  Gemma4-26B actual GGUF weights are Q4_0/F32 (not Q4_K); SWA D256 GQA2
+  `<256,256,32,2>` spills 270 VGPR/10 SGPR, global D512 GQA8 tile
+  `<512,512,4,8,Q8_0>` 168 VGPR/0 spills/59,392 LDS/13,033 instr/0 WMMA.
+  Inkling actual tensors Q8_0/NVFP4/BF16/F32 (layers 0-19 experts NVFP4, 20-23
+  Q8_0; no Q4_K); indexed relative bias + GQA3 forces TILE `<128,128,8,1,bias>`
+  with 65 spills F16 KV / 23 Q8_0 KV; decode vec clean; shortconv/rel_bias/
+  depth_mix/loop_ctrl/situ spill-free but scalar/control-heavy.
+- No GPU work yet. Checklist `multi-model-isa-audit` updated with Phase-1
+  results and Phase-2 plan; next add `run.py --ctk/--ctv` mixed-KV plumbing and
+  run per-model d0/16K traces with production/recommended KV before selecting a
+  Stage-0 candidate.

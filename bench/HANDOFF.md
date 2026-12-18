@@ -1,14 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 23:55 IST**.
+Updated **2026-12-19 00:37 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `0d294c973` (iter25 reviewer accept);
-  iter25 rejection evidence/cleanup committed on top. Local `upstream/master`
-  tracking is stale; fetched actual upstream master is `c000059b`. Untracked
-  planner artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore
-  unless revisiting q4).
+- **Repo:** `main` pushed through `e68766cb0`; Phase-1 multi-model audit docs
+  committed on top. Local `upstream/master` tracking is stale; fetched actual
+  upstream master is `c000059b`. Untracked planner artifact: stale
+  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -63,11 +62,25 @@ Updated **2026-12-18 23:55 IST**.
   gate; **no KLD/PPL/e2e, no production patch; worktree/branch deleted;
   raw runs `iter25-stage0-*`/`iter25-tier1-*` retained; evidence
   `bench/results/TUNING-EVIDENCE-iter25.md`.**
-- **Next move:** pivot away from Gemma deep-tile micro-tuning per owner
-  direction: multi-instance serving optimizations (clarify slots on one server
-  vs multiple model processes under 22 GiB UMA) and/or evaluate other models in
-  the models folder; q4 shallow probe remains available if shallow priority
-  returns. Do not retry iter21/24/25 routes.
+- **Phase 1 multi-model static ISA audit done:** `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+  (172 objects, 162 device, 10,340 kernels / 7,595 non-stub; scan/results under
+  `/tmp/opencode/model-isa-audit/`). Top static leads: Nanbeige recommended
+  q8_0/q5_1 has no compiled native FA template → whole-cache F16 dequant +
+  `flash_attn_ext_vec<128,1,F16,F16>`; D128 GQA6 prefill WMMA `<128,128,32,2>`
+  spills 70 VGPR/18 SGPR; Q6_K/Q8_0 MMQ clean. Groot dense D256 GQA8 prefill
+  `<256,256,8,8>` 273 VGPR/10 SGPR spills + BF16 KV whole-cache conversion;
+  GDN/SSM/MoE clean. Gemma4-26B actual weights Q4_0/F32 (not Q4_K); SWA D256
+  GQA2 `<256,256,32,2>` 270/10 spills; global D512 GQA8 tile
+  `<512,512,4,8,Q8_0>` 168 VGPR/0 spills/59,392 LDS/13,033 instr. Inkling actual
+  tensors Q8_0/NVFP4/BF16/F32 (no Q4_K); indexed bias+GQA3 forces tile
+  `<128,128,8,1,bias>` 65 spills F16 / 23 Q8_0 KV; decode vec clean;
+  shortconv/rel_bias/depth_mix/loop_ctrl/situ spill-free but scalar/control-heavy.
+  No GPU run yet.
+- **Next move:** add `run.py --ctk/--ctv` mixed-KV plumbing, then Phase-2
+  tester traces per model (per-model config/recommended KV; Nanbeige q8_0/q5_1
+  plus q8_0/q8_0 baseline) at d0/16K to confirm runtime shares before any
+  Stage-0/iteration. Multi-instance serving remains the alternate path; q4
+  shallow probe stays available; do not retry iter21/24/25 routes.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -78,8 +91,14 @@ Updated **2026-12-18 23:55 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 23:55 IST — iter25 coalesced loader rejected; Gemma deep tile parked
+## Compaction block — 2026-12-19 00:37 IST — Phase-1 multi-model ISA audit done; Gemma deep tile parked
 
+- **Phase 1 done:** `MODEL-ISA-AUDIT-2026-12-19.md` (static only): Groot D256
+  GQA8 `<256,256,8,8>` 273/10 spills + BF16 KV conversion; Nanbeige q8_0/q5_1
+  lacks native FA template → F16 dequant+vec, D128 GQA6 prefill spills 70/18;
+  Gemma4-26B Q4_0 weights, SWA `<256,256,32,2>` 270/10 spills, global D512
+  GQA8 tile 168 VGPR/0 spills; Inkling tilespills 65/23 (F16/Q8_0) indexed bias
+  GQA3, actual NVFP4/Q8_0 experts. Next: run.py --ctk/--ctv then Phase-2 traces.
 - **iter25 rejected:** correctness passed (full 4717/4717 both gates; targeted
   D512 2/2 both), gate0 static metadata exact baseline (167 VGPR/0 spills/
   12,999 instr), gate1 179 VGPR/0 spills/12,974 instr. Stage-0 Q8_0 op gate1
@@ -94,11 +113,10 @@ Updated **2026-12-18 23:55 IST**.
   `TUNING-VERDICT-iter24.md`, `TUNING-EVIDENCE-iter24.md`;
   `TUNING-PLAN-iter25.md`, `TUNING-VERDICT-iter25.md`,
   `TUNING-EVIDENCE-iter25.md`; stale untracked `TUNING-PLAN-iter23.md`.
-- **Next:** owner direction 2026-12-18 — switch to multi-instance serving
-  optimizations and/or other models in the models folder (Gemma4-26B-A4B,
-  Groot-19B-A3B, Qwen4-35B-A3B, Gemma-4-E4B/drafts, Nanbeige-3B, Inkling-2-Mini
-  downloading). Clarify one-server slots vs multiple model processes under
-  22 GiB UMA; q4 shallow remains independent fallback. Suite env remains
+- **Next:** add `run.py --ctk/--ctv` and run Phase-2 per-model traces (Groot
+  bf16 KV, Gemma/Qwen config KV, Nanbeige q8_0/q5_1 + q8_0/q8_0 baseline,
+  Inkling chosen KV) at d0/16K; then rank runtime-share × fixability and pick a
+  Stage-0 candidate. Multi-instance serving remains alternate. Suite env
   `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
 
 ## Trees
