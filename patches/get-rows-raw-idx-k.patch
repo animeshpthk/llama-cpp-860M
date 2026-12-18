@@ -1,4 +1,4 @@
-From 0e2343273e858efb76cf14d0852d8647e76e453e Mon Sep 17 00:00:00 2001
+From f13b1fd4bb0190014b3120c6a3e69dc00c67828e Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:13:00 +0530
 Subject: [PATCH 1/3] ggml: add type-preserving GET_ROWS_RAW and use it for the
@@ -15,26 +15,28 @@ quantized lightning indexer; the off path and non-quantized caches keep
 the F32 gather. Add GET_ROWS_RAW and quantized lightning indexer test
 cases (plain, view-parent, tail, batch, perf registrations).
 ---
- ggml/include/ggml.h             |   7 ++
- ggml/src/ggml-backend-meta.cpp  |   3 +-
- ggml/src/ggml-cpu/ggml-cpu.c    |   5 ++
- ggml/src/ggml-cpu/ggml-cpu.cpp  |   3 +
- ggml/src/ggml-cpu/ops.cpp       |  40 ++++++++++
- ggml/src/ggml-cpu/ops.h         |   1 +
- ggml/src/ggml-cuda/getrows.cu   | 134 ++++++++++++++++++++++++++++++++
- ggml/src/ggml-cuda/getrows.cuh  |   9 +++
- ggml/src/ggml-cuda/ggml-cuda.cu |  45 +++++++++++
- ggml/src/ggml.c                 |  31 +++++++-
- src/llama-context.cpp           |  24 ++++++
- src/llama-cparams.h             |   2 +
- src/llama-graph.h               |   1 +
- src/llama-memory-hybrid-idx.h   |   2 +
- src/models/qwen4exp.cpp         |  10 ++-
- tests/test-backend-ops.cpp      |  80 +++++++++++++++++++
- 16 files changed, 392 insertions(+), 5 deletions(-)
+ ggml/include/ggml.h                  |   7 ++
+ ggml/src/ggml-backend-meta.cpp       |   3 +-
+ ggml/src/ggml-cpu/ggml-cpu.c         |   5 +
+ ggml/src/ggml-cpu/ggml-cpu.cpp       |   3 +
+ ggml/src/ggml-cpu/ops.cpp            |  40 ++++++++
+ ggml/src/ggml-cpu/ops.h              |   1 +
+ ggml/src/ggml-cuda/getrows.cu        | 134 +++++++++++++++++++++++++++
+ ggml/src/ggml-cuda/getrows.cuh       |   9 ++
+ ggml/src/ggml-cuda/ggml-cuda.cu      |  45 +++++++++
+ ggml/src/ggml.c                      |  31 ++++++-
+ src/llama-context.cpp                |  24 +++++
+ src/llama-cparams.h                  |   2 +
+ src/llama-graph.h                    |   1 +
+ src/llama-memory-hybrid-idx.h        |   2 +
+ src/models/qwen4exp.cpp              |  10 +-
+ tests/test-backend-ops/attention.cpp |   7 ++
+ tests/test-backend-ops/common.h      |   2 +-
+ tests/test-backend-ops/other.cpp     |  73 +++++++++++++++
+ 18 files changed, 393 insertions(+), 6 deletions(-)
 
 diff --git a/ggml/include/ggml.h b/ggml/include/ggml.h
-index 85b13dfa1..8b11115f9 100644
+index 9a824d401..036d6edd1 100644
 --- a/ggml/include/ggml.h
 +++ b/ggml/include/ggml.h
 @@ -367,6 +367,7 @@ extern "C" {
@@ -73,7 +75,7 @@ index 09c210020..5bb7f7e66 100644
              } break;
              case GGML_OP_GET_ROWS_BACK: {
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
-index 0f919217b..b9a5a3ce7 100644
+index dc1a34978..66e0dd77e 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -2093,6 +2093,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
@@ -96,7 +98,7 @@ index 0f919217b..b9a5a3ce7 100644
                  // waking the other threads costs more than a small lookup, e.g. when this is the only CPU node of an offloaded model
                  n_tasks = ggml_nelements(node) >= 262144 ? n_threads : 1;
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
-index c2a887620..83a14494e 100644
+index bd05bfbb8..fcddeb8e9 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.cpp
 +++ b/ggml/src/ggml-cpu/ggml-cpu.cpp
 @@ -491,6 +491,9 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
@@ -110,7 +112,7 @@ index c2a887620..83a14494e 100644
              return src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16;
          case GGML_OP_OUT_PROD:
 diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
-index 47a65b528..d75112d1b 100644
+index eccb836ab..a1d2aa4f4 100644
 --- a/ggml/src/ggml-cpu/ops.cpp
 +++ b/ggml/src/ggml-cpu/ops.cpp
 @@ -5580,6 +5580,46 @@ static void ggml_compute_forward_get_rows_f32(
@@ -345,7 +347,7 @@ index 1011b1cda..a8b352c02 100644
 +
  void ggml_cuda_op_get_rows_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 37b413380..74be44a5c 100644
+index dae89f566..a5dd0d7bd 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -1973,6 +1973,9 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
@@ -358,7 +360,7 @@ index 37b413380..74be44a5c 100644
          case GGML_OP_GET_ROWS_BACK:
              ggml_cuda_op_get_rows_back(ctx, dst);
              break;
-@@ -3738,6 +3741,47 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+@@ -3743,6 +3746,47 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                          return false;
                  }
              }
@@ -406,7 +408,7 @@ index 37b413380..74be44a5c 100644
          case GGML_OP_GET_ROWS_BACK:
              return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 && op->ne[2] == 1 && op->ne[3] == 1;
          case GGML_OP_SET_ROWS:
-@@ -4107,6 +4151,7 @@ static bool ggml_backend_cuda_device_supports_buft(ggml_backend_dev_t dev, ggml_
+@@ -4113,6 +4157,7 @@ static bool ggml_backend_cuda_device_supports_buft(ggml_backend_dev_t dev, ggml_
  static int64_t get_op_batch_size(const ggml_tensor * op) {
      switch (op->op) {
          case GGML_OP_GET_ROWS:
@@ -415,7 +417,7 @@ index 37b413380..74be44a5c 100644
          case GGML_OP_MUL_MAT:
              return op->ne[1];
 diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
-index 2fb0da7c8..eaf96bf1e 100644
+index 741da34e4..db76410b3 100644
 --- a/ggml/src/ggml.c
 +++ b/ggml/src/ggml.c
 @@ -1059,6 +1059,7 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
@@ -480,7 +482,7 @@ index 2fb0da7c8..eaf96bf1e 100644
  // ggml_get_rows_back
  
  struct ggml_tensor * ggml_get_rows_back(
-@@ -7337,7 +7360,8 @@ static void ggml_compute_backward(
+@@ -7338,7 +7361,8 @@ static void ggml_compute_backward(
                  ggml_add_or_set(ctx, cgraph, isrc0, ggml_transpose(ctx, grad));
              }
          } break;
@@ -490,7 +492,7 @@ index 2fb0da7c8..eaf96bf1e 100644
              if (src0_needs_grads) {
                  ggml_add_or_set(ctx, cgraph, isrc0, ggml_get_rows_back(ctx, grad, src1, src0));
              }
-@@ -7693,6 +7717,7 @@ void ggml_build_backward_expand(
+@@ -7694,6 +7718,7 @@ void ggml_build_backward_expand(
              // gradients in node->src[1] for one reason or another have no effect on output gradients
              case GGML_OP_CPY:           // gradients in CPY target are irrelevant
              case GGML_OP_GET_ROWS:      // row indices not differentiable
@@ -499,10 +501,10 @@ index 2fb0da7c8..eaf96bf1e 100644
              case GGML_OP_ROPE:          // positions not differentiable
                  ignore_src[1] = true;
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index d87ca4d95..67028d1cd 100644
+index 454d4fe9e..cc8f8c849 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -166,6 +166,12 @@ static const llm_fused_op_probe llm_fused_op_conv_2d_dw_probe = {
+@@ -168,6 +168,12 @@ static const llm_fused_op_probe llm_fused_op_conv_2d_dw_probe = {
      /*.n_tokens_per_seq =*/ 1,
  };
  
@@ -515,7 +517,7 @@ index d87ca4d95..67028d1cd 100644
  llama_context::llama_context(
          const llama_model & model,
                llama_context_params params) :
-@@ -415,6 +421,18 @@ llama_context::llama_context(
+@@ -419,6 +425,18 @@ llama_context::llama_context(
          }
      }
  
@@ -534,7 +536,7 @@ index d87ca4d95..67028d1cd 100644
      // initialized later
      cparams.pipeline_parallel = false;
      cparams.training = false;
-@@ -789,6 +807,12 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
+@@ -804,6 +822,12 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
          resolve(llm_fused_op_conv_2d_dw_probe, cparams.fused_conv_2d_dw);
          cparams.auto_fcdw = false;
      }
@@ -548,7 +550,7 @@ index d87ca4d95..67028d1cd 100644
  
  static int llama_graph_n_input_tensors(ggml_cgraph * gf) {
 diff --git a/src/llama-cparams.h b/src/llama-cparams.h
-index 096c3d887..9b9a82530 100644
+index c52bb4491..e9d29f804 100644
 --- a/src/llama-cparams.h
 +++ b/src/llama-cparams.h
 @@ -50,6 +50,8 @@ struct llama_cparams {
@@ -561,7 +563,7 @@ index 096c3d887..9b9a82530 100644
      bool op_offload;
      bool kv_unified;
 diff --git a/src/llama-graph.h b/src/llama-graph.h
-index ce376878e..4e107f05c 100644
+index c4cf62d30..1fbc4a87c 100644
 --- a/src/llama-graph.h
 +++ b/src/llama-graph.h
 @@ -55,6 +55,7 @@ enum llm_fused_op {
@@ -573,10 +575,10 @@ index ce376878e..4e107f05c 100644
  
  enum llm_ffn_op_type : int {
 diff --git a/src/llama-memory-hybrid-idx.h b/src/llama-memory-hybrid-idx.h
-index ebd082ab5..f8ababb0b 100644
+index fa313f958..36780a8a8 100644
 --- a/src/llama-memory-hybrid-idx.h
 +++ b/src/llama-memory-hybrid-idx.h
-@@ -139,6 +139,8 @@ public:
+@@ -154,6 +154,8 @@ public:
          ggml_tensor * gather_key_gate(ggml_tensor * idxs) const;
          ggml_tensor * scatter_pooled(ggml_tensor * values, ggml_tensor * idxs) const;
          ggml_tensor * gather_pooled(ggml_tensor * idxs) const;
@@ -586,10 +588,10 @@ index ebd082ab5..f8ababb0b 100644
      private:
          friend class llama_memory_hybrid_idx_context;
 diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
-index f8b5b05dc..79eb1535b 100644
+index 9a236cf21..ad56844dc 100644
 --- a/src/models/qwen4exp.cpp
 +++ b/src/models/qwen4exp.cpp
-@@ -1028,7 +1028,12 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
+@@ -1049,7 +1049,12 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
      // scatter the fresh pooled keys into their rep rows, then gather all n_pool of them by cell:
      // the older pools come from the rows earlier ubatches wrote
      ggml_build_forward_expand(gf, kpool_cache.scatter_pooled(pooled_new, inp_kpool->new_pool_rep));
@@ -603,7 +605,7 @@ index f8b5b05dc..79eb1535b 100644
      pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_pool);
      cb(pooled, "indexer_k", il);
  
-@@ -1095,6 +1100,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_mask(
+@@ -1116,6 +1121,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_mask(
      ggml_tensor * weights = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_idx_h, n_tokens), 1.0f/sqrtf((float) idx_dim));
      ggml_tensor * score = ggml_lightning_indexer(ctx0, q, pooled, weights, inp_kpool->pool_mask); // [n_pool, n_tokens]
      cb(score, "indexer_score", il);
@@ -638,6 +640,19 @@ index 4a68d0155..9fb9d58a9 100644
  
      test_cases.emplace_back(new test_soft_max(GGML_TYPE_F32, {4096, 4096, 5, 1}, false, false, GGML_TYPE_F32, {1, 1}, 1.0f, 0.0f));
      test_cases.emplace_back(new test_soft_max(GGML_TYPE_F32, {12888, 256, 5, 1}, false, false, GGML_TYPE_F32, {1, 1}, 1.0f, 0.0f));
+diff --git a/tests/test-backend-ops/common.h b/tests/test-backend-ops/common.h
+index 63d2ea9e4..19d05667b 100644
+--- a/tests/test-backend-ops/common.h
++++ b/tests/test-backend-ops/common.h
+@@ -294,7 +294,7 @@ const char * test_group_name(test_group group);
+ 
+ // when adding a ggml op: list it here if its tests belong in a group other than TEST_GROUP_OTHER,
+ // then update the count
+-static_assert(GGML_OP_COUNT == 101, "GGML_OP_COUNT changed: check the group of the new op in test_op_group()");
++static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT changed: check the group of the new op in test_op_group()");
+ 
+ test_group test_op_group(ggml_op op);
+ 
 diff --git a/tests/test-backend-ops/other.cpp b/tests/test-backend-ops/other.cpp
 index da5622b91..ecddfeabe 100644
 --- a/tests/test-backend-ops/other.cpp
@@ -740,7 +755,7 @@ index da5622b91..ecddfeabe 100644
 2.56.1
 
 
-From 8c810d7be3252a1deb0a9c71a1ba3e116725266e Mon Sep 17 00:00:00 2001
+From 35afa55c3247de78df3915bf3085fd661456c7f3 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:25:19 +0530
 Subject: [PATCH 2/3] tests: enforce exact GET_ROWS_RAW comparison and cover
@@ -750,7 +765,7 @@ Override max_nmse_err() as well as max_err() so the harness's
 max_err(backend) gate actually requires an exact match, and add a
 large 16-byte-aligned f16 case that exercises the uint4 copy path.
 ---
- tests/test-backend-ops.cpp | 5 +++++
+ tests/test-backend-ops/other.cpp | 5 +++++
  1 file changed, 5 insertions(+)
 
 diff --git a/tests/test-backend-ops/other.cpp b/tests/test-backend-ops/other.cpp
@@ -780,7 +795,7 @@ index ecddfeabe..1ed7e753b 100644
 2.56.1
 
 
-From 2bc33ae5afcd76f9388124246a28e87e8e3d5740 Mon Sep 17 00:00:00 2001
+From 2eb1e45ceb7b2b37653775283bbc81ef1fd36544 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 15:31:38 +0530
 Subject: [PATCH 3/3] tests: drop duplicate lightning_indexer perf
@@ -790,7 +805,7 @@ The new explicit 4096/bs1 q8_0/f32 perf cases duplicated entries already
 registered by the perf loops; also skip the exact duplicate f32/f16 entries in
 the second loop so run.py op --case selects a single row.
 ---
- tests/test-backend-ops.cpp | 6 +++---
+ tests/test-backend-ops/attention.cpp | 6 +++---
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/tests/test-backend-ops/attention.cpp b/tests/test-backend-ops/attention.cpp
