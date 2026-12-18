@@ -5,19 +5,21 @@ Updated **2026-12-18**.
 **Current state (2026-12-18):** iter22 closed: patch 8
 (`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode regression)
 **rejected/dropped**; split-TU fix failed 128K acceptance, full revert restores
-Gemma parity. Patch 8 has been removed from `patches/series`,
-`patches/manifest.tsv`, `patches/hip-fa-sparse-quant-kv.patch`,
-`bench/docs/STACK.md`, `README.md`, `bench/docs/RELEASE-igpu.md`, and the
-`bench/suite.json` `ours-hip` env; the remaining 8 patches replay cleanly on
-upstream base `98c03e148c` (`git apply --3way`) and `check_docs.py` is OK. Tag
-`igpu-20261217` still physically contains patch 8; the next `igpu` rebuild will
-not. The `repo-guardrails` OpenCode plugin is live: `bench/checklist.json` is
-the source of truth, `CHECKLIST.md` is generated with priority badges, commits
-go through the gated `commit` tool, raw `gh`/`git commit` shell commands are
-blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs. Next: regenerate the
-current 8-patch baseline build, verify Gemma decode parity/KLD, then recon/plan
-the D=512 full-attention tile; Q4_0 ubatch is now a bounded high-priority probe
-after the roofline re-rank. See the newest compaction block.
+Gemma parity. Patch 8 was removed from the series/manifest/STACK/suite, and
+`sparse-prefill` was found superseded by merged upstream PR #34421 (f0ld closed
+issue #33836 and dropped the gist patch); it was removed too. The remaining
+7 patches were rebased for upstream master `c000059b` after upstream split
+`tests/test-backend-ops.cpp` into `tests/test-backend-ops/*.cpp` (#35075); all 7
+replay cleanly with `git am --3way` on `c000059b` (`check_docs.py` OK). Tag
+`igpu-20261217` still physically contains patch 8 and sparse-prefill; the next
+`igpu` rebuild will not. The `repo-guardrails` OpenCode plugin is live:
+`bench/checklist.json` is the source of truth, `CHECKLIST.md` is generated with
+priority badges, commits go through the gated `commit` tool, raw `gh`/`git commit`
+shell commands are blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs.
+Next: regenerate the current 7-patch baseline build, verify Gemma decode
+parity/KLD, then recon/plan the D=512 full-attention tile; Q4_0 ubatch is now a
+bounded high-priority probe after the roofline re-rank. See the newest
+compaction block.
 
 Older summary (2026-12-17 04:35): Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed

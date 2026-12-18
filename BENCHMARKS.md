@@ -228,7 +228,9 @@ release history, not as a reference point.
   (391.1 vs 356.4), +5.9 % at 16K (298.4 vs 281.7), +4.9 % at 64K (267.1 vs
   254.6), +4.4 % at 128K (236.6 vs 226.8). At d0 ours HIP is +11.5 % over
   upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (entry 1 is the
-  only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
+  only Vulkan-visible patch in the published 9-patch `igpu-20261217` record;
+  `sparse-prefill` was since superseded by merged upstream `#34421`, and
+  `_fq`, A1 and the FA/GDN patches are HIP-only).
 - **Decode is measured with the shipped gates on** (`_fq=2` +
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5`/`igpu-20261217` rows;
   the sparse-quant gate was dropped on 2026-12-18, so future suite refreshes

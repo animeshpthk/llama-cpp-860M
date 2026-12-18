@@ -19,8 +19,9 @@ KV, `-fa on`, dual-backend binaries, 2026-12-17 (`ovn-20261216-{qwen,gemma}`,
 [BENCHMARKS.md](BENCHMARKS.md)). That published 9-patch matrix is the
 `igpu-20261217` tag; its HIP arms used the then-shipped gates
 (`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`).
-Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18 and dropped from
-the current series, so the next release uses
+Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18, and
+`sparse-prefill` was superseded by merged upstream `#34421`; both are dropped
+from the current 7-patch series, so the next release uses
 `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1` and needs a refreshed matrix.
 
 ### Qwen4-35B-A3B UD-IQ4_XS
@@ -103,24 +104,25 @@ and are separate from `main`.
 
 `patches/series` (applied in order by `bench/igpu_update.sh`):
 
-1. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout (host gate,
-   issue #33836)
-2. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-3. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+1. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+2. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
    non-replay HIP launches
-4. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
-5. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+3. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4
+4. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
    +4.8 % at 16K, +4.0 % at 64K)
-6. `hip-fa-decode-tile-rdna35.patch` — quantized decode takes the sparse tile at
+5. `hip-fa-decode-tile-rdna35.patch` — quantized decode takes the sparse tile at
    GQA 8 on RDNA3.5 (depth-scaling)
-7. `hip-mmvq-fq-rdna35.patch` — fused activation quantize in the matvec
+6. `hip-mmvq-fq-rdna35.patch` — fused activation quantize in the matvec
    (decode +9.9 / +10.6 / +8.0 %)
-8. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
+7. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
    indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K; PPL identical,
    KLD at control floor)
 
 The Vulkan dequant+transpose fast path merged upstream (`51071835c`, see
-`bench/docs/UPSTREAMED.md`) and is no longer carried.
+`bench/docs/UPSTREAMED.md`), the Vulkan sparse-prefill patch (issue #33836) was
+superseded by merged upstream `#34421` (Vulkan `ggml_internal_top_k_rows`), and
+patch 8 of the `igpu-20261217` tag (`hip-fa-sparse-quant-kv`) was rejected on
+2026-12-18. None of them are carried in the current series.
 
 ## Build
 

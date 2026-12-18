@@ -26,18 +26,18 @@ index 044fb25c9..7ea2b0cf8 100644
      for (int j = 0; j < n; ++j) {
          if (nd[j]->type != GGML_TYPE_F32) {
              return 0;
-diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index ae605d72a..08a361291 100644
---- a/tests/test-backend-ops.cpp
-+++ b/tests/test-backend-ops.cpp
-@@ -17162,6 +17162,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+diff --git a/tests/test-backend-ops/fusion.cpp b/tests/test-backend-ops/fusion.cpp
+index 58cbdde8b..78928dfd9 100644
+--- a/tests/test-backend-ops/fusion.cpp
++++ b/tests/test-backend-ops/fusion.cpp
+@@ -4801,6 +4801,7 @@ void add_eval_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases)
      test_cases.emplace_back(new test_gdn_prologue(2,  2,  5, 1, true,  false, false));
      test_cases.emplace_back(new test_gdn_prologue(16, 3,  1, 1, false, false, false));
      test_cases.emplace_back(new test_gdn_prologue(16, 3,  8, 1, false, false, false));
 +    test_cases.emplace_back(new test_gdn_prologue(16, 1, 512, 1, false, false, false));
      test_cases.emplace_back(new test_gdn_prologue(4,  3,  3, 2, false, false, true));
      test_cases.emplace_back(new test_gdn_prologue(16, 3, 65, 1, false, false, false));
- 
+     // BF16 q, k, v: the prologue is not fused, the stores are
 -- 
 2.56.1
 

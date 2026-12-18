@@ -103,11 +103,11 @@ index 783e92ef4..4c387b549 100644
      ggml_cuda_kernel_launch(kernel, launch_params,
              (const T *) x->data, (const T *) residual->data,
              (const T *) post->data, comb ? (const T *) comb->data : nullptr, (T *) dst->data,
-diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 74fe71155..ae605d72a 100644
---- a/tests/test-backend-ops.cpp
-+++ b/tests/test-backend-ops.cpp
-@@ -13303,6 +13303,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+diff --git a/tests/test-backend-ops/other.cpp b/tests/test-backend-ops/other.cpp
+index 2c355c124..da5622b91 100644
+--- a/tests/test-backend-ops/other.cpp
++++ b/tests/test-backend-ops/other.cpp
+@@ -4019,6 +4019,10 @@ void add_eval_cases_other(std::vector<std::unique_ptr<test_case>> & test_cases)
      test_cases.emplace_back(new test_dsv4_hc_post(31, 17, false, true, false));
      test_cases.emplace_back(new test_dsv4_hc_post(2048, 21, true, true, false)); // Qwen4-35B-A3B prompt
      test_cases.emplace_back(new test_dsv4_hc_post(2048, 1, true, true, false));  // Qwen4-35B-A3B decode

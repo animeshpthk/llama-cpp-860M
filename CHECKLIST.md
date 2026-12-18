@@ -8,11 +8,11 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Rebuild current 8-patch base and verify Gemma decode parity/KLD**
+- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Rebuild current 7-patch base and verify Gemma decode parity/KLD**
       area: release · id: current-base-rebuild
-      Prerequisite before any new measurement: `build-igpu` is still the 9-patch `igpu-20261217` tag including rejected patch 8; repo series is now 8 patches and suite env is `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`.
-      Rebuild canonical dual-backend binary from current series on upstream `98c03e148c`, verify apply/build, confirm Gemma HIP q8_0 decode parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and same-config KLD control; record fresh binary SHA/baseline for tester.
-      refs: `bench/HANDOFF.md`, `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`
+      Prerequisite before any new measurement: `build-igpu` is still the 9-patch `igpu-20261217` tag including rejected patch 8 and superseded sparse-prefill; repo series is now 7 patches replaying on upstream master `c000059b`, and suite env is `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`.
+      Rebuild canonical dual-backend binary from current 7-patch series on upstream master `c000059b` (post test-split rebase), verify apply/build, confirm Gemma HIP q8_0 decode parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and same-config KLD control; record fresh binary SHA/baseline for tester.
+      refs: `bench/HANDOFF.md`, `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/docs/UPSTREAMED.md`
 - [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency**
       area: gemma4-prefill · id: gemma-d512-tile
       Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.
@@ -65,7 +65,7 @@ Delete items when done; edit via the `checklist_*` tools.
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **After those: dsv4-hc-post / gdn-nofuse / decode-tile follow-ups**
       area: upstreamables · id: upstream-followups-dsv4-gdn
       Isolate/re-measure `dsv4-hc-post`; `gdn-nofuse` needs a second AMD part; decode-tile asks the #32741 author and re-measures after #31234.
-      Do not open over `sparse-prefill` (f0ld's gist/issue) or #32741 (author's PR).
+      Do not open over f0ld's row-list grouping work (#34958/#34959 draft) or #32741 (author's PR).
       refs: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **vLLM/SGLang**
       area: misc · id: vllm-sglang
@@ -99,12 +99,12 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gate-on KLD table**
       area: benchmarks · id: gate-on-kld-table
-      Rerun the main KLD table on the current 8-patch series after patch 8 removal, at shapes that exercise the decode-only gates (`_fq`, A1b) with KV held fixed.
+      Rerun the main KLD table on the current 7-patch series (patch 8 and sparse-prefill removed), at shapes that exercise the decode-only gates (`_fq`, A1b) with KV held fixed.
       Runner env inheritance is fixed (`c18fee5bc`); streaming perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits cap and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`). Fold into candidate acceptance gates and the next release rather than running eagerly.
       refs: `bench/docs/METHOD.md`, `bench/results/TUNING-VERDICT-iter22-final.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Next igpu release after patch 8 removal (rebuild + refreshed matrix)**
       area: release · id: next-igpu-release
-      Repo series now has 8 patches; `igpu-20261217` tag still physically contains rejected patch 8, and published `BENCHMARKS.md`/README tables remain the 9-patch record.
+      Repo series now has 7 patches; `igpu-20261217` tag still physically contains rejected patch 8 and superseded sparse-prefill, and published `BENCHMARKS.md`/README tables remain the 9-patch record.
       After `current-base-rebuild` and any accepted Gemma candidate (or an upstream move): rebuild, run acceptance matrix + KLD with current shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
       refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/HANDOFF.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**

@@ -2036,3 +2036,15 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   parked bundle-only; updated `gate-on-kld-table` and `next-igpu-release`.
   Evidence `GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
   `GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `ROOFLINE.md`.
+- CI replay failure after patch-8 removal diagnosed: the workflow replayed the
+  series on then-current upstream/master `c000059b`; upstream had merged #34421
+  (Vulkan `ggml_internal_top_k_rows`) which supersedes f0ld's `sparse-prefill`
+  gist patch, and #35075 split `tests/test-backend-ops.cpp` into
+  `tests/test-backend-ops/*.cpp`, moving all test hunks. f0ld closed issue
+  #33836 on 2026-12-17 and will drop the patch, continuing row-list grouping in
+  #34958/#34959 draft. Removed `patches/sparse-prefill.patch` and its
+  series/manifest/STACK/README/RELEASE entries; recorded #34421 in
+  `UPSTREAMED.md`. Rebased the remaining 7 patches' test hunks into
+  `tests/test-backend-ops/{attention,fusion,gemm,other,recurrent}.cpp` and
+  verified all 7 apply cleanly via `git am --3way` on upstream master
+  `c000059b` (17 commits total). Series is now 7 patches; `check_docs.py` OK.

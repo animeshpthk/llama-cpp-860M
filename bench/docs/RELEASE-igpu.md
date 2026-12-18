@@ -17,22 +17,23 @@ upstream/master
 The patch series (`patches/series` is the authoritative list, mirrored by
 `patches/manifest.tsv` and `bench/docs/STACK.md`), applied in order:
 
-1. `sparse-prefill.patch` — Vulkan sparse prefill in the GQA layout, issue #33836
-2. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
-3. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
+1. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
+2. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
    non-replay HIP launches
-4. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
+3. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
    masking-kernel rewrite (exact: 4K KLD max 4e-6, 8K PPL identical to dense)
-5. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+4. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
    pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
-6. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
-7. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
-8. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
+5. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
+6. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
+7. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
 
 The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
-removed from the series (`bench/docs/UPSTREAMED.md`). Patch 8 of the
-`igpu-20261217` tag (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18 and
-dropped from the series; the next rebuild will not carry it.
+removed from the series (`bench/docs/UPSTREAMED.md`). The Vulkan
+`sparse-prefill` patch (issue #33836) was superseded by merged upstream `#34421`
+and dropped on 2026-12-18. Patch 8 of the `igpu-20261217` tag
+(`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18; the next rebuild will not
+carry either.
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch

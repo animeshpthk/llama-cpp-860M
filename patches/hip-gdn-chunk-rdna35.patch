@@ -765,11 +765,11 @@ index 210652670..b0d43ad2c 100644
      if (!src_pend) {
          ggml_cuda_gdn_mma_args<T> args = ggml_cuda_gdn_mma_args_from_tensor<T>(dst);
          args.state_out = state_d;
-diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 51ea13a7c..1865eeb54 100644
---- a/tests/test-backend-ops.cpp
-+++ b/tests/test-backend-ops.cpp
-@@ -6258,6 +6258,13 @@ struct test_gated_delta_net : public test_case {
+diff --git a/tests/test-backend-ops/recurrent.cpp b/tests/test-backend-ops/recurrent.cpp
+index 5bee9020e..d7a4b6d57 100644
+--- a/tests/test-backend-ops/recurrent.cpp
++++ b/tests/test-backend-ops/recurrent.cpp
+@@ -216,6 +216,13 @@ struct test_gated_delta_net : public test_case {
  
      const ggml_type type_qkv; // type of q, k and v
  
