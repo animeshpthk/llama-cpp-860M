@@ -31,16 +31,9 @@ Evidence:
       - Accounting probe found Q4_0 matmul slows as `-ub` grows.
       - Investigate config/occupancy/dispatch per ubatch shape; generic and
         exact; profile shallow with no deep/decode regression.
-- [ ] **Patch 8 (`hip-fa-sparse-quant-kv`) — REJECTED/DROP (2026-12-18).**
-      Full patch-8 revert restores Gemma HIP q8_0 parity (64K −0.56 %,
-      128K 0.00 %). Stage-2 dense-loader restoration and Stage-3 split-TU
-      (`fattn-tile-sparse-quant.cu`) failed the 128K acceptance bar: split
-      matched 64K (22.52/22.40 vs upstream 22.54/22.55) and passed
-      `FLASH_ATTN_EXT` 4560/4560 + Qwen 16K gate gain +2.95 %, but 128K pairs
-      were +2.75 % and +1.52 % behind upstream (one order +2.40 %). Next:
-      remove `hip-fa-sparse-quant-kv.patch` from series/manifest/STACK and next
-      `igpu` release; keep `TUNING-EVIDENCE-iter22.md` /
-      `TUNING-VERDICT-iter22-final.md`.
+- [ ] **Remove rejected patch 8 (`hip-fa-sparse-quant-kv`) from series/manifest/STACK.**
+      Decision: `bench/results/TUNING-VERDICT-iter22-final.md` (full revert restores Gemma q8_0 parity; split-TU failed the 128K bar).
+      Evidence: `bench/results/TUNING-EVIDENCE-iter22.md`; remove from `patches/series`, `patches/manifest.tsv`, `STACK.md`, and next `igpu` release.
 - **OUT:** approximate work reduction (top-k/block-sparse/KV eviction/linear/
   low-rank/SWA substitution/precision reduction) — owner rejected 2026-12-16.
 - **Note:** MTP/dspark drafts do not help prefill; draft cost-benefit/decode
