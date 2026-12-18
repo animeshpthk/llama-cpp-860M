@@ -8,11 +8,6 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Rebuild current 7-patch base and verify Gemma decode parity/KLD**
-      area: release · id: current-base-rebuild
-      Prerequisite before any new measurement: `build-igpu` is still the 9-patch `igpu-20261217` tag including rejected patch 8 and superseded sparse-prefill; repo series is now 7 patches replaying on upstream master `c000059b`, and suite env is `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`.
-      Rebuild canonical dual-backend binary from current 7-patch series on upstream master `c000059b` (post test-split rebase), verify apply/build, confirm Gemma HIP q8_0 decode parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and same-config KLD control; record fresh binary SHA/baseline for tester.
-      refs: `bench/HANDOFF.md`, `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/docs/UPSTREAMED.md`
 - [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency**
       area: gemma4-prefill · id: gemma-d512-tile
       Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.
@@ -123,6 +118,11 @@ Delete items when done; edit via the `checklist_*` tools.
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.
       Measure major/minor page faults before any footprint decision; do not quote the old ~1.9 ms/token (4.3 %) engram attribution — iter14 trace assigned those kernels to indexer K gather and sparse-tile listed rows.
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Baseline Gemma decode parity spot-check (build/KLD/smoke done)**
+      area: release · id: current-base-rebuild
+      Build fixed/verified 2026-12-18: patches/get-rows-raw-idx-k.patch now sets tests/test-backend-ops/common.h GGML_OP_COUNT == 102 (commit 8a1de0227); 7-patch replay clean; build-igpu rebuilt from igpu-build 98ab422e0 rc0; binary SHAs recorded in bench/HANDOFF.md.
+      Raw verification: same-binary Gemma HIP q8_0 KLD control mean -0.000000, max 0.000051, 99.9% 0.000050, top-p 100%; FLASH_ATTN_EXT --test 4715/4715 passed. Single 64K decode pair vs upstream 98c03e148c was noisy: A 22.03/21.19, B 20.80/21.34, paired -5.58%/+0.71%, mean -2.44% (sclk 2896/3000); 128K skipped by owner. Recheck only if needed before next release.
+      refs: `bench/HANDOFF.md`, `bench/docs/HISTORY.md`, `bench/results/TUNING-VERDICT-iter22-final.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Shallow Gemma non-matmul overhead: elemwise + quantize probe**
       area: gemma4-prefill · id: shallow-nonmatmul-overhead
       At d0, elemwise ~232 ms + quantize ~79 ms is ~15 % of 2122 ms, flat with depth (gelu ~90 ms, rms_norm, `quantize_mmq_q8_1`). Lower priority after matmul/attention.

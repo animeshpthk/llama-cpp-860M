@@ -2048,3 +2048,34 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `tests/test-backend-ops/{attention,fusion,gemm,other,recurrent}.cpp` and
   verified all 7 apply cleanly via `git am --3way` on upstream master
   `c000059b` (17 commits total). Series is now 7 patches; `check_docs.py` OK.
+
+## 2026-12-18 19:20–20:15 — baseline rebuild fix, ISA roofline audit, iter24 plan
+
+- **Baseline patch/build fix:** canonical 7-patch build on `c000059b` first
+  failed in `tests/test-backend-ops/common.h` (`GGML_OP_COUNT == 101` after
+  upstream test split); `GET_ROWS_RAW` raises count to 102. Updated
+  `patches/get-rows-raw-idx-k.patch` first commit to assert 102; full replay
+  verified (17 commits), committed `8a1de0227`, pushed. Incremental build in
+  `steambox` rc 0; `igpu-build` HEAD `98ab422e0`; binary SHAs recorded in
+  `bench/HANDOFF.md`.
+- **Baseline verification:** raw runs `$BENCH_ROOT/results/runs/base-rebuild-*`:
+  same-binary Gemma HIP q8_0 KLD control mean `-0.000000`, max `0.000051`,
+  top-p 100 %; `FLASH_ATTN_EXT --test` 4715/4715 passed. Single 64K decode
+  parity pair vs upstream `98c03e148c` mean `-2.44 %` (`-5.58 %/+0.71 %`,
+  one noisy order, sclk 2896/3000); 128K skipped by owner to focus on patch
+  work. Checklist build item demoted to low-priority parity spot-check.
+- **ISA/objdump roofline diagnostic:** CPU-only audit on current build,
+  documented in `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md` (commit
+  `a403e303e`), interpreted by ISA section numbers only. Gemma D512 Q8_0 tile
+  is spill-free (167 VGPR, 59,392 B LDS, 0 WMMA, scalar `v_dot2_f32_f16` +
+  `v_pk_fma_f16`); F16 sibling shows ~17 % fewer static instructions with
+  identical dot/FMA/LDS counts. Shared D256 WMMA dense kernels (Gemma SWA
+  `<256,256,16,4>`, Qwen dense `<256,256,8,8>`) sit at 256 VGPR with heavy
+  spills (246/273 VGPR spills, 676/812 B private segment). Q4_0 MMQ, IQ4_XS
+  MMQ, sparse tile, indexer and GDN are spill-free or minor (10 spills sparse
+  tile). Checklist additions: `isa-kernel-audit`, `isa-cache-policy-probe`,
+  `wmma-d256-spill-probe` (medium; smaller ncols still spills, not a drop-in).
+- **Plan:** `bench/results/TUNING-PLAN-iter24.md` prepared for D512 Q8_0
+  full-attention tile config/occupancy Stage-0 probe; owner directive: skip
+  128K/full matrix now, proceed with the iter24 patch/probe loop. No probe
+  worktree or new production code yet.

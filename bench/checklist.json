@@ -229,19 +229,18 @@
     },
     {
       "id": "current-base-rebuild",
-      "status": "ongoing",
-      "priority": "urgent",
+      "status": "backlog",
+      "priority": "low",
       "area": "release",
-      "title": "Rebuild current 7-patch base and verify Gemma decode parity/KLD",
+      "title": "Baseline Gemma decode parity spot-check (build/KLD/smoke done)",
       "notes": [
-        "Prerequisite before any new measurement: `build-igpu` is still the 9-patch `igpu-20261217` tag including rejected patch 8 and superseded sparse-prefill; repo series is now 7 patches replaying on upstream master `c000059b`, and suite env is `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`.",
-        "Rebuild canonical dual-backend binary from current 7-patch series on upstream master `c000059b` (post test-split rebase), verify apply/build, confirm Gemma HIP q8_0 decode parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and same-config KLD control; record fresh binary SHA/baseline for tester."
+        "Build fixed/verified 2026-12-18: patches/get-rows-raw-idx-k.patch now sets tests/test-backend-ops/common.h GGML_OP_COUNT == 102 (commit 8a1de0227); 7-patch replay clean; build-igpu rebuilt from igpu-build 98ab422e0 rc0; binary SHAs recorded in bench/HANDOFF.md.",
+        "Raw verification: same-binary Gemma HIP q8_0 KLD control mean -0.000000, max 0.000051, 99.9% 0.000050, top-p 100%; FLASH_ATTN_EXT --test 4715/4715 passed. Single 64K decode pair vs upstream 98c03e148c was noisy: A 22.03/21.19, B 20.80/21.34, paired -5.58%/+0.71%, mean -2.44% (sclk 2896/3000); 128K skipped by owner. Recheck only if needed before next release."
       ],
       "refs": [
         "bench/HANDOFF.md",
-        "bench/results/TUNING-VERDICT-iter22-final.md",
-        "bench/docs/RELEASE-igpu.md",
-        "bench/docs/UPSTREAMED.md"
+        "bench/docs/HISTORY.md",
+        "bench/results/TUNING-VERDICT-iter22-final.md"
       ]
     },
     {
