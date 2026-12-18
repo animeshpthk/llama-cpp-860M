@@ -20,17 +20,22 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 5 | `hip-gdn-chunk-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_GDN_CHUNK=0` | pp2048 +4.8 % @16K, +4.0 % @64K; op 3.3× | KLD at floor | **no PR** (port of strix) |
 | 6 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of PR #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends PR #32741) |
 | 7 | `hip-mmvq-fq-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` (0 off default) | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
-| 8 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=1` (0 off default) | decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K | bit-exact (`ppl --ub 1` identical) | **no PR** (sparse complement of the merged dense tile-quant) |
-| 9 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (0 off default) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
+| 8 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (0 off default) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
 
 Patch numbers are the 1-based position in `patches/series` (the authority for
 the list); merged work is not listed here, it lives in `UPSTREAMED.md`. The
 Vulkan dequant+transpose fast path merged upstream as `51071835c` (PR #34371,
 2026-12-14) and is no longer carried.
 
-Backend split (active): Vulkan carries 1 (entry 1); HIP carries 8 (entries 2–9).
-Seven of the nine are device or kernel-shape work; two (entries 4–5: sparse
+Backend split (active): Vulkan carries 1 (entry 1); HIP carries 7 (entries 2–8).
+Six of the eight are device or kernel-shape work; two (entries 4–5: sparse
 tile/PR #32741 and chunked GDN) are algorithmic.
+
+**Dropped 2026-12-18:** `hip-fa-sparse-quant-kv` (formerly entry 8) caused a
+Gemma HIP q8_0 decode regression; the split-TU fix failed the 128K acceptance
+bar, so the patch was rejected and removed from the series. Tag
+`igpu-20261217` still physically contains it; the next rebuild will not.
+Evidence: `bench/results/TUNING-VERDICT-iter22-final.md`.
 
 ## 1. `sparse-prefill` — f0ld's gist on issue #33836, validated by us
 
@@ -111,17 +116,7 @@ tile/PR #32741 and chunked GDN) are algorithmic.
 - **Replay note (2026-12-17)**: `mmvq-fq.cu` includes `common-{arch,context,launch,reduce,fastdiv,math}.cuh` for the helpers upstream moved out of `common.cuh` on `98c03e148c`. No semantic change.
 - **Upstreamability**: a new RDNA3.5-gated kernel, so it needs its own PR after it ships and gates here; credit strix for the original.
 
-## 8. `hip-fa-sparse-quant-kv` — ours, series entry 8 (decode)
-
-- **Files** (rebased 2026-12-14 onto the merged dense tile-quant): `fattn-common.cuh` (the `use_sparse` template parameter and sparse read in upstream's `flash_attn_load_tile_dequant`, two `use_sparse=true` specializations, `vpe` asserts), `fattn-tile.cuh` (`may_use_sparse` for q8_0, `need_f16_K/V` at the sparse launch), `fattn-tile.cu` (the gate predicate + `ncols2` mirror, dispatch OR), `fattn.cu` (`get_alloc_size` OR), `tests/test-backend-ops.cpp` (5 cases). 5 files, +169/-17 — the dense subset is upstream now.
-- **Mechanism**: at decode (`Q->ne[1] <= 2`) with a q8_0 K/V cache, the sparse tile loader reads the `block_q8_0` rows where the sparse indices point instead of running `k_get_rows` + `dequantize_block_q8_0_f16` into an f16 scratch first. Bit-exact: same `__hmul2` operands and rounding as the row converter.
-- **Effect**: decode +1.93 / +1.14 / +1.40 % at 8K / 16K / 64K (shipped-config pairing, 3 order-reversed rounds), +2.50 / +1.44 / +1.20 % on the `_fq`-off pairing. Accounting: -1.086 ms/token of conversion, +0.404 ms of in-tile dequantisation, net 0.68 ms.
-- **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default), 1 on (q8_0 only).
-- **Replay note (2026-12-15)**: context refreshed for upstream/master `603610e1d6`; test additions moved after upstream's new FA test block. No semantic change.
-- **Memory**: not demonstrated. The f16 scratch is per FA node; the all-layers hypothesis (~2.7 GiB at 128K) is refuted by the GTT sign, the one-buffer case (~134 MB) is below the sampler noise.
-- **Upstreamability**: the combination the merged dense tile-quant work left out ("sparse stays FP16 only"); needs a `61-virtual` compile check for the `!FAST_FP16_AVAILABLE` sibling before submission, and the gate dropped or made compile-time.
-
-## 9. `get-rows-raw-idx-k` — ours, generic core op + Qwen4 pooled gather
+## 8. `get-rows-raw-idx-k` — ours, generic core op + Qwen4 pooled gather
 
 - **Files** (16 files, +397/−5): `ggml/include/ggml.h`, `ggml/src/ggml.c`
   (new `GGML_OP_GET_ROWS_RAW` + `ggml_get_rows_raw`), `ggml-backend-meta.cpp`,
@@ -154,7 +149,7 @@ tile/PR #32741 and chunked GDN) are algorithmic.
   0.14651** identical both arms.
 - **Gate**: `LLAMA_IDX_K_RAW` — 0 off (default, off path identical), 1 on.
   Shipped config enables `=1` in `bench/suite.json` `ours-hip` env alongside
-  `_fq=2` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1`. Vulkan stage 2 (raw shader)
+  `_fq=2`. Vulkan stage 2 (raw shader)
   is not implemented; the probe logs "not supported, set to disabled".
 - **Acceptance note**: 16K weaker order pairing is below 2 %; accepted under
   the plan's exception (exact/control floor, strictly fewer bytes/work in the

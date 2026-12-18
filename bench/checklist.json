@@ -17,21 +17,6 @@
       ]
     },
     {
-      "id": "remove-rejected-patch8",
-      "status": "ongoing",
-      "priority": "high",
-      "area": "release",
-      "title": "Remove rejected patch 8 (`hip-fa-sparse-quant-kv`) from series/manifest/STACK",
-      "notes": [
-        "Decision: `bench/results/TUNING-VERDICT-iter22-final.md` (full revert restores Gemma q8_0 parity; split-TU failed the 128K bar).",
-        "Remove from `patches/series`, `patches/manifest.tsv`, `STACK.md`, and the next `igpu` release."
-      ],
-      "refs": [
-        "bench/results/TUNING-VERDICT-iter22-final.md",
-        "bench/results/TUNING-EVIDENCE-iter22.md"
-      ]
-    },
-    {
       "id": "streaming-perplexity-pr",
       "status": "waiting-external",
       "priority": "medium",
@@ -220,6 +205,21 @@
       ],
       "refs": [
         "bench/results/NPU-ZEST-REFERENCE-2026-12-15.md"
+      ]
+    },
+    {
+      "id": "next-igpu-release",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "release",
+      "title": "Next igpu release after patch 8 removal (rebuild + refreshed matrix)",
+      "notes": [
+        "Repo series now has 8 patches; `igpu-20261217` tag still physically contains rejected patch 8, and published `BENCHMARKS.md`/README tables remain the 9-patch record.",
+        "Next release: rebuild from current series, run acceptance matrix + KLD with shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu."
+      ],
+      "refs": [
+        "bench/results/TUNING-VERDICT-iter22-final.md",
+        "bench/docs/RELEASE-igpu.md"
       ]
     }
   ]

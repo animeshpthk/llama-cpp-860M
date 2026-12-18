@@ -64,7 +64,9 @@ bench/run.py suite TAG --plan bench/suite.json  # the full suite
 **upstream master and ours, both dual-backend**, `pp2048` at 0, 16K, 64K and
 128K, `tg128` decode at 0, 16K, 64K and 128K (0 was added to align decode ticks
 with prefill; the published `cfg1215r5` matrix was measured with 8K instead),
-plus the KLD deviation check and the three shipped decode gates on `ours-hip`.
+plus the KLD deviation check and the shipped decode gates on `ours-hip`
+(`GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`; the published `cfg1215r5`
+`igpu-20261217` matrix also enabled the since-dropped sparse-quant gate).
 `bench/suite.cfg1215r5.json` is the archived two-gate plan for the published
 matrix. `--only` runs one leg (`prefill`, `tg`, `logits`, `pairs`), so a repeat
 does not redo the whole matrix. There is deliberately no stale Homebrew/1.1.1

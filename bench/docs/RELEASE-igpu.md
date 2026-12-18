@@ -27,11 +27,12 @@ The patch series (`patches/series` is the authoritative list, mirrored by
    pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
 6. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
 7. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
-8. `hip-fa-sparse-quant-kv.patch` — q8_0 K/V read in the sparse tile (decode)
-9. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
+8. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
 
 The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
-removed from the series (`bench/docs/UPSTREAMED.md`).
+removed from the series (`bench/docs/UPSTREAMED.md`). Patch 8 of the
+`igpu-20261217` tag (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18 and
+dropped from the series; the next rebuild will not carry it.
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch

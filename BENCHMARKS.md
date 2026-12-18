@@ -230,8 +230,9 @@ release history, not as a reference point.
   upstream HIP; ours Vulkan is −1.0 % against upstream Vulkan (entry 1 is the
   only Vulkan-visible patch; `_fq`, A1 and the FA/GDN patches are HIP-only).
 - **Decode is measured with the shipped gates on** (`_fq=2` +
-  `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5` rows; future suite
-  refreshes also enable A1b `LLAMA_IDX_K_RAW=1`): HIP leads Vulkan at every
+  `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5`/`igpu-20261217` rows;
+  the sparse-quant gate was dropped on 2026-12-18, so future suite refreshes
+  enable `_fq=2` + A1b `LLAMA_IDX_K_RAW=1` only): HIP leads Vulkan at every
   depth (+5.1 / +7.1 / +4.4 / +3.2 %).
 - **128K decode** (new row, `-r 5`): shipped-gate HIP 17.96 t/s vs upstream HIP
   12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %). The 64K→128K drop is 12.3 %

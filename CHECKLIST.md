@@ -13,11 +13,6 @@ Delete items when done; edit via the `checklist_*` tools.
       Accounting probe found Q4_0 matmul slows as `-ub` grows.
       Investigate config/occupancy/dispatch per ubatch shape; generic and exact; profile shallow with no deep/decode regression.
       refs: `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Remove rejected patch 8 (`hip-fa-sparse-quant-kv`) from series/manifest/STACK**
-      area: release · id: remove-rejected-patch8
-      Decision: `bench/results/TUNING-VERDICT-iter22-final.md` (full revert restores Gemma q8_0 parity; split-TU failed the 128K bar).
-      Remove from `patches/series`, `patches/manifest.tsv`, `STACK.md`, and the next `igpu` release.
-      refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/results/TUNING-EVIDENCE-iter22.md`
 
 ## Waiting on external review
 
@@ -90,6 +85,11 @@ Delete items when done; edit via the `checklist_*` tools.
       Rerun the main KLD table on the current series at shapes that actually exercise the decode-only gates (`_fq`, A1 sparse quant, A1b).
       Runner env inheritance is fixed (`c18fee5bc`); streaming perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits cap and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`).
       refs: `bench/docs/METHOD.md`
+- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Next igpu release after patch 8 removal (rebuild + refreshed matrix)**
+      area: release · id: next-igpu-release
+      Repo series now has 8 patches; `igpu-20261217` tag still physically contains rejected patch 8, and published `BENCHMARKS.md`/README tables remain the 9-patch record.
+      Next release: rebuild from current series, run acceptance matrix + KLD with shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
+      refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.

@@ -2016,3 +2016,11 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   mean +1.52 % (A 17.10/17.10 vs B 17.21/17.51, one order +2.40 % >2 % bar).
   Final verdict: reject split fix and drop patch 8 from series; evidence
   `TUNING-EVIDENCE-iter22.md`, `TUNING-VERDICT-iter22-final.md`.
+- Patch 8 removal executed: deleted `patches/hip-fa-sparse-quant-kv.patch` and
+  its `patches/series` + `patches/manifest.tsv` entries; renumbered
+  `get-rows-raw-idx-k` to entry 8 in `STACK.md`, `README.md` and
+  `RELEASE-igpu.md`; removed `GGML_CUDA_FA_SPARSE_QUANT_KV=1` from
+  `bench/suite.json` `ours-hip` env; remaining 8 patches replay cleanly on
+  `98c03e148c` (`git apply --3way`); `check_docs.py` OK. `igpu-20261217` tag is
+  unchanged and still contains patch 8; published `BENCHMARKS.md` remains the
+  9-patch `igpu-20261217` record until the next release matrix.

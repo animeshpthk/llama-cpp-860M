@@ -1,17 +1,22 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 18:45**.
+Updated **2026-12-18**.
 
-**Current state (2026-12-18):** `main` clean/pushed at `3ccc95d01`. iter22
-closed: patch 8 (`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode regression)
+**Current state (2026-12-18):** iter22 closed: patch 8
+(`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode regression)
 **rejected/dropped**; split-TU fix failed 128K acceptance, full revert restores
-Gemma parity. Patch 8 is still physically in `patches/` and `igpu-20261217`;
-removal is pending open work. The new `repo-guardrails` OpenCode plugin is live:
-`bench/checklist.json` is the source of truth, `CHECKLIST.md` is generated with
-priority badges, commits go through the gated `commit` tool, raw `gh`/`git commit`
-shell commands are blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs.
-Next: work on the checklist via `checklist_*` tools, then remove patch 8 and
-start single-stream Gemma prefill optimization. See the newest compaction block.
+Gemma parity. Patch 8 has been removed from `patches/series`,
+`patches/manifest.tsv`, `patches/hip-fa-sparse-quant-kv.patch`,
+`bench/docs/STACK.md`, `README.md`, `bench/docs/RELEASE-igpu.md`, and the
+`bench/suite.json` `ours-hip` env; the remaining 8 patches replay cleanly on
+upstream base `98c03e148c` (`git apply --3way`) and `check_docs.py` is OK. Tag
+`igpu-20261217` still physically contains patch 8; the next `igpu` rebuild will
+not. The `repo-guardrails` OpenCode plugin is live: `bench/checklist.json` is
+the source of truth, `CHECKLIST.md` is generated with priority badges, commits
+go through the gated `commit` tool, raw `gh`/`git commit` shell commands are
+blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs. Next: finish
+checklist triage and start single-stream Gemma prefill optimization. See the
+newest compaction block.
 
 Older summary (2026-12-17 04:35): Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
@@ -71,8 +76,9 @@ note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
   commits: `daf834e92` repo-guardrails plugin, `4dce13496` bench/checklist.json
   source + deterministic render, `3ccc95d01` priority badges; docs/verdicts
   `7e1a3c534`/`b10d24831`. `origin/igpu` still at release tag `igpu-20261217`
-  (`3bbb570ad9`, upstream `98c03e148c` + 9 patches) — **still contains rejected
-  patch 8**; no new igpu release yet.
+  (`3bbb570ad9`, upstream `98c03e148c` + 9 patches) — still contains rejected
+  patch 8; patch 8 removed from repo series on 2026-12-18, no new igpu release
+  yet.
 - **iter22 verdict (done):** Gemma HIP q8_0 decode penalty is q8_0-only; f16
   parity. Full patch-8 revert restores parity (64K −0.56%, 128K 0.00%).
   Stage-2 dense-loader restore + sparse loader split still failed 64K by ~6.45%

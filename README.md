@@ -16,8 +16,12 @@ History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 Overnight rebased 9-patch matrix, upstream base `98c03e148c`, same host, q8_0
 KV, `-fa on`, dual-backend binaries, 2026-12-17 (`ovn-20261216-{qwen,gemma}`,
 `-r 5`, clocks maxed 2986-3000 MHz; full tables/flags/dates in
-[BENCHMARKS.md](BENCHMARKS.md)). Ours HIP arms use the shipped gates
+[BENCHMARKS.md](BENCHMARKS.md)). That published 9-patch matrix is the
+`igpu-20261217` tag; its HIP arms used the then-shipped gates
 (`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`).
+Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18 and dropped from
+the current series, so the next release uses
+`GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1` and needs a refreshed matrix.
 
 ### Qwen4-35B-A3B UD-IQ4_XS
 
@@ -111,9 +115,7 @@ and are separate from `main`.
    GQA 8 on RDNA3.5 (depth-scaling)
 7. `hip-mmvq-fq-rdna35.patch` — fused activation quantize in the matvec
    (decode +9.9 / +10.6 / +8.0 %)
-8. `hip-fa-sparse-quant-kv.patch` — q8_0 K/V read in the sparse tile on
-   RDNA3.5 (decode +1.9–2.5 % @8K, +1.1–1.4 % @16K, +1.2–1.4 % @64K)
-9. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
+8. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
    indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K; PPL identical,
    KLD at control floor)
 
