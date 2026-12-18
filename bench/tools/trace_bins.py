@@ -78,6 +78,11 @@ def main():
         help="marker occurrences per ubatch bin (default 1)",
     )
     ap.add_argument(
+        "--no-bins",
+        action="store_true",
+        help="aggregate the whole trace into one bin (inventory only; no marker/indexer)",
+    )
+    ap.add_argument(
         "--tokens", type=int, default=512, help="tokens per ubatch, for the n_kv column"
     )
     ap.add_argument("--json", action="store_true")
@@ -118,6 +123,13 @@ def main():
             per[b][classify(r["Kernel_Name"])] += dur
             calls[b][r["Kernel_Name"]] += 1
             kern[b][r["Kernel_Name"]] += dur
+    elif a.no_bins:
+        for r in rows:
+            s = int(r["Start_Timestamp"])
+            dur = (int(r["End_Timestamp"]) - s) / 1e6
+            per[0][classify(r["Kernel_Name"])] += dur
+            calls[0][r["Kernel_Name"]] += 1
+            kern[0][r["Kernel_Name"]] += dur
     else:
         ix = sorted(
             int(r["Start_Timestamp"]) for r in rows if "lightning_indexer" in r["Kernel_Name"]
@@ -158,7 +170,9 @@ def main():
 
     if a.decode:
         bins = sorted(per)
-        if a.steps:
+        if a.no_bins:
+            keep = bins
+        elif a.steps:
             keep = bins[-a.steps :]
         else:
             keep = [b for b in bins if sum(per[b].values()) <= a.max_bin_ms]

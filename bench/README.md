@@ -30,6 +30,8 @@ bench/run.py b abs  TAG BIN DEPTH [--ub N --batch N]  # one number; batch >= ub 
 bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefill (plan file adds decode + KLD)
 bench/run.py b pair TAG A B DEPTH [--ub N --batch N]  # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH [--tg N] [--ub N --batch N]  # rocprofv3 trace + bins (<= 16K; --tg traces decode)
+                                      # --ctk T/--ctv T override K/V cache types separately (e.g. q8_0/q5_1)
+                                      # --no-bins aggregates whole trace into one inventory bin (no marker/indexer)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL

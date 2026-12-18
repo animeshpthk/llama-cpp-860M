@@ -8,7 +8,7 @@
   run.py b abs  TAG BIN DEPTH  [--pp N --tg N --dev D --reps N --host --env K=V --note S]
   run.py suite  TAG BIN  [--depths 0,16384,65536,131072] [same b options]  # prefill ladder
   run.py b pair TAG BIN_A BIN_B DEPTH  [same options]        # A B B A, order-reversed
-  run.py p      TAG BIN DEPTH  [--pp N --tg N --qsa N --kv T]  # rocprofv3 kernel trace
+  run.py p      TAG BIN DEPTH  [--pp N --tg N --qsa N --kv T --ctk T --ctv T]  # rocprofv3 trace
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
   run.py k      TAG BASE TEST  [--env-base K=V --env-test K=V --ctx N --chunks N]
   run.py ppl    TAG PERPLEXITY [--ctx N --chunks N --ub N --env K=V]  # plain PPL, decode check
@@ -430,6 +430,19 @@ def execute(
     return rc
 
 
+def kv_types(args) -> tuple[str, str]:
+    """Resolve K/V cache types from --kv plus optional --ctk/--ctv overrides."""
+    kv = getattr(args, "kv", "q8_0") or "q8_0"
+    ctk = getattr(args, "ctk", None) or kv
+    ctv = getattr(args, "ctv", None) or kv
+    return ctk, ctv
+
+
+def kv_label(args) -> str:
+    ctk, ctv = kv_types(args)
+    return f"{ctk}/{ctv}" if ctk != ctv else ctk
+
+
 def lb_flags(
     depth: int,
     pp: int,
@@ -439,6 +452,7 @@ def lb_flags(
     kv: str = "q8_0",
     ub: int = 0,
     batch: int = 0,
+    ctv: str | None = None,
 ) -> list[str]:
     """llama-bench flags. `ub` > 0 overrides the compute ubatch (`-ub`); 0 keeps
     the binary default (512). `batch` > 0 overrides the logical batch (`-b`);
@@ -469,7 +483,7 @@ def lb_flags(
         "-ctk",
         kv,
         "-ctv",
-        kv,
+        ctv or kv,
         "--device",
         dev,
     ]
@@ -496,6 +510,10 @@ def cmd_bench(args) -> None:
     shape = f"pp{args.pp}" + (f"-tg{args.tg}" if args.tg else "") + f"@d{args.depth}"
     extra = list(args.env or [])
     runtime = runtime_of(args)
+    ctk, ctv = kv_types(args)
+    kv_note = (
+        f" kv={kv_label(args)}" if getattr(args, "ctk", None) or getattr(args, "ctv", None) else ""
+    )
 
     def one(binary: str, label: str, run: int) -> tuple[str, str, GttSampler | None]:
         log = os.path.join(d, f"{label}-{shape}-{run}.log")
@@ -517,9 +535,10 @@ def cmd_bench(args) -> None:
                         args.tg,
                         args.dev,
                         args.reps,
-                        args.kv,
+                        ctk,
                         args.ub,
                         args.batch,
+                        ctv=ctv,
                     ),
                 ],
                 runtime=runtime,
@@ -563,7 +582,7 @@ def cmd_bench(args) -> None:
             bin=os.path.basename(args.bins[0]),
             sha=bin_sha(args.bins[0]),
             sclk=clk,
-            note=(args.note or "") + gtt_note,
+            note=(args.note or "") + kv_note + gtt_note,
         )
         return
 
@@ -594,7 +613,7 @@ def cmd_bench(args) -> None:
         bin=f"{os.path.basename(args.bins[0])}/{os.path.basename(args.bins[1])}",
         sha=f"{bin_sha(args.bins[0])}/{bin_sha(args.bins[1])}",
         sclk=runs[("A", 1)][0],
-        note=args.note or "",
+        note=(args.note or "") + kv_note,
     )
 
 
@@ -699,6 +718,8 @@ def cmd_suite(args) -> None:
                 ub=0,
                 batch=0,
                 kv=kv,
+                ctk=getattr(args, "ctk", None),
+                ctv=getattr(args, "ctv", None),
                 host=b.get("host", args.host),
                 container=b.get("container", False),
                 bundle=b.get("bundle", False),
@@ -722,6 +743,8 @@ def cmd_suite(args) -> None:
                     ub=0,
                     batch=0,
                     kv=kv,
+                    ctk=getattr(args, "ctk", None),
+                    ctv=getattr(args, "ctv", None),
                     host=b.get("host", args.host),
                     container=b.get("container", False),
                     bundle=b.get("bundle", False),
@@ -775,6 +798,7 @@ def cmd_profile(args) -> None:
             "pass --allow-deep-trace only after verifying the model/context fits"
         )
     d = run_dir(args.tag)
+    ctk, ctv = kv_types(args)
     shape = f"tg{args.tg}@d{args.depth}" if args.tg else f"pp{args.pp}@d{args.depth}"
     pref = os.path.join(d, f"trace-{shape}")
     for f in os.listdir(d):
@@ -802,9 +826,10 @@ def cmd_profile(args) -> None:
                 args.tg,
                 args.dev,
                 getattr(args, "reps", 1),
-                args.kv,
+                ctk,
                 args.ub,
                 args.batch,
+                ctv=ctv,
             ),
         ],
         runtime=RUNTIME_CONTAINER,
@@ -826,7 +851,8 @@ def cmd_profile(args) -> None:
         f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
         f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
         f"model={os.path.basename(model)} depth={args.depth} pp={args.pp} "
-        f"reps={getattr(args, 'reps', 1)} qsa={args.qsa} marker={args.marker}\n"
+        f"reps={getattr(args, 'reps', 1)} qsa={args.qsa} marker={args.marker} "
+        f"no_bins={int(getattr(args, 'no_bins', False))} kv={ctk}/{ctv}\n"
     )
     p = subprocess.run(
         [
@@ -840,6 +866,7 @@ def cmd_profile(args) -> None:
                 if args.marker
                 else []
             ),
+            *(["--no-bins"] if getattr(args, "no_bins", False) else []),
             "--tokens",
             "1" if args.tg else str(args.tokens),
             *(["--decode", "--steps", str(args.tg)] if args.tg else []),
@@ -869,7 +896,7 @@ def cmd_profile(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note=f"model={os.path.basename(model)}",
+        note=f"model={os.path.basename(model)} kv={ctk}/{ctv}",
     )
 
 
@@ -947,7 +974,13 @@ def cmd_op(args) -> None:
 
 
 def ppl_flags(
-    ctx: int, chunks: int, kv: str, dev: str | None = None, ub: int = 512, batch: int = 0
+    ctx: int,
+    chunks: int,
+    kv: str,
+    dev: str | None = None,
+    ub: int = 512,
+    batch: int = 0,
+    ctv: str | None = None,
 ) -> list[str]:
     flags = [
         "-m",
@@ -975,7 +1008,7 @@ def ppl_flags(
         "-ctk",
         kv,
         "-ctv",
-        kv,
+        ctv or kv,
     ]
     if batch > 0:
         flags += ["-b", str(batch)]
@@ -993,7 +1026,9 @@ def cmd_logits(args) -> None:
     """Save the full-vocab log-probabilities of one build for offline KLD pairs."""
     d = run_dir(args.tag)
     out = args.out or os.path.join(ROOT, "results", f"logits-{args.tag}.bin")
-    log = os.path.join(d, f"logits-{os.path.basename(args.bin)}-{args.kv}.log")
+    ctk, ctv = kv_types(args)
+    kv_tag = kv_label(args).replace("/", "-")
+    log = os.path.join(d, f"logits-{os.path.basename(args.bin)}-{kv_tag}.log")
     rc = execute(
         log,
         [
@@ -1001,10 +1036,11 @@ def cmd_logits(args) -> None:
             *ppl_flags(
                 args.ctx,
                 args.chunks,
-                args.kv,
+                ctk,
                 args.dev,
                 getattr(args, "ub", 512),
                 getattr(args, "batch", 0),
+                ctv=ctv,
             ),
             "--save-all-logits",
             out,
@@ -1015,13 +1051,13 @@ def cmd_logits(args) -> None:
     if rc != 0:
         die(f"logits run failed, see {log}")
     mb = os.path.getsize(out) / 2**20
-    print(f"{args.tag} logits {args.kv} {mb:.0f} MiB -> {out}")
+    print(f"{args.tag} logits {kv_label(args)} {mb:.0f} MiB -> {out}")
     append_summary(
         d,
         date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         tag=args.tag,
         kind="logits",
-        shape=f"ctx{args.ctx}-chunks{args.chunks}-{args.kv}",
+        shape=f"ctx{args.ctx}-chunks{args.chunks}-{kv_tag}",
         device=args.dev,
         reps=args.chunks,
         value=out,
@@ -1029,7 +1065,7 @@ def cmd_logits(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk="",
-        note=f"kv={args.kv}",
+        note=f"kv={kv_label(args)}",
     )
 
 
@@ -1039,13 +1075,15 @@ def cmd_kld(args) -> None:
     base_kld = getattr(args, "base_kld", None) or os.path.join(
         ROOT, "results", f"kld-base-{args.tag}.kld"
     )
+    ctk, ctv = kv_types(args)
     common = ppl_flags(
         args.ctx,
         args.chunks,
-        getattr(args, "kv", "q8_0"),
+        ctk,
         getattr(args, "dev", None),
         getattr(args, "ub", 512),
         getattr(args, "batch", 0),
+        ctv=ctv,
     )
     log_base = os.path.join(d, "kld-base.log")
     if not os.path.exists(base_kld) or args.force:
@@ -1102,9 +1140,13 @@ def cmd_ppl(args) -> None:
     """
     d = run_dir(args.tag)
     log = os.path.join(d, f"ppl-ctx{args.ctx}-ub{args.ub}-chunks{args.chunks}.log")
+    ctk, ctv = kv_types(args)
     rc = execute(
         log,
-        [args.bin, *ppl_flags(args.ctx, args.chunks, args.kv, args.dev, args.ub, args.batch)],
+        [
+            args.bin,
+            *ppl_flags(args.ctx, args.chunks, ctk, args.dev, args.ub, args.batch, ctv=ctv),
+        ],
         runtime=runtime_of(args),
         extra_env=list(args.env or []),
         timeout=args.timeout,
@@ -1355,6 +1397,7 @@ def cmd_server(args) -> None:
     base_url = f"http://127.0.0.1:{port}"
     runtime = runtime_of(args)
     extra_env = list(args.env or [])
+    ctk, ctv = kv_types(args)
     argv = [
         args.bin,
         "-m",
@@ -1374,9 +1417,9 @@ def cmd_server(args) -> None:
         "-ot",
         "per_layer_token_embd=CPU",
         "-ctk",
-        args.kv,
+        ctk,
         "-ctv",
-        args.kv,
+        ctv,
         "--device",
         args.dev,
         "-np",
@@ -1550,7 +1593,7 @@ def cmd_server(args) -> None:
             if args.draft_model or args.spec_type or args.mmproj
             else ""
         )
-        + f"kv={args.kv} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
+        + f"kv={kv_label(args)} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
         + (f" {gtt.note()}" if gtt is not None else "")
         + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
     )
@@ -1671,6 +1714,8 @@ def main() -> None:
             help="force the self-contained bundle (default when present)",
         )
         p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+        p.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+        p.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
         p.add_argument("--env", action="append", metavar="K=V")
         p.add_argument(
             "--gtt-trace",
@@ -1705,6 +1750,8 @@ def main() -> None:
     su.add_argument("--plan", help="JSON plan: builds, depths, kv, quality")
     su.add_argument("--depths", help="override, e.g. 0,16384,65536,131072")
     su.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    su.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    su.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     su.add_argument("--pp", type=int, default=PP)
     su.add_argument("--tg", type=int, default=128)
     su.add_argument("--dev", default=DEV)
@@ -1732,6 +1779,11 @@ def main() -> None:
         help="kernel-name substring ending each ubatch/graph for non-indexer models (e.g. softcap_f32)",
     )
     p.add_argument("--marker-count", type=int, default=1, help="marker occurrences per bin")
+    p.add_argument(
+        "--no-bins",
+        action="store_true",
+        help="aggregate the whole trace into one bin (kernel inventory; no marker/indexer)",
+    )
     p.add_argument("--tokens", type=int, default=512)
     p.add_argument("-r", "--reps", type=int, default=1, help="llama-bench repetitions")
     p.add_argument(
@@ -1740,6 +1792,8 @@ def main() -> None:
         help="bypass the Qwen-era 16K rocprof depth cap after checking model/context fits",
     )
     p.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    p.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    p.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     p.add_argument("--env", action="append", metavar="K=V")
     p.add_argument(
         "--ub",
@@ -1771,6 +1825,8 @@ def main() -> None:
     lg.add_argument("tag")
     lg.add_argument("bin")
     lg.add_argument("--kv", default="q8_0")
+    lg.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    lg.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     lg.add_argument("--ctx", type=int, default=512)
     lg.add_argument("--chunks", type=int, default=4)
     lg.add_argument("--ub", type=int, default=512, help="ubatch per step (-ub)")
@@ -1789,6 +1845,8 @@ def main() -> None:
     k.add_argument("--env-base", action="append", metavar="K=V")
     k.add_argument("--env-test", action="append", metavar="K=V")
     k.add_argument("--kv", default="q8_0", help="KV cache type for the test arm")
+    k.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    k.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     k.add_argument("--dev", help="backend device (needed on a dual-backend binary)")
     k.add_argument("--base-kld", help="reuse this base logits file")
     k.add_argument("--ctx", type=int, default=512)
@@ -1809,6 +1867,8 @@ def main() -> None:
     pp.add_argument("--ub", type=int, default=1, help="ubatch per step; 1 decodes every token")
     pp.add_argument("--batch", type=int, default=0, help="logical batch (-b); 0 = binary default")
     pp.add_argument("--kv", default="q8_0")
+    pp.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    pp.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     pp.add_argument("--dev", help="backend device (needed on a dual-backend binary)")
     pp.add_argument("--env", action="append", metavar="K=V")
     pp.add_argument("--timeout", type=int, default=7200)
@@ -1827,6 +1887,8 @@ def main() -> None:
     sv.add_argument("--reps", type=int, default=3)
     sv.add_argument("--dev", default=DEV)
     sv.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    sv.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    sv.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
     sv.add_argument("--env", action="append", metavar="K=V")
     sv.add_argument(
         "--gtt-trace",
