@@ -2002,3 +2002,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   same-TU sparse codegen. Evidence `TUNING-PLAN-iter22.md`,
   `TUNING-EVIDENCE-iter22.md`, `TUNING-VERDICT-iter22-stage{1,2}.md`.
 - Host shut down at owner-requested 11:25 cutoff.
+
+## 2026-12-18 — iter22 patch 8 rejected (split TU failed 128K Gemma bar)
+
+- Stage-2 fix (dense loader upstream-exact + separate sparse loader) built and
+  passed ops 4560/4560 but stayed 6.45 % behind Stage-1/H1 at 64K; H1 diagnostic
+  (`may_use_sparse` q8 dispatch reverted only) restored 22.48 vs 22.52 t/s.
+- Stage-3 split TU (`fattn-tile-sparse-quant.cu`, separate from dense head-size
+  instances) restored 64K parity (22.54 gate0; 22.52/22.40 gate1), passed
+  `FLASH_ATTN_EXT` 4560/4560 both gates and Qwen4 16K gate1-vs-gate0
+  +3.38/+2.53 % (mean +2.95 %). Gemma 128K q8_0 pairs vs upstream failed:
+  pair1 mean +2.75 % behind (A 16.67/17.52 vs B 17.51/17.60), recheck pair2
+  mean +1.52 % (A 17.10/17.10 vs B 17.21/17.51, one order +2.40 % >2 % bar).
+  Final verdict: reject split fix and drop patch 8 from series; evidence
+  `TUNING-EVIDENCE-iter22.md`, `TUNING-VERDICT-iter22-final.md`.

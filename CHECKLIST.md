@@ -31,20 +31,16 @@ Evidence:
       - Accounting probe found Q4_0 matmul slows as `-ub` grows.
       - Investigate config/occupancy/dispatch per ubatch shape; generic and
         exact; profile shallow with no deep/decode regression.
-- [ ] **Gemma-4 E4B dense HIP decode carried-code gap — follow-up.**
-      `IGPU-REBASE-2026-12-17.md`: prefill/Vulkan parity, ours HIP gated decode
-      −1.8 % @16K to −9.3 % @128K vs upstream. Same-binary gates off/on only
-      +0.5/−0.5 % (not shipped env gates). **KV-type attribution 2026-12-17:
-      q8_0 only** — 64K q8_0 20.63 vs 21.48 (−3.96 %), f16 18.73 vs 18.67
-      (+0.32 %); 128K q8_0 15.53 vs 17.08 (−9.07 %), f16 14.14 vs 14.13
-      (+0.07 %); raw `gemma-kvdiff-*`. Next: bisect carried q8_0 attention-path
-      changes (patch 8 dense tile loader template and/or patch 4 FA changes);
-      do not claim Gemma decode parity until fixed. **Update 2026-12-17:**
-      Stage-1 patch-8 revert restores parity (64K −0.56 %, 128K 0.00 %).
-      Stage-2 separate sparse loader with dense template restored still 20.24
-      t/s at 64K with gate1 (ops 4560/4560 both gates); not accepted. Next
-      isolate gate1/host predicate/may_use_sparse/get_alloc_size or same-TU
-      sparse instantiations; see `TUNING-EVIDENCE-iter22.md`.
+- [ ] **Patch 8 (`hip-fa-sparse-quant-kv`) — REJECTED/DROP (2026-12-18).**
+      Full patch-8 revert restores Gemma HIP q8_0 parity (64K −0.56 %,
+      128K 0.00 %). Stage-2 dense-loader restoration and Stage-3 split-TU
+      (`fattn-tile-sparse-quant.cu`) failed the 128K acceptance bar: split
+      matched 64K (22.52/22.40 vs upstream 22.54/22.55) and passed
+      `FLASH_ATTN_EXT` 4560/4560 + Qwen 16K gate gain +2.95 %, but 128K pairs
+      were +2.75 % and +1.52 % behind upstream (one order +2.40 %). Next:
+      remove `hip-fa-sparse-quant-kv.patch` from series/manifest/STACK and next
+      `igpu` release; keep `TUNING-EVIDENCE-iter22.md` /
+      `TUNING-VERDICT-iter22-final.md`.
 - **OUT:** approximate work reduction (top-k/block-sparse/KV eviction/linear/
   low-rank/SWA substitution/precision reduction) — owner rejected 2026-12-16.
 - **Note:** MTP/dspark drafts do not help prefill; draft cost-benefit/decode
