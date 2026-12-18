@@ -252,7 +252,8 @@
       "notes": [
         "Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.",
         "Rejected: D=512 WMMA route in iter21 (1.84× slower) and iter24 Stage-0b direct Q8_0 tile config probe (cfg0 baseline 169.04 ms; cfg1 188.41 ms = 1.115× slower; cfg2 1042.25 ms = 6.17× slower; cfg3 1065.14 ms = 6.30× slower; targeted correctness 4/4; no variant reaches ≥1.08×; no production patch/KLD/e2e). cfg1 45 KiB LDS still capped at 2 blocks/WGP (3×45>128) and halved nbatch_fa; cfg2/3 nbatch_K=32 hit 256 VGPR/448 spills/1,768 B private. Static metadata in `bench/results/TUNING-EVIDENCE-iter24.md`.",
-        "Remaining deep work needs a materially different non-config hypothesis (tile scheduling/KV-load order/L2, ncols=16 arm, or direct q8_0→f16/F16-tile study) or the secondary `wmma-d256-spill-probe`; exact KLD/PPL gate; no decode or shallow regression. No config retune in the rejected iter24 branch."
+        "iter25 approved (2026-12-18): coalesced Q8_0/Q8_0 D=512 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; 32-bit coalesced reads + shuffle scales + exact magic-bias conversion, same LDS/layout/math) per `bench/results/TUNING-PLAN-iter25.md`. Stage-0 op gate ≥1.07× both directions, then KLD/e2e.",
+        "Quick -np scaling diagnostic pp8192@d0, one rep, baseline: aggregate prompt t/s np1 824.3, np2 827.4 (+0.4 %), np4 846.9 (+2.7 %, sclk ramp) with prompt_n ~6663/stream; flat, so single stream already saturates issue/occupancy (2 blocks/WGP = 4 warps/SIMD). This supports the per-block coalesced-loader instruction/load target over adding streams; iter21 WMMA and iter24 config routes remain closed."
       ],
       "refs": [
         "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
@@ -262,7 +263,8 @@
         "bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md",
         "bench/results/TUNING-PLAN-iter24.md",
         "bench/results/TUNING-VERDICT-iter24.md",
-        "bench/results/TUNING-EVIDENCE-iter24.md"
+        "bench/results/TUNING-EVIDENCE-iter24.md",
+        "bench/results/TUNING-PLAN-iter25.md"
       ]
     },
     {

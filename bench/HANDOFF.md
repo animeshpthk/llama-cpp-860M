@@ -1,12 +1,12 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 21:30 IST**.
+Updated **2026-12-18 21:54 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `0c3427822`; hook-removal cleanup committed on
-  top. Local `upstream/master` tracking is stale; fetched actual upstream master
-  is `c000059b`. Untracked planner artifact: stale
+- **Repo:** `main` pushed through `2f173be31`; iter25 plan/checklist docs
+  committed on top. Local `upstream/master` tracking is stale; fetched actual
+  upstream master is `c000059b`. Untracked planner artifact: stale
   `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
@@ -50,12 +50,17 @@ Updated **2026-12-18 21:30 IST**.
   D256 WMMA spills), `isa-kernel-audit` (baseline + probe metadata done),
   `isa-cache-policy-probe` (low), `current-base-rebuild` (low parity
   spot-check).
-- **Next move:** planner/owner rerank after iter24 failure: choose
-  `q4-mulmat-ubatch` (shallow high) vs `wmma-d256-spill-probe` (deep-adjacent
-  medium) vs a fresh materially different D=512 hypothesis (tile
-  scheduling/KV-load order/L2, ncols=16 arm, or direct q8_0→f16/F16-tile
-  study), not a config retune. Do not retry iter21 WMMA or iter24 configs
-  without a new hypothesis.
+- **iter25 plan — coalesced Q8_0 tile loader:** `bench/results/TUNING-PLAN-iter25.md`
+  selects a warp-coalesced 32-bit Q8_0/Q8_0 half2 tile loader behind
+  `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; exact magic-bias conversion,
+  same LDS/layout/math). Stage-0 op gate ≥1.07× both directions, then KLD and
+  e2e. Quick `-np` scaling pp8192@d0, one rep, baseline: aggregate prompt t/s
+  np1 824.3 / np2 827.4 (+0.4 %) / np4 846.9 (+2.7 %, sclk ramp), prompt_n
+  ~6663/stream — flat, so single stream already saturates issue/occupancy
+  (2 blocks/WGP = 4 warps/SIMD).
+- **Next move:** implement/review/test iter25 coalesced loader. Do not retry
+  iter21 WMMA or iter24 configs; ncols=16 is a separate owner-approved arm only
+  if iter25 fails.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -66,13 +71,16 @@ Updated **2026-12-18 21:30 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 21:30 IST — iter24 rejected; /compact hook removed
+## Compaction block — 2026-12-18 21:54 IST — iter25 coalesced loader approved; /compact hook removed
 
 - **OpenCode hook removed:** `d2c1b66e5` / `0c3427822` added a TUI `/compact`
   override, but the 21:26 manual compaction ran the built-in path directly with
   no prep prompt, doc/checklist update, or commit. Cleanup removes the plugin
   files/config, restores `cli.json` plugins to empty, and drops the checklist
   item; no hook remains.
+- **iter25 start:** coalesced Q8_0 D=512 tile loader plan committed; np scaling
+  pp8192@d0 flat (824/827/847 prompt t/s for np1/2/4, one rep) supports
+  per-block instruction target; implement/review/test next.
 - **Artifacts:** `TUNING-PLAN-iter24.md` (committed `b4b3bd75b`),
   `TUNING-VERDICT-iter24.md` (reviewer accept, conditional corrected filters),
   `TUNING-EVIDENCE-iter24.md` (raw op/test tables + static metadata + reject).
@@ -83,8 +91,9 @@ Updated **2026-12-18 21:30 IST**.
   cfg1 45 KiB LDS still 2 blocks/WGP, cfg2/3 448 spills/1.8 KiB private; cfg3
   occupancy hint ineffective. HIP q8_0 op already 1.8 % faster than Vulkan
   q8_0 (172.09 ms); Vulkan F16 143.81 ms.
-- **Next:** rerank (q4-mulmat-ubatch shallow high vs wmma-d256-spill-probe
-  deep-adjacent medium vs fresh non-config D512 hypothesis). No KLD/e2e/release
+- **Next:** implement/review/test iter25 coalesced Q8_0 loader (plan
+  `TUNING-PLAN-iter25.md`; Stage-0 op gate ≥1.07×, KLD/e2e after); np scaling
+  pp8192@d0 was flat 824/827/847 prompt t/s (np1/2/4). No KLD/e2e/release
   matrix for rejected iter24. `check_docs.py` OK; `current-base-rebuild` stays
   low-priority parity spot-check; suite env remains
   `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`.

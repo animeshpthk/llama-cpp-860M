@@ -2131,3 +2131,18 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   empty; deleted the `verify-compact-hook` checklist item; removed live hook
   references from HANDOFF. Net effect reverses commits `d2c1b66e5` and
   `0c3427822`.
+
+## 2026-12-18 21:54 — iter25 coalesced Q8_0 tile loader approved; np scaling flat
+
+- Quick one-rep `run.py server` `-np` scaling at pp8192@d0 on baseline
+  `build-igpu` (Gemma-4 E4B Q4_K_XL, q8_0 KV, distinct prompts, ~6663 prompt
+  tokens/stream): aggregate prompt t/s **824.3 / 827.4 / 846.9** for np 1 / 2 /
+  4 (+0.4 % / +2.7 %, with mean sclk 2100→2687 MHz). Flat scaling: single-stream
+  prefill already saturates the issue/occupancy slots; adding streams raises
+  latency without lifting throughput. Raw under
+  `$BENCH_ROOT/results/runs/np-scale-d0-pp8192-np{1,2,4}/`.
+- iter25 plan `bench/results/TUNING-PLAN-iter25.md` selects a warp-coalesced
+  32-bit Q8_0/Q8_0 half2 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED`
+  (default off, exact magic-bias conversion, same KV_tmp layout/LDS/math) as a
+  non-config instruction/load reduction mechanism. Checklist
+  `gemma-d512-tile` updated with plan and diagnostic; implement/review/test next.
