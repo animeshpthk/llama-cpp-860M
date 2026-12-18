@@ -2106,3 +2106,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   retained; evidence `TUNING-EVIDENCE-iter24.md`. Re-rank: q4-mulmat-ubatch
   (shallow high) vs wmma-d256-spill-probe (deep-adjacent medium) vs fresh
   non-config D512 hypothesis; no further config retune in this branch.
+
+## 2026-12-18 21:05 — OpenCode `/compact` prep hook
+
+- Added `.opencode/plugins/compaction/index.ts` and `tui.ts`; `.opencode/opencode.json`
+  loads both repo-guardrails and compaction plugins.
+- TUI plugin overrides the built-in `session.compact` command (`slash: compact`)
+  at keymap priority 100: waits for the session to be idle, sends the prep prompt
+  (HANDOFF/HISTORY/checklist/docs/commit+push), then calls native
+  `session.compact` only if prep succeeds; failures/interruption leave the
+  session uncompacted.
+- Smoke attempt created a temporary `/compaction` command, then switched to the
+  built-in `/compact` hook; temp session/cleanup completed and server plugin
+  `local.compaction` reports active. Full TUI `/compact` path not yet manually
+  exercised (`/reload` if old behavior persists). Commit `d2c1b66e5`.

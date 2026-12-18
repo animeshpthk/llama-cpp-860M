@@ -1,13 +1,18 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 20:50 IST**.
+Updated **2026-12-18 21:10 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `b4b3bd75b`; this iter24 closure commit is on
-  top. Local `upstream/master` tracking is stale; fetched actual upstream
-  master is `c000059b`. Untracked planner artifact: stale
-  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
+- **Repo:** `main` pushed through `d2c1b66e5`; local `upstream/master`
+  tracking is stale; fetched actual upstream master is `c000059b`. Untracked
+  planner artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore
+  unless revisiting q4).
+- **OpenCode `/compact` hook:** `.opencode/plugins/compaction/{tui,index}.ts`
+  (commit `d2c1b66e5`) overrides the built-in `session.compact` command at
+  keymap priority 100: runs the repo-state prep prompt, then calls native
+  `session.compact` only if prep succeeds. Server plugin is active; full TUI
+  path not yet manually exercised (checklist `verify-compact-hook`).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -66,8 +71,10 @@ Updated **2026-12-18 20:50 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 20:50 IST — iter24 rejected, no production patch
+## Compaction block — 2026-12-18 21:10 IST — iter24 rejected; /compact hook added
 
+- **After iter24 closure:** `d2c1b66e5` added the OpenCode `/compact` prep hook
+  (server plugin active; TUI verification pending).
 - **Artifacts:** `TUNING-PLAN-iter24.md` (committed `b4b3bd75b`),
   `TUNING-VERDICT-iter24.md` (reviewer accept, conditional corrected filters),
   `TUNING-EVIDENCE-iter24.md` (raw op/test tables + static metadata + reject).

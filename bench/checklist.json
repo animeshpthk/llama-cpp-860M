@@ -360,6 +360,20 @@
         "bench/results/PP2048-0-16K-PROFILE-2026-12-15.md",
         "bench/results/TUNING-EVIDENCE-iter24.md"
       ]
+    },
+    {
+      "id": "verify-compact-hook",
+      "status": "ongoing",
+      "priority": "low",
+      "area": "opencode",
+      "title": "Verify OpenCode `/compact` hook end-to-end in TUI",
+      "notes": [
+        "Hook in `.opencode/plugins/compaction/tui.ts` overrides built-in `session.compact` at priority 100: runs prep prompt, then native compaction only on success. Server plugin active; manually test `/compact` prep+compaction in TUI, run `/reload` if old behavior persists, and confirm prep prompt matches desired checkpoint checklist."
+      ],
+      "refs": [
+        ".opencode/plugins/compaction/tui.ts",
+        "bench/HANDOFF.md"
+      ]
     }
   ]
 }
