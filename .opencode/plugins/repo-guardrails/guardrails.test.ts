@@ -26,6 +26,7 @@ test("bench/checklist.json validates and renders deterministically", () => {
   assert.equal(first, second)
   assert.match(first, /GENERATED from bench\/checklist\.json/)
   assert.match(first, /stable|## Active/)
+  assert.match(first, /!\[priority: urgent\]\(https:\/\/img\.shields\.io\/badge\/priority-urgent-critical\)/)
   assert.ok(checklistRead(data, { status: "ongoing" }).items.every((item) => item.status === "ongoing"))
   assert.ok(checklistRead(data, { priority: "urgent" }).items.length >= 1)
 })

@@ -30,6 +30,18 @@ const STATUS_HEADINGS: Record<ChecklistStatus, string> = {
   backlog: "Backlog",
 }
 
+const PRIORITY_BADGE_COLORS: Record<ChecklistPriority, string> = {
+  urgent: "critical",
+  high: "orange",
+  medium: "yellow",
+  low: "blue",
+  misc: "lightgrey",
+}
+
+export function priorityBadge(priority: ChecklistPriority): string {
+  return `![priority: ${priority}](https://img.shields.io/badge/priority-${priority}-${PRIORITY_BADGE_COLORS[priority]})`
+}
+
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/
 const ALLOWED_KEYS = new Set(["id", "status", "priority", "area", "title", "notes", "refs"])
 
@@ -165,8 +177,8 @@ function formatChecklist(data: ChecklistData): string {
 
     lines.push("", `## ${STATUS_HEADINGS[status]}`, "")
     for (const { item } of items) {
-      lines.push(`- [ ] **${item.title}**`)
-      lines.push(`      priority: ${item.priority} · area: ${item.area} · id: ${item.id}`)
+      lines.push(`- [ ] ${priorityBadge(item.priority)} **${item.title}**`)
+      lines.push(`      area: ${item.area} · id: ${item.id}`)
       for (const note of item.notes) {
         for (const noteLine of note.split("\n")) {
           lines.push(`      ${noteLine}`)
