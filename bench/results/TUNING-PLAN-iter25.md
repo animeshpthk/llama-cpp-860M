@@ -125,6 +125,21 @@ Checked 2026-12-18 (read PRs/commits; no writes, comments or pushes):
    fallback only; q8_0→f16 is falsified; L2/scheduling is unsupported by the
    F16 byte contrast and split-K combine arithmetic. No config table change
    or model/shape constant is required.
+9. **Gemma-specific upstream/strix follow-up audit (2026-12-18):** upstream
+   Gemma-4-titled work is already in the baseline: `6cb3e672e` (#31356)
+   `gemma4: graph optimizations (massive gains on pp for E2B and E4B)` — prunes
+   unused prompt rows before KV-shared layers and folds PLE scaling; `184862801`
+   (#32342) `gemma4: Optimized prompt processing for multi-seq queries` — skips
+   unused query rows for multi-sequence batches (our `-np` diagnostic already
+   runs this base and was flat); `ce8caa6e6` (#29152) `CUDA: tune FA for Gemma 4
+   on Ampere or newer` — NVIDIA selection/tile sizes, not HIP D512 tile loader;
+   `c350a40bb` (#28450) SYCL D512 gqa-8 dispatch fix only. All four are
+   ancestors of baseline `98ab422e0`. No open Gemma-titled upstream HIP/ROCm
+   prefill or coalesced D512 loader PR/issue was found. `halo-box/strix-llama.cpp`
+   has no Gemma-titled PR/issue; its `q8_0_KV` tile loader is decode-only
+   (`Q->ne[1] == 1`) and the local `gfx1152-retune` branch (`02958fb6`) only
+   flips gfx1151→gfx1152 guards/LDS sizing, so it has no prefill coalesced
+   loader to port.
 
 ## Change
 
