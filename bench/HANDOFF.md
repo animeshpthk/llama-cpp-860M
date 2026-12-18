@@ -1,13 +1,14 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 00:37 IST**.
+Updated **2026-12-19 01:20 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `e68766cb0`; Phase-1 multi-model audit docs
-  committed on top. Local `upstream/master` tracking is stale; fetched actual
-  upstream master is `c000059b`. Untracked planner artifact: stale
-  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
+- **Repo:** `main` pushed through `3e325e339` (mixed-KV/no-bins harness);
+  Phase-2/3 audit docs committed on top. Local `upstream/master` tracking is
+  stale; fetched actual upstream master is `c000059b`. Untracked planner
+  artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless
+  revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -76,11 +77,24 @@ Updated **2026-12-19 00:37 IST**.
   `<128,128,8,1,bias>` 65 spills F16 / 23 Q8_0 KV; decode vec clean;
   shortconv/rel_bias/depth_mix/loop_ctrl/situ spill-free but scalar/control-heavy.
   No GPU run yet.
-- **Next move:** add `run.py --ctk/--ctv` mixed-KV plumbing, then Phase-2
-  tester traces per model (per-model config/recommended KV; Nanbeige q8_0/q5_1
-  plus q8_0/q8_0 baseline) at d0/16K to confirm runtime shares before any
-  Stage-0/iteration. Multi-instance serving remains the alternate path; q4
-  shallow probe stays available; do not retry iter21/24/25 routes.
+- **Phase 2/3 runtime audit done:** nine `run.py p` traces + Nanbeige ub sweep
+  in `MODEL-ISA-AUDIT-2026-12-19.md` / `$BENCH_ROOT/results/runs/phase2-*` /
+  `phase3-nanbeige-ub*`. Runtime leads: Nanbeige D128 GQA6 attention 51.2%
+  d16k (70/18 spills, `<128,128,32,2>`; spill-free/lower-spill variants exist)
+  and Q6_K dequant+Cijk 62.9% d0 / ~40% d16k (ub512; threshold `ne11<=256` in
+  `mmq.cu:502`; ub256/128 slower 377/312 vs 406/393 t/s, so direct forced-MMQ
+  at ub512 is the probe). Inkling indexed-bias attention `<128,128,64,1,true>`
+  10.9% d0 /30.2% d16k (90 spills/224 B/33.6k instr; 32/16-col variants exist)
+  and NVFP4 MoE MMQ 51.9% d0 /44.0% d16k (0 spills, 2180 instr, 96 v_perm;
+  harder generic target). Groot D256 GQA8 attention 20.7% whole d16k
+  (273/10 spills; BF16 conversion falsified 0.07/0.46%); Groot Q6K path ~10%.
+  Gemma26B d0 flash 15.8% / d16k 52.3% (global D512 closed route, SWA spill
+  ~7-9%), lower priority.
+- **Next move:** owner/planner rerank after runtime data; first Stage-0
+  candidate likely Nanbeige D128 GQA6 attention spill or direct Q6_K MMQ
+  threshold probe; Inkling NVFP4 needs prior-art/kernel plan; no source patch
+  started. Mixed-KV harness (`run.py --ctk/--ctv`) and `--no-bins` committed
+  `3e325e339`.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -91,14 +105,22 @@ Updated **2026-12-19 00:37 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 00:37 IST — Phase-1 multi-model ISA audit done; Gemma deep tile parked
+## Compaction block — 2026-12-19 01:20 IST — Phase-2/3 runtime audit done; Nanbeige/Inkling leads
 
 - **Phase 1 done:** `MODEL-ISA-AUDIT-2026-12-19.md` (static only): Groot D256
-  GQA8 `<256,256,8,8>` 273/10 spills + BF16 KV conversion; Nanbeige q8_0/q5_1
-  lacks native FA template → F16 dequant+vec, D128 GQA6 prefill spills 70/18;
-  Gemma4-26B Q4_0 weights, SWA `<256,256,32,2>` 270/10 spills, global D512
-  GQA8 tile 168 VGPR/0 spills; Inkling tilespills 65/23 (F16/Q8_0) indexed bias
-  GQA3, actual NVFP4/Q8_0 experts. Next: run.py --ctk/--ctv then Phase-2 traces.
+  GQA8 `<256,256,8,8>` 273/10 spills; Nanbeige q8_0/q5_1 lacks native FA
+  template → F16 dequant+vec, D128 GQA6 prefill spills 70/18; Gemma4-26B Q4_0
+  weights, SWA `<256,256,32,2>` 270/10 spills, global D512 GQA8 tile 168
+  VGPR/0 spills; Inkling indexed-bias attention spills, actual NVFP4/Q8_0
+  experts.
+- **Phase 2/3 done:** traces show Nanbeige attention 51.2% d16k + Q6K
+  dequant+Cijk 62.9% d0/~40% d16k; ub512 fastest (406/393 vs 377/372 ub256,
+  312/310 ub128). Inkling actual prefill attention `<128,128,64,1,true>` 90
+  spills/224 B/30.2% d16k, NVFP4 MMQ 51.9% d0/44.0% d16k; Groot D256 20.7%
+  d16k, BF16 conversion negligible; Gemma26B global D512 closed, SWA spill
+  small. Candidate 1/2 Nanbeige D128 spill or Q6K forced-MMQ probe; 3 Inkling
+  attention spill/NVFP4; 4 Groot D256; 5 Gemma26B. Harness `--ctk/--ctv`/
+  `--no-bins` committed `3e325e339`; raw runs `phase2-*`/`phase3-*`.
 - **iter25 rejected:** correctness passed (full 4717/4717 both gates; targeted
   D512 2/2 both), gate0 static metadata exact baseline (167 VGPR/0 spills/
   12,999 instr), gate1 179 VGPR/0 spills/12,974 instr. Stage-0 Q8_0 op gate1
@@ -113,11 +135,11 @@ Updated **2026-12-19 00:37 IST**.
   `TUNING-VERDICT-iter24.md`, `TUNING-EVIDENCE-iter24.md`;
   `TUNING-PLAN-iter25.md`, `TUNING-VERDICT-iter25.md`,
   `TUNING-EVIDENCE-iter25.md`; stale untracked `TUNING-PLAN-iter23.md`.
-- **Next:** add `run.py --ctk/--ctv` and run Phase-2 per-model traces (Groot
-  bf16 KV, Gemma/Qwen config KV, Nanbeige q8_0/q5_1 + q8_0/q8_0 baseline,
-  Inkling chosen KV) at d0/16K; then rank runtime-share × fixability and pick a
-  Stage-0 candidate. Multi-instance serving remains alternate. Suite env
-  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
+- **Next:** owner/planner rerank after runtime data; likely Stage-0 Nanbeige
+  D128 GQA6 attention spill or direct Q6_K forced-MMQ threshold at ub512;
+  Inkling attention spill/NVFP4 needs prior-art plan; Groot D256 secondary;
+  Gemma26B global D512 closed. Multi-instance serving remains alternate. Suite
+  env `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
 
 ## Trees
 

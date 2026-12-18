@@ -2198,3 +2198,37 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   results and Phase-2 plan; next add `run.py --ctk/--ctv` mixed-KV plumbing and
   run per-model d0/16K traces with production/recommended KV before selecting a
   Stage-0 candidate.
+
+## 2026-12-19 01:20 — Phase-2/3 multi-model runtime trace audit; Nanbeige/Inkling leads
+
+- Phase-2 tester ran nine baseline `run.py p` traces (all rc 0; gpu-first):
+  Groot bf16 KV d0/d16k `--no-bins`; Gemma4-26B q8_0 d0/d16k softcap marker;
+  Inkling-2-Mini q8_0 d0/d16k marker; Nanbeige recommended q8_0/q5_1 d0/d16k
+  no-bins plus q8_0/q8_0 d0 comparison. Raw under
+  `$BENCH_ROOT/results/runs/phase2-*`. Harness gained mixed `--ctk/--ctv`
+  overrides and `trace_bins.py --no-bins` (commit `3e325e339`).
+- Runtime findings: **Nanbeige** d0 62.9% `Cijk` hipBLAS + 10.7%
+  `dequantize_block_q6_K` + 3.8% half/float convert (Q6_K `should_use_mmq`
+  threshold `ne11<=256` at `mmq.cu:502`; ub512 takes dequant+Cijk) + 12.4%
+  D128 GQA6 FLASH_ATTN `ext_f16<128,128,32,2>`; d16k whole trace attention
+  51.2% (106.108 s), Cijk 34.3% + dequant 5.8% + convert 2.1%; q8_0/q5_1 KV
+  fallback dequant only 0.3% d0/1.2% d16k (prefill small; decode untraced).
+  Interleaved ub sweep d0 q8_0/q5_1: ub512 406.62/393.42 t/s, ub256
+  377.50/372.19, ub128 312.17/309.79 (smaller ub slower; not an easy
+  ub-threshold win). **Inkling** timed d0 matmul 69.3%, flash 10.9%; d16k
+  flash 30.2%, matmul 53.4%; actual prefill attention kernel is MMA
+  `flash_attn_ext_f16<128,128,64,1,false,true,...>` (90 VGPR spills, 224 B
+  private, 33,621 static instr; smaller 32/16-col compiled variants 29/4
+  spills); NVFP4 MoE `mul_mat_q<(ggml_type)40,32>` is 51.9% d0 /44.0% d16k
+  (0 spills, 2,180 instr, 96 `v_perm`, 6 WMMA); rel_bias/depth_mix/situ/conv
+  ~8%, spill-free. **Groot** d16k whole trace dense D256 GQA8 attention 20.7%
+  (11.456 s, 273/10 spills); BF16 KV conversion falsified (0.07% d0/0.46%
+  d16k); GDN/SSM clean; Q6K BLAS path ~10%. **Gemma4-26B** timed d0 flash
+  15.8%, matmul 66.1%; timed d16k flash 52.3% dominated by global D512 tile
+  (closed route), SWA flat ~7.4% whole trace; lower priority.
+- Audit doc `bench/results/MODEL-ISA-AUDIT-2026-12-19.md` updated with Phase-2
+  tables and Phase-3 ranking: (1) Nanbeige D128 GQA6 attention spill, (2)
+  Nanbeige Q6_K forced-MMQ threshold at ub512, (3) Inkling indexed-bias
+  attention spill + NVFP4 MoE MMQ, (4) Groot D256 spill/Q6K path, (5)
+  Gemma26B lower. Checklist `multi-model-isa-audit` updated; no production
+  code/patches started.

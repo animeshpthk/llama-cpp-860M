@@ -1,8 +1,10 @@
 # Model ISA/objdump audit — Groot, Nanbeige, Inkling-2, Gemma4-26B (2026-12-19)
 
-Status: **Phase 1 CPU-only static audit.** No GPU run, benchmark, build, source edit,
-patch edit or checklist edit was made. Runtime/benchmark conclusions below are
-hypotheses to be checked by Phase 2 traces.
+Status: **Phase 1 CPU-only static audit + Phase 2 trace inventory
+(2026-12-19); Phase 3 candidates ranked.** Phase 1 made no GPU run,
+benchmark, build, source edit, patch edit or checklist edit. Phase 2 ran
+`run.py p` traces through the tester on the baseline build (`build-igpu/bin`);
+raw runs under `$BENCH_ROOT/results/runs/phase2-*` and `phase3-nanbeige-ub*`.
 
 ## Scope and method
 
@@ -429,6 +431,133 @@ both F16 and Q8_0 KV are shown.
    those are not used by these models); the purpose is to rank runtime share,
    not to justify a spill fix.
 
+## Phase 2 runtime trace results (2026-12-19)
+
+All nine `run.py p` traces completed rc 0 with `gpu-first`, ROCm0, baseline
+`build-igpu/bin/llama-bench` (`98ab422e0`, libggml-hip SHA
+`3a59622f...`, summary git HEAD `3e325e339ef6`), shipped gates
+`GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`, pp2048 `-r 3`. Groot used BF16 KV
+with `--no-bins`; Gemma4-26B/Inkling used q8_0 KV with `softcap_f32` marker
+bins; Nanbeige used recommended `q8_0/q5_1` (`--no-bins`) plus `q8_0/q8_0` d0
+comparison. Marker traces have one bin per 2048-token batch (d0: warmup bin 0
++ timed bins 1-3; d16k: 8 depth-fill bins + warmup + timed bins 9-11); no-bin
+traces aggregate depth fill + warmup + timed reps (d0 is 4 batches; d16k
+includes 16K fill). Shares below are from raw kernel sums in each trace CSV;
+timed-bin shares use the marker class table.
+
+### Groot-19B-A3B (`qwen35moe`, BF16 KV)
+
+| trace | total | top runtime shares |
+|---|---:|---|
+| d0 | 15.29 s (4 batches) | `mul_mat_q<Q4_K,32>` 28.1%, `<Q4_K,128>` 22.7%, `Cijk` 8.6%, `mul_mat_q<Q6_K,32>` 8.1%, `dequantize_block_q6_K` 1.3%, `flash_attn_ext_f16<256,256,8,8>` **3.7%**, GDN chunk 3.3%, `ssm_conv_long_token` 2.3% |
+| d16k (incl fill) | 55.33 s | `mul_mat_q<Q4_K,32>` 23.2%, `flash_attn_ext_f16<256,256,8,8>` **20.7%** (11.456 s), `mul_mat_q<Q4_K,128>` 18.6%, `Cijk` 7.3%, `mul_mat_q<Q6_K,32>` 6.7%, GDN chunk 2.7%, `ssm_conv_long_token` 2.0% |
+
+- The dense D256 GQA8 prefill kernel is confirmed as the spilled
+  `flash_attn_ext_f16<256,256,8,8,F16,F16>`: 3.7% at d0 and 20.7% of the
+  whole d16k trace (timed-at-depth share is at least this); it is a real
+  deep-context target, but every D256 WMMA ncols row spills (149-480 spills).
+- **BF16 KV conversion is negligible/falsified:** `convert_unary_cont_vec4<__hip_bfloat16,__half>`
+  is 10.6 ms (0.07%) at d0 and 251.9 ms (0.46%) at d16k. Do not carry the
+  conversion-removal hypothesis without another workload showing cost.
+- Groot's Q6_K weights also show `Cijk` + `dequantize_block_q6_K` (~10% d0)
+  matching the Nanbeige `should_use_mmq` threshold path below (MoE with
+  `n_experts>=64` still takes MMQ).
+
+### Gemma4-26B-A4B (`gemma4`, Q4_0 weights, q8_0 KV)
+
+| trace | timed-bin total | timed shares |
+|---|---:|---|
+| d0 (bin 1-3 mean) | 4.54 s | flash 15.8% (SWA D256 `flash_attn_ext_f16<256,256,32,2>` + global D512 `flash_attn_tile<512,512,4,8,Q8_0>`), matmul 66.1% (`mul_mat_q<Q4_0,32>` 36.8%, `<Q4_0,128>` 19.1% overall), elemwise 8.4%, other 9.7% |
+| d16k (bin 9-11 mean) | 8.02 s | flash **52.3%** (global D512 tile grows ~5.5×; SWA flat), matmul 37.3%, elemwise 4.9%, other 5.5% |
+
+- Whole d16k trace kernel split: global `flash_attn_tile<512,512,4,8,...>` =
+  25.75 s (33.0%), SWA `flash_attn_ext_f16<256,256,32,2>` = 5.76 s (7.4%),
+  `flash_attn_combine_results<512>` 0.23 s.
+- The deep winner is the already-closed D512 global tile (spill-free, scalar
+  dot2/pk_fma). SWA D256 spills 270 VGPR/10 SGPR but is small/flat at depth;
+  low priority.
+
+### Inkling-2-Mini (`inkling2_loop`, Q8_0/NVFP4/BF16, q8_0 KV)
+
+| trace | timed-bin total | timed shares |
+|---|---:|---|
+| d0 | 12.58 s | matmul 69.3%, **flash 10.9%**, elemwise 10.2%, other 8.9%, gdn 0.7% |
+| d16k | 16.15 s | matmul 53.4%, **flash 30.2%**, elemwise 8.7%, other 7.2%, gdn 0.5% |
+
+- **Actual prefill attention kernel is MMA, not tile:**
+  `flash_attn_ext_f16<128,128,64,1,false,true,false,false,F16,F16>` (indexed
+  bias, GQA3) is called 192× per 2048-token batch. Static metadata: 256 VGPR,
+  **90 VGPR spills, 224 B private, 33,621 static instr, 384 WMMA**. Smaller
+  compiled indexed-bias variants `<128,128,32,1>` (29 spills, 20,763 instr)
+  and `<128,128,16,1>` (4 spills, 14,365 instr) exist; Phase-1 tile hypothesis
+  is superseded by this trace.
+- **Largest single runtime cost is NVFP4 MoE MMQ:**
+  `mul_mat_q<(ggml_type)40,32>` (NVFP4, 103 VGPR, 0 spills, 2,180 static
+  instr, 6 WMMA, 96 `v_perm`) is **51.9%** of whole d0 trace and **44.0%** of
+  d16k (26.08 s / 77.98 s); Q8_0 MMQ layers are 11.0% d0 / 9.3% d16k.
+- Custom architecture kernels total ~8-9% of trace: `rel_bias_f32` 2.5/2.1%,
+  `depth_mix_f32<192,4>` 1.8/1.6%, `situ_f32` 1.6/1.4%, shortconv ~0.7%,
+  `ssm_conv` 0.7/0.6%; all spill-free. Relative-bias/GQA3 attention spill and
+  NVFP4 MoE MMQ are the real runtime targets.
+
+### Nanbeige4.3-3B (`nanbeige`, Q6_K/Q8_0 weights, 44 logical layers)
+
+| trace | total | kernel shares |
+|---|---:|---|
+| d0 q8_0/q5_1 | 37.37 s (4 batches) | `Cijk_...HB` hipBLAS GEMM **62.9%**, `dequantize_block_q6_K<__half>` **10.7%**, half/float convert 3.8%, `flash_attn_ext_f16<128,128,32,2>` **12.4%**, `mul_mat_q<Q8_0,128>` 3.3%, KV fallback dequant q8_0 0.08% + q5_1 0.2% |
+| d16k q8_0/q5_1 | 207.21 s incl 16K fill | `flash_attn_ext_f16<128,128,32,2>` **51.2%** (106.108 s), `Cijk` 34.3%, `dequantize_block_q6_K` 5.8%, half/float convert 2.1%, Q8_0 MMQ 1.8%, KV fallback q8_0+q5_1 1.2% |
+| d0 q8_0/q8_0 | 34.88 s | `Cijk` 63.8%, `dequantize_block_q6_K` 9.7%, convert 3.8%, flash 12.9%, Q8_0 MMQ 3.5%, KV q8_0 dequant 0.18% |
+
+- **Q6_K prefill is dominated by dequant-to-F16 + hipBLAS, not MMQ.**
+  `ggml_cuda_should_use_mmq` on RDNA3.5 returns `ne11 <= 256` for Q6_K
+  (`ggml/src/ggml-cuda/mmq.cu:502`); at ub512, `ne11=512` selects the
+  dequant + `Cijk` path. Static Q6_K MMQ is clean (211 VGPR, 0 spills).
+- **Quick Phase-3 ub sweep (same binary, d0 pp2048, q8_0/q5_1, reps 3,
+  order-interleaved 512/256/128/128/256/512):** ub512 **406.62 / 393.42 t/s**,
+  ub256 **377.50 / 372.19 t/s**, ub128 **312.17 / 309.79 t/s**. Smaller
+  ubatches are slower, so `-ub 256` (which crosses the Q6_K MMQ
+  threshold) is not an easy win; a direct forced-MMQ/threshold probe at
+  **ub512** is required before claiming/refuting the Q6_K path.
+- **Native q8_0/q5_1 FA fallback cost is small at prefill:** KV dequant is
+  0.3% d0 and 1.2% d16k, so the missing vec pair (`FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)`
+  compiled out by `GGML_CUDA_FA_QUANTS`) is a **decode-depth** hypothesis, not
+  a prefill win; decode remains untraced. D128 GQA6 prefill attention is the
+  much larger Nanbeige share at depth (51.2%), with 70/18 spills in
+  `<128,128,32,2>`; smaller ncols variants `<128,128,16,2>` (13 spills) and
+  `<128,128,8,2>` (0 spills) exist, plus spill-free tile sibling.
+
+## Phase 3 candidate ranking after runtime shares (2026-12-19)
+
+1. **Nanbeige D128 GQA6 prefill attention spill — highest deep single-stream
+   target.** `flash_attn_ext_f16<128,128,32,2>` is 51.2% at d16k and spills
+   70 VGPR/18 SGPR; test existing spill-free `<128,128,8,2>` / low-spill
+   `<128,128,16,2>` or tile `<128,128,32,2,F16,F16>` dispatch via a Stage-0
+   single-op probe. Also confirm whether `<128,128,8,2>` could remove spills
+   without losing throughput.
+2. **Nanbeige Q6_K dequant+hipBLAS vs forced MMQ at ub512 — high share, quick
+   probe.** 62.9% of d0 and ~40% of d16k (Cijk+dequant+convert); ub256/128
+   slower is not decisive with smaller ubatch. A generic env-gated threshold
+   probe (`ne11=512` on RDNA3.5 Q6_K, keep current default off) + exact
+   `MUL_MAT`/e2e check; if MMQ wins, treat as generic Q6_K dispatch for
+   RDNA3.5 (also touches Groot's ~10% Q6_K BLAS share). If it loses, close.
+3. **Inkling indexed-bias D128 attention spill + NVFP4 MoE MMQ.** Attention
+   spill is 10.9% d0/30.2% d16k (actual kernel `<128,128,64,1,false,true>`,
+   90 spills, 224 B private, 33.6k instr); test compiled `<128,128,32,1>` /
+   `<128,128,16,1>` variants first. Separately NVFP4 MoE MMQ is 51.9% d0 /
+   44.0% d16k (0 spills, 2,180 instr, 96 `v_perm`, 6 WMMA); generic NVFP4
+   unpack/MMQ optimization is high leverage but requires prior art and a real
+   kernel plan; do not assume a simple config change from static counts.
+4. **Groot D256 GQA8 dense attention spill — medium.** 20.7% of whole d16k
+   trace, kernel `<256,256,8,8>` 273/10 spills; existing
+   `wmma-d256-spill-probe` now has a confirmed deep share. All compiled D256
+   WMMA variants spill (149-480), so smaller ncols alone is unlikely to fix.
+   BF16 conversion hypothesis is falsified (0.07%/0.46%); Groot Q6_K BLAS path
+   rides along with candidate 2.
+5. **Gemma4-26B lower priority.** SWA D256 `flash_attn_ext_f16<256,256,32,2>`
+   (270 spills) is ~8.7% d0 / ~7.4% whole d16k; global D512 tile dominates
+   deep prefill (52.3% timed d16k) and is the already-closed D512 scalar tile
+   route. Q4_0 MMQ is clean (66% d0, 37% d16k).
+
 ## Blocked / skipped items
 
 - 10 host-only TUs had no `.hip_fatbin`/device kernels (listed above); this is
@@ -438,13 +567,13 @@ both F16 and Q8_0 KV are shown.
   shapes such as all D512 `flash_attn_ext_f16` instances, which are 8-instr
   stubs). They stay in `results.json` with `stub: true` and are excluded from
   comparisons.
-- **Nanbeige mixed `q8_0/q5_1` KV cannot be traced end-to-end yet** because
-  `bench/run.py` currently only accepts a single `--kv`; main context will add
-  `--ctk/--ctv` plumbing. Static source/object evidence already shows no
-  compiled `q5_1` FA template.
-- Inkling's chosen KV type was not specified in the task notes/config excerpt;
-  both F16 and Q8_0 hypotheses are included. Its GGUF tensor-type inventory
-  (NVFP4/Q8_0/BF16, no Q4_K) should be confirmed against the actual Phase 2
-  model load log.
-- No GPU, rocprof, benchmark, build or source/patch/checklist action was run in
-  this Phase 1 pass.
+- **Nanbeige mixed `q8_0/q5_1` KV was traced in Phase 2** after adding
+  `run.py --ctk/--ctv`; prefill fallback dequant is only 0.3% d0 / 1.2% d16k.
+  Decode-depth conversion was not traced yet.
+- Inkling used q8_0 KV for the Phase-2 trace (chosen KV was not specified in
+  config); F16 and Q8_0 static hypotheses were both included. Its GGUF
+  tensor-type inventory (NVFP4/Q8_0/BF16, no Q4_K) is confirmed by the Phase-1
+  header scan, and the actual prefill attention kernel is the MMA
+  `flash_attn_ext_f16<128,128,64,1,...>` rather than the hypothesized tile.
+- No source/patch edit was made in this Phase-1/2 pass; `run.py` mixed-KV and
+  `trace_bins.py --no-bins` plumbing is the only harness change.
