@@ -305,6 +305,39 @@
         "bench/results/SERVING-KVU-2026-12-16.md",
         "bench/results/IGPU-REBASE-2026-12-17.md"
       ]
+    },
+    {
+      "id": "isa-kernel-audit",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "benchmarks",
+      "title": "Disassemble gfx1152 hot kernels and interpret against RDNA3.5 ISA sections",
+      "notes": [
+        "CPU-only audit using llvm-objdump on the baseline/probe objects for flash_attn_tile<512,512,8,4,Q8_0> and the Q4_0 mul_mat_q kernel. Interpret only with RDNA3.5 ISA section numbers and paraphrase; no verbatim extraction.",
+        "Sections to use: VGPR allocation/limits §3.3.2, LDS §3.3.4/§12, cache controls GLC/DLC/SLC §4.1.1, clauses §5.2, WMMA scheduling §7.9.1, buffer instruction fields §9.1, dot-product semantics §16.10, lane permute/swizzle §12.5.2.",
+        "Record actual instruction mix (v_dot2_f32_f16 vs FMA/convert), LDS widths and access pattern, waitcnt/clause shape, scratch spills, and cache flags. Use findings to select/falsify config changes in gemma-d512-tile Stage 0 and the Q4_0 MMQ ubatch/grid hypothesis; also check whether 1.66 TF is near the scalar dot2 issue roof rather than the 4.3 TF GEMM roof."
+      ],
+      "refs": [
+        "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
+        "bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md",
+        "bench/results/TUNING-PLAN-iter24.md"
+      ]
+    },
+    {
+      "id": "isa-cache-policy-probe",
+      "status": "backlog",
+      "priority": "low",
+      "area": "gemma4-prefill",
+      "title": "ISA-guided load cache-hint probe for streaming KV/activations vs reused weights",
+      "notes": [
+        "First read the cache-control fields of the hot kernel loads in objdump (RDNA3.5 ISA §4.1.1 and §9.1: GLC/DLC/SLC and buffer load controls). Only if defaults look wrong for one-use KV/activations or L2-reused weights, probe generic env-gated cache-hint variants.",
+        "Candidate shapes: Q4_0 mul_mat_q ubatch L2 sensitivity (if row-inner leaves activation traffic) and Gemma D=512 tile KV streaming; decisive single-op first, then same-binary paired e2e and exact KLD control at the exercised shapes. Any numerical deviation is a reject; no model-specific or approximate work reduction."
+      ],
+      "refs": [
+        "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
+        "bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md",
+        "bench/results/TUNING-PLAN-iter24.md"
+      ]
     }
   ]
 }

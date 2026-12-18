@@ -107,6 +107,12 @@ Delete items when done; edit via the `checklist_*` tools.
       Repo series now has 7 patches; `igpu-20261217` tag still physically contains rejected patch 8 and superseded sparse-prefill, and published `BENCHMARKS.md`/README tables remain the 9-patch record.
       After `current-base-rebuild` and any accepted Gemma candidate (or an upstream move): rebuild, run acceptance matrix + KLD with current shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
       refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/HANDOFF.md`
+- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Disassemble gfx1152 hot kernels and interpret against RDNA3.5 ISA sections**
+      area: benchmarks · id: isa-kernel-audit
+      CPU-only audit using llvm-objdump on the baseline/probe objects for flash_attn_tile<512,512,8,4,Q8_0> and the Q4_0 mul_mat_q kernel. Interpret only with RDNA3.5 ISA section numbers and paraphrase; no verbatim extraction.
+      Sections to use: VGPR allocation/limits §3.3.2, LDS §3.3.4/§12, cache controls GLC/DLC/SLC §4.1.1, clauses §5.2, WMMA scheduling §7.9.1, buffer instruction fields §9.1, dot-product semantics §16.10, lane permute/swizzle §12.5.2.
+      Record actual instruction mix (v_dot2_f32_f16 vs FMA/convert), LDS widths and access pattern, waitcnt/clause shape, scratch spills, and cache flags. Use findings to select/falsify config changes in gemma-d512-tile Stage 0 and the Q4_0 MMQ ubatch/grid hypothesis; also check whether 1.66 TF is near the scalar dot2 issue roof rather than the 4.3 TF GEMM roof.
+      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/TUNING-PLAN-iter24.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.
@@ -121,6 +127,11 @@ Delete items when done; edit via the `checklist_*` tools.
       Warm-cache evidence: np4 gives ~3× aggregate decode with per-stream ~74–77 % of single-stream rate (22–23 t/s); `--kvu` is a capacity knob, not a throughput win. Gemma load-memory fits ~16 slots with mmproj.
       Unmeasured: uncached concurrent prefill, cold-start latency, peak GTT under real concurrent prefill. Only pursue if serving becomes a target; prefill single-stream is the current owner priority.
       refs: `bench/results/SERVING-KVU-2026-12-16.md`, `bench/results/IGPU-REBASE-2026-12-17.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **ISA-guided load cache-hint probe for streaming KV/activations vs reused weights**
+      area: gemma4-prefill · id: isa-cache-policy-probe
+      First read the cache-control fields of the hot kernel loads in objdump (RDNA3.5 ISA §4.1.1 and §9.1: GLC/DLC/SLC and buffer load controls). Only if defaults look wrong for one-use KV/activations or L2-reused weights, probe generic env-gated cache-hint variants.
+      Candidate shapes: Q4_0 mul_mat_q ubatch L2 sensitivity (if row-inner leaves activation traffic) and Gemma D=512 tile KV streaming; decisive single-op first, then same-binary paired e2e and exact KLD control at the exercised shapes. Any numerical deviation is a reject; no model-specific or approximate work reduction.
+      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/TUNING-PLAN-iter24.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **Video/audio (mmproj)**
       area: multimodal · id: video-audio-mmproj
       Capacity-bound, not kernel-bound; low priority.
