@@ -50,3 +50,51 @@ cutoff (tester, shipped gates, q8_0, ROCm0, `--reps 5`):
   candidate is **not accepted** and `igpu` is unchanged. Next: isolate host
   predicate vs sparse instantiations (e.g. test gate0 on fixed binary, then
   revert host pieces / separate TU or drop patch 8).
+
+## Stage 2 follow-up — 2026-12-18 (reboot wiped idle binaries; rebuilt)
+
+Same-session 64K q8_0 (`tg128 -r 5`, ROCm0, same env):
+- Fixed binary gate0 **21.07 ± 0.06**, gate1 **21.16 ± 0.04**; upstream controls
+  **22.54/22.55 ± 0.05**, sclk 2942–2956/3000 MHz. Runtime gate is not the cause.
+- Order-reversed pair fixed vs Stage1 (patch-8 reverted):
+  fixed **21.15/21.15**, Stage1 **22.52/22.51**, mean **+6.45%** (both orders
+  +6.48%/+6.43%). Dense loader source is identical.
+- H1 diagnostic (patch-8 host predicate kept, `may_use_sparse` restored to
+  upstream FP16-only so dense head-size TUs instantiate no q8 sparse kernel):
+  64K gate0 **22.48 ± 0.06** t/s. Isolates the regression to enabling the q8
+  sparse kernel instantiation in the same head-size tile TU, not the host
+  predicate/allocation changes.
+
+## Stage 3 — split sparse q8 launch into a separate TU (not yet accepted)
+
+Branch `iter22-fa-q8-split` (`fba80afb7`, worktree
+`/var/home/fine/gitclones/llama-iter22-split`, dual build `rc=0`):
+- `fattn-tile.cuh` keeps upstream FP16-only `may_use_sparse` so all
+  `fattn-tile-instance-q8_0-q8_0-dkq*-dv*.cu` dense TUs instantiate no sparse
+  kernel; dense loader remains upstream-exact.
+- New top-level `fattn-tile-sparse-quant.cu` compiles q8_0 sparse kernels only
+  and mirrors the old sparse launch (ncols2/GQA branches, nwarps, nbatch_fa,
+  launch_fattn args) for q8 head sizes.
+- `fattn-tile.cu` runtime `ggml_cuda_flash_attn_ext_tile_sparse_quant` checks
+  gate1 + q8 pair + config fallback + `shall_use_sparse`; dispatch tries
+  `can_use_quant` dense path first, then sparse launch.
+- Reviewer accept (object-symbol verification: dense q8_0 objects contain only
+  `use_sparse=false`; new object contains only q8_0 `use_sparse=true`).
+- Probe 2026-12-18 after build: Gemma 64K q8_0 gate0 **22.54 ± 0.05**; gate1
+  bracketed **22.52 ± 0.05 / 22.40 ± 0.04** (sclk 2942–2948/3000). An earlier
+  single gate1 run (21.86, sclk 2924) was an isolated noisy run; bracketed
+  repeats match H1 22.52 and upstream 22.54/22.55.
+- Correctness: `FLASH_ATTN_EXT` **4560/4560** both gates (`iter22-split-op-g0/g1`).
+- Qwen4 16K decode gate1 vs gate0 (same binary, order g0,g1,g1,g0): gate0
+  **22.22 ± 0.04 / 22.49 ± 0.06**, gate1 **22.97 ± 0.17 / 23.06 ± 0.20**;
+  paired deltas **+3.38 % / +2.53 %**, mean **+2.95 %**.
+- Gemma 128K q8_0 gate1 vs upstream order-reversed pairs:
+  - pair 1 (`iter22-split-d128q8`): A **16.67 / 17.52**, B **17.51 / 17.60** t/s;
+    paired B-vs-A **+5.04 % / +0.46 %**, mean **+2.75 %**.
+  - recheck (`iter22-split-d128q8-r2`): A **17.10 / 17.10**, B **17.21 / 17.51**;
+    paired **+0.64 % / +2.40 %**, mean **+1.52 %**; sclk 2978/3000 MHz.
+  - First pair failed the mean ≥ −2 % bar and second pair has one order at
+    2.40 % deficit (>2 % per-order bar); split candidate does not reliably
+    restore 128K parity.
+- Qwen 64K gate arms, final KLD/PPL and full 4560-case Gemma KLD gates were
+  not run after this rejection.
