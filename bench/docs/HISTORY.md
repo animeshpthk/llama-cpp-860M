@@ -2024,3 +2024,15 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `98c03e148c` (`git apply --3way`); `check_docs.py` OK. `igpu-20261217` tag is
   unchanged and still contains patch 8; published `BENCHMARKS.md` remains the
   9-patch `igpu-20261217` record until the next release matrix.
+- Checklist rerank after Gemma roofline review (before starting another
+  iteration): profile shows full D=512 q8_0 attention tile at ~1.66 TF
+  (1.49 s/42 % @16K, 5.42 s/73 % @64K, 10.55 s/84 % @128K) vs measured
+  4.3 TF FP16 GEMM / ~5.5–5.8 TF MMQ roofs; no validated solution yet (iter21
+  WMMA rejected, iter20 mask bounds only ~1 % d0). New urgent prerequisite
+  `current-base-rebuild` (8-patch build + Gemma decode parity/KLD) and urgent
+  `gemma-d512-tile`; `q4-mulmat-ubatch` downgraded to high with
+  ~+2.3 % d0 measured ceiling and op-roof probe first; new low backlog
+  `shallow-nonmatmul-overhead`, `gemma-serving-uncached`; `gemma-swa-mask-bounds`
+  parked bundle-only; updated `gate-on-kld-table` and `next-igpu-release`.
+  Evidence `GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
+  `GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `ROOFLINE.md`.

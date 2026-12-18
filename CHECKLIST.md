@@ -8,11 +8,23 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch sensitivity**
+- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Rebuild current 8-patch base and verify Gemma decode parity/KLD**
+      area: release · id: current-base-rebuild
+      Prerequisite before any new measurement: `build-igpu` is still the 9-patch `igpu-20261217` tag including rejected patch 8; repo series is now 8 patches and suite env is `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`.
+      Rebuild canonical dual-backend binary from current series on upstream `98c03e148c`, verify apply/build, confirm Gemma HIP q8_0 decode parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and same-config KLD control; record fresh binary SHA/baseline for tester.
+      refs: `bench/HANDOFF.md`, `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`
+- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency**
+      area: gemma4-prefill · id: gemma-d512-tile
+      Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.
+      Existing D=512 WMMA path was rejected in iter21 (1.84× slower); do not retry without a materially different hypothesis. Recon first: compare Vulkan vs HIP D=512 q8_0 path, inspect tile config/occupancy/VGPR/LDS/grid scheduling, run single-op roof sweep before committing to a change.
+      Candidate generic change: direct Q8_0 tile config for 512/GQA4 prefill (RDNA Q8_0 configs stop at 256; 512 falls back to an F16 config) or a scheduling/config fix warranted by recon. Exact KLD/PPL gate; no decode or shallow regression. A solution is not yet validated.
+      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/TUNING-EVIDENCE-iter21.md`, `bench/results/FA-BACKEND-GAP-2026-12-12.md`, `bench/docs/ROOFLINE.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
-      Accounting probe found Q4_0 matmul slows as `-ub` grows.
-      Investigate config/occupancy/dispatch per ubatch shape; generic and exact; profile shallow with no deep/decode regression.
-      refs: `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
+      Trace check: same kernel/config across `-ub` 256/512/2048; Q4_0 total 1533.5 / 1565.0 / 1612.5 ms per 2048 batch (+2.1 % / +5.2 % vs 256), grid X 64/128/512, per-call time slightly superlinear.
+      Measured d0 e2e ceiling from `-ub 256` is ~+2.3 % (962.6 vs 941 t/s; SWA cache also smaller); depth share falls to 42 % @16K / 12.5 % @128K, so modest unless op efficiency is worse.
+      First probe (after current-base rebuild): single-op `run.py op`/trace sweep at `n_tokens` 256/512/1024/2048 to measure absolute Q4_0 efficiency vs the ~5.8 TF practical ceiling and test whether loss tracks grid X, L2 reuse, or tile config. Then generic exact config/scheduling fix with no deep/decode regression.
+      refs: `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/docs/ROOFLINE.md`
 
 ## Waiting on external review
 
@@ -58,6 +70,11 @@ Delete items when done; edit via the `checklist_*` tools.
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **vLLM/SGLang**
       area: misc · id: vllm-sglang
       Not a near-term lever (no PyTorch ROCm wheel for gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on this box matters more than single-stream.
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Exact SWA/full causal mask bounds (iter20) — bundle-only**
+      area: gemma4-prefill · id: gemma-swa-mask-bounds
+      Tested in iter20: +1.01 % d0 / +0.61 % 16K e2e, correctness 4583/4583 and KLD at control floor; SWA is ~127 ms flat (~1 % at 128K), below the standalone 2 % bar; branch/worktree deleted.
+      Reopen only as a bundle with another exact win or if a changed deep-context hypothesis makes removed masked work matter; do not spend a standalone iteration on it.
+      refs: `bench/results/TUNING-EVIDENCE-iter20.md`, `bench/results/GEMMA4-SWA-UB-2026-12-16.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual override; keep experimental, gate default off**
       area: multimodal · id: bf16-native-encoder
       Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`, series, manifest, or upstream.
@@ -82,18 +99,28 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gate-on KLD table**
       area: benchmarks · id: gate-on-kld-table
-      Rerun the main KLD table on the current series at shapes that actually exercise the decode-only gates (`_fq`, A1 sparse quant, A1b).
-      Runner env inheritance is fixed (`c18fee5bc`); streaming perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits cap and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`).
-      refs: `bench/docs/METHOD.md`
+      Rerun the main KLD table on the current 8-patch series after patch 8 removal, at shapes that exercise the decode-only gates (`_fq`, A1b) with KV held fixed.
+      Runner env inheritance is fixed (`c18fee5bc`); streaming perplexity on branch `tools/kld-stream` (`fca76e14b`) lifts the logits cap and enables true 12K decode-path full-vocab KLD (`run.py k`/`logits --ub`). Fold into candidate acceptance gates and the next release rather than running eagerly.
+      refs: `bench/docs/METHOD.md`, `bench/results/TUNING-VERDICT-iter22-final.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Next igpu release after patch 8 removal (rebuild + refreshed matrix)**
       area: release · id: next-igpu-release
       Repo series now has 8 patches; `igpu-20261217` tag still physically contains rejected patch 8, and published `BENCHMARKS.md`/README tables remain the 9-patch record.
-      Next release: rebuild from current series, run acceptance matrix + KLD with shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
-      refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`
+      After `current-base-rebuild` and any accepted Gemma candidate (or an upstream move): rebuild, run acceptance matrix + KLD with current shipped gates `GGML_CUDA_MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
+      refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/HANDOFF.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.
       Measure major/minor page faults before any footprint decision; do not quote the old ~1.9 ms/token (4.3 %) engram attribution — iter14 trace assigned those kernels to indexer K gather and sparse-tile listed rows.
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Shallow Gemma non-matmul overhead: elemwise + quantize probe**
+      area: gemma4-prefill · id: shallow-nonmatmul-overhead
+      At d0, elemwise ~232 ms + quantize ~79 ms is ~15 % of 2122 ms, flat with depth (gelu ~90 ms, rms_norm, `quantize_mmq_q8_1`). Lower priority after matmul/attention.
+      Only exact generic fusion/kernel-reduction probe with a pre-registered gain target; do not start before the major tile/matmul targets.
+      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Gemma uncached / multistream serving profile**
+      area: serving · id: gemma-serving-uncached
+      Warm-cache evidence: np4 gives ~3× aggregate decode with per-stream ~74–77 % of single-stream rate (22–23 t/s); `--kvu` is a capacity knob, not a throughput win. Gemma load-memory fits ~16 slots with mmproj.
+      Unmeasured: uncached concurrent prefill, cold-start latency, peak GTT under real concurrent prefill. Only pursue if serving becomes a target; prefill single-stream is the current owner priority.
+      refs: `bench/results/SERVING-KVU-2026-12-16.md`, `bench/results/IGPU-REBASE-2026-12-17.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **Video/audio (mmproj)**
       area: multimodal · id: video-audio-mmproj
       Capacity-bound, not kernel-bound; low priority.

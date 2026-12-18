@@ -14,9 +14,10 @@ upstream base `98c03e148c` (`git apply --3way`) and `check_docs.py` is OK. Tag
 not. The `repo-guardrails` OpenCode plugin is live: `bench/checklist.json` is
 the source of truth, `CHECKLIST.md` is generated with priority badges, commits
 go through the gated `commit` tool, raw `gh`/`git commit` shell commands are
-blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs. Next: finish
-checklist triage and start single-stream Gemma prefill optimization. See the
-newest compaction block.
+blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs. Next: regenerate the
+current 8-patch baseline build, verify Gemma decode parity/KLD, then recon/plan
+the D=512 full-attention tile; Q4_0 ubatch is now a bounded high-priority probe
+after the roofline re-rank. See the newest compaction block.
 
 Older summary (2026-12-17 04:35): Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
