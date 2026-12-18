@@ -2079,3 +2079,30 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   full-attention tile config/occupancy Stage-0 probe; owner directive: skip
   128K/full matrix now, proceed with the iter24 patch/probe loop. No probe
   worktree or new production code yet.
+
+## 2026-12-18 20:20–20:50 — iter24 D=512 tile config probe rejected
+
+- **Stage-0b test-only probe:** fresh `llama-iter24-probe` worktree from
+  `98ab422e0`; reviewer accepted the test-only diff (`TUNING-VERDICT-iter24.md`)
+  after correcting the plan's `--case` filters (contiguous vars substring for
+  perf; eval siblings use `kv=512,nb=8`); canonical dual build rc 0. Probe env
+  `GGML_CUDA_FA_TILE_512_CFG=0..3` selected configs for Q8_0/Q8_0 D=512
+  ncols=32 (cfg0 baseline F16 fallback `(256,2,128,64)`; cfg1 `(256,2,64,64)`;
+  cfg2 `(256,2,64,32)`; cfg3 `(256,3,64,32)`).
+- **Correctness/static:** `FLASH_ATTN_EXT --test --dev ROCm0 --case kv=512,nb=8`
+  4/4 passed all cfg0–3. Probe metadata: cfg0 167 VGPR/0 spills/59,392 B LDS;
+  cfg1 222 VGPR/0 spills/46,080 B LDS; cfg2/cfg3 256 VGPR/448 spills/1,768 B
+  private/41,984 B LDS. cfg3 occupancy hint did not reduce spills/registers.
+- **Decisive op** (`kv=33280,nb=512`, D=512 GQA4 q8_0, order-reversed
+  `0,1,2,3,3,2,1,0`, us/run means): cfg0 **169,036.59** (matches iter21 control
+  170,669.67 within 1 %); cfg1 **188,407.59** (0.897×, +11.46 % slower);
+  cfg2 **1,042,250** (6.17× slower); cfg3 **1,065,140** (6.30× slower). F16
+  HIP 173,693; Vulkan q8_0 172,088 (HIP cfg0 1.8 % faster); Vulkan F16
+  143,811 (1.21× faster than HIP F16). No variant reaches ≥1.08×; config
+  sensitivity falsified in the positive direction (cfg1 still 2 blocks/WGP by
+  LDS and halves `nbatch_fa`; `nbatch_K=32` spills).
+- **Verdict/cleanup:** reject/no production patch; no Stage 1/KLD/PPL/e2e.
+  Probe worktree and branch deleted; raw runs `$BENCH_ROOT/results/runs/s0-*`
+  retained; evidence `TUNING-EVIDENCE-iter24.md`. Re-rank: q4-mulmat-ubatch
+  (shallow high) vs wmma-d256-spill-probe (deep-adjacent medium) vs fresh
+  non-config D512 hypothesis; no further config retune in this branch.

@@ -1,20 +1,16 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 20:15 IST**.
+Updated **2026-12-18 20:50 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `a403e303e` (this handoff cleanup adds one
-  commit on top). Local `upstream/master` tracking is stale; fetched actual
-  upstream master is `c000059b`. Untracked planner artifacts:
-  `bench/results/TUNING-PLAN-iter24.md` (active) and stale
+- **Repo:** `main` pushed through `b4b3bd75b`; this iter24 closure commit is on
+  top. Local `upstream/master` tracking is stale; fetched actual upstream
+  master is `c000059b`. Untracked planner artifact: stale
   `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
-  series + CI workflow; 17 series commits). Build rc 0 after fixing
-  `tests/test-backend-ops/common.h` `GGML_OP_COUNT == 102` for `GET_ROWS_RAW`
-  in `patches/get-rows-raw-idx-k.patch` (`8a1de0227`); all 7 patches replay
-  cleanly on `c000059b`; `check_docs.py` OK.
+  series + CI workflow; 17 series commits; `check_docs.py` OK).
   - `llama-bench` SHA256 `cd6ea43bcc64f67642e71fa072603285e8219a2fd6dc13d0c400009d07eb4924`
   - `llama-perplexity` SHA256 `bc31b67360463d20db328bcd175ff583028112870f245f4b281aa0b4ca361f94`
   - `test-backend-ops` SHA256 `084c43906e1aefdbc5a25063dd9a9a1b4ff91aac762a5ec594516409fcc42b86`
@@ -22,31 +18,44 @@ Updated **2026-12-18 20:15 IST**.
     bundle/container.
 - **Baseline verification:** KLD same-binary control at floor (mean
   `-0.000000`, max `0.000051`, top-p 100 %); `FLASH_ATTN_EXT --test`
-  **4715/4715 passed**. The single 64K Gemma HIP q8_0 decode pair was noisy:
-  baseline `22.03/21.19` vs upstream `98c03e148c` `20.80/21.34`, paired
-  `-5.58 %/+0.71 %`, mean `-2.44 %` (sclk 2896/3000); 128K skipped by owner.
-  Raw under `$BENCH_ROOT/results/runs/base-rebuild-*`.
+  **4715/4715 passed**. Single 64K Gemma HIP q8_0 decode pair noisy
+  (`-2.44 %` mean, orders `-5.58 %/+0.71 %`, sclk 2896/3000); 128K skipped by
+  owner. Raw under `$BENCH_ROOT/results/runs/base-rebuild-*`.
+- **iter24 closed — D=512 tile config probe rejected:** test-only Stage-0b
+  probe (`GGML_CUDA_FA_TILE_512_CFG=0..3` for Q8_0/Q8_0 D=512 ncols=32) built
+  rc 0 from `98ab422e0`; reviewer accepted diff (`TUNING-VERDICT-iter24.md`);
+  targeted correctness `FLASH_ATTN_EXT --test --case kv=512,nb=8` **4/4 passed**
+  cfg0–3. Decisive op (`kv=33280,nb=512`, order-reversed means, us/run):
+  cfg0 **169,036.59** (control matches iter21 170,669.67 within 1 %); cfg1
+  **188,407.59** (0.897×, +11.46 % slower); cfg2 **1,042,250** (6.17× slower);
+  cfg3 **1,065,140** (6.30× slower). Static: cfg0 167 VGPR/0 spills/59,392 B
+  LDS; cfg1 222/0/46,080 B; cfg2/cfg3 256/448 spills/1,768 B private/41,984 B.
+  No variant reaches ≥1.08×; config sensitivity falsified (cfg1 still 2
+  blocks/WGP by LDS and halves `nbatch_fa`; `nbatch_K=32` spills). F16 HIP
+  173,693; Vulkan q8_0 172,088 (HIP cfg0 1.8 % faster); Vulkan F16 143,811
+  (1.21× faster than HIP F16). **No production patch, no KLD/e2e; worktree and
+  branch deleted; raw runs `$BENCH_ROOT/results/runs/s0-*` retained; evidence
+  `bench/results/TUNING-EVIDENCE-iter24.md`.**
 - **ISA/objdump diagnostics:** `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
   (commit `a403e303e`). Gemma D512 Q8_0 tile: VGPR 167, 0 spills, 59,392 B
-  LDS, 0 WMMA, scalar `v_dot2_f32_f16` + `v_pk_fma_f16`; F16 sibling has same
-  dot/FMA/LDS counts and ~17 % fewer static instructions. Gemma SWA and Qwen
-  dense D256 WMMA 64-column kernels hit VGPR 256 with heavy spills
-  (246/273 spills; 676/812 B private segment). Q4_0/IQ4_XS MMQ, sparse tile,
-  indexer and GDN are spill-free or minor. ISA references: section numbers
-  only, no verbatim text; local text extraction under `$BENCH_ROOT/docs/`
-  stays out of the repo.
+  LDS, 0 WMMA, scalar `v_dot2_f32_f16` + `v_pk_fma_f16`; F16 sibling same
+  dot/FMA/LDS counts, ~17 % fewer static instructions. Gemma SWA and Qwen dense
+  D256 WMMA 64-column kernels hit VGPR 256 with heavy spills (246/273 spills;
+  676/812 B private). Q4_0/IQ4_XS MMQ, sparse tile, indexer and GDN are
+  spill-free or minor. ISA references: section numbers only, no verbatim text;
+  local text extraction under `$BENCH_ROOT/docs/` stays out of the repo.
 - **Checklist:** source `bench/checklist.json` -> generated `CHECKLIST.md`.
-  Active: `gemma-d512-tile` (urgent), `q4-mulmat-ubatch` (high). New relevant
-  backlog: `wmma-d256-spill-probe` (medium), `isa-kernel-audit` (baseline pass
-  done), `isa-cache-policy-probe` (low), plus `current-base-rebuild` demoted to
-  low-priority parity spot-check.
-- **Next move:** proceed with the **iter24 loop** from
-  `bench/results/TUNING-PLAN-iter24.md` (D=512 tile config/occupancy Stage-0
-  probe): fresh `llama-iter24-probe` worktree from `98ab422e0` (or
-  `2eb1e45ce`), implement Stage-0b test-only config variants/cases, reviewer,
-  then tester ops only. Skip 128K/full matrix for now per owner; no production
-  patch unless decisive op clears >=1.08× and exact KLD/tests pass. D256 WMMA
-  spill probe is the next secondary candidate; q4 remains high but shallow-only.
+  Active: `gemma-d512-tile` (urgent; iter24 notes updated), `q4-mulmat-ubatch`
+  (high, shallow-only). Relevant backlog: `wmma-d256-spill-probe` (medium,
+  D256 WMMA spills), `isa-kernel-audit` (baseline + probe metadata done),
+  `isa-cache-policy-probe` (low), `current-base-rebuild` (low parity
+  spot-check).
+- **Next move:** planner/owner rerank after iter24 failure: choose
+  `q4-mulmat-ubatch` (shallow high) vs `wmma-d256-spill-probe` (deep-adjacent
+  medium) vs a fresh materially different D=512 hypothesis (tile
+  scheduling/KV-load order/L2, ncols=16 arm, or direct q8_0→f16/F16-tile
+  study), not a config retune. Do not retry iter21 WMMA or iter24 configs
+  without a new hypothesis.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -57,24 +66,23 @@ Updated **2026-12-18 20:15 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 20:15 IST — iter24 baseline ready
+## Compaction block — 2026-12-18 20:50 IST — iter24 rejected, no production patch
 
-- **Baseline/build:** 7-patch series on `c000059b`; fixed test op-count
-  assertion in `get-rows-raw-idx-k.patch` (`8a1de0227`); `igpu-build` HEAD
-  `98ab422e0`; `build-igpu` rebuilt rc 0; SHAs/evidence above. `current-base-rebuild`
-  closed to low-priority parity spot-check (64K pair noisy, 128K skipped).
-- **Diagnostics:** `RDNA35-ISA-ROOFLINE-2026-12-18.md` (`a403e303e`) adds
-  D512 clean/no-spill/no-WMMA baseline, D256 WMMA spill finding
-  (`wmma-d256-spill-probe`), Q4_0/IQ4_XS/sparse/indexer/GDN clean baseline.
-  Smaller-ncols D256 WMMA variants still spill (202/149 etc); not a drop-in fix.
-- **Plan/next:** `TUNING-PLAN-iter24.md` ready; implement Stage-0b test-only
-  probe (`GGML_CUDA_FA_TILE_512_CFG=0..3`, unique D512 GQA4 q8_0/F16 op cases,
-  target >=1.08× decisive op), review, tester ops; then decide production
-  candidate vs re-rank. No probe worktree or production patch yet.
-- **Provenance:** commits `8a1de0227` (patch fix), `18b3bfe40` + `a403e303e`
-  (checklist/ISA docs); main pushed through `a403e303e`; handoff compaction
-  commit on top. Raw baseline evidence under
-  `$BENCH_ROOT/results/runs/base-rebuild-*`; logs under `/tmp/opencode/base-rebuild/`.
+- **Artifacts:** `TUNING-PLAN-iter24.md` (committed `b4b3bd75b`),
+  `TUNING-VERDICT-iter24.md` (reviewer accept, conditional corrected filters),
+  `TUNING-EVIDENCE-iter24.md` (raw op/test tables + static metadata + reject).
+  No probe worktree/branch remains. Stale untracked `TUNING-PLAN-iter23.md`.
+- **Key data:** cfg0 169.04 ms baseline control (matches iter21 170.67);
+  cfg1 188.41 ms = 1.115× slower; cfg2 1042.25 ms = 6.17× slower; cfg3
+  1065.14 ms = 6.30× slower; targeted 4/4 all. Config sensitivity falsified:
+  cfg1 45 KiB LDS still 2 blocks/WGP, cfg2/3 448 spills/1.8 KiB private; cfg3
+  occupancy hint ineffective. HIP q8_0 op already 1.8 % faster than Vulkan
+  q8_0 (172.09 ms); Vulkan F16 143.81 ms.
+- **Next:** rerank (q4-mulmat-ubatch shallow high vs wmma-d256-spill-probe
+  deep-adjacent medium vs fresh non-config D512 hypothesis). No KLD/e2e/release
+  matrix for rejected iter24. `check_docs.py` OK; `current-base-rebuild` stays
+  low-priority parity spot-check; suite env remains
+  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`.
 
 ## Trees
 
@@ -92,7 +100,7 @@ Updated **2026-12-18 20:15 IST**.
 
 - Never export sampling `TEMP` to llama-swap env (collides with standard temp
   dir; HIP OOM on model load). Use `SAMPLING_TEMP`.
-- Never use `--fit` on ROCm here (serving passes `-ot`/`tensor_buft_overrides`);
+- Never use `--fit` on ROCm here (serving passes `-ot`/tensor_buft_overrides`);
   size `-c` explicitly and read sysfs `mem_info_gtt_used` for headroom.
 - `--fit` without `-ot`/`-c` is not representative; `hipMemGetInfo` is optimistic
   vs sysfs under load (`LLAMA-SWAP-FIT-2026-12-15.md`). Check GTT at 0.1 s
@@ -115,3 +123,7 @@ Updated **2026-12-18 20:15 IST**.
 - `bench/run.py` is the only measurement entry point; the `tester` subagent is
   the only GPU owner; no build/CPU-heavy jobs during an arm. Use section
   numbers only for ISA references and no verbatim text in history/docs.
+- `run.py op --case` is a regex for test-backend-ops params and a literal
+  substring filter for row selection; use full contiguous vars fields for
+  perf, and remember `perf` cases are not in `make_test_cases_eval()` (`--test`
+  needs the eval sibling `kv=512,nb=8`).
