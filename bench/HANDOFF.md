@@ -1,25 +1,26 @@
 # HANDOFF — current state
 
-Updated **2026-12-18**.
+Updated **2026-12-18 19:15**.
 
-**Current state (2026-12-18):** iter22 closed: patch 8
-(`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode regression)
-**rejected/dropped**; split-TU fix failed 128K acceptance, full revert restores
-Gemma parity. Patch 8 was removed from the series/manifest/STACK/suite, and
-`sparse-prefill` was found superseded by merged upstream PR #34421 (f0ld closed
-issue #33836 and dropped the gist patch); it was removed too. The remaining
-7 patches were rebased for upstream master `c000059b` after upstream split
-`tests/test-backend-ops.cpp` into `tests/test-backend-ops/*.cpp` (#35075); all 7
-replay cleanly with `git am --3way` on `c000059b` (`check_docs.py` OK). Tag
-`igpu-20261217` still physically contains patch 8 and sparse-prefill; the next
-`igpu` rebuild will not. The `repo-guardrails` OpenCode plugin is live:
-`bench/checklist.json` is the source of truth, `CHECKLIST.md` is generated with
-priority badges, commits go through the gated `commit` tool, raw `gh`/`git commit`
-shell commands are blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs.
-Next: regenerate the current 7-patch baseline build, verify Gemma decode
-parity/KLD, then recon/plan the D=512 full-attention tile; Q4_0 ubatch is now a
-bounded high-priority probe after the roofline re-rank. See the newest
-compaction block.
+**Current state (2026-12-18 19:15):** `main` clean/pushed at `cddee4bc8`.
+iter22 closed: patch 8 (`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode
+regression) **rejected/dropped**; split-TU fix failed 128K acceptance, full
+revert restores Gemma parity. Patch 8 was removed from the series/manifest/
+STACK/suite, and `sparse-prefill` was found superseded by merged upstream PR
+#34421 (f0ld closed issue #33836 and dropped the gist patch); it was removed
+too. The remaining 7 patches were rebased for upstream master `c000059b` after
+upstream split `tests/test-backend-ops.cpp` into `tests/test-backend-ops/*.cpp`
+(#35075); all 7 replay cleanly with `git am --3way` on `c000059b`
+(`check_docs.py` OK, 7 patches) and **GitHub Actions `igpu rebase check` now
+passes** (`run 50307375034`, success). Tag `igpu-20261217` still physically
+contains patch 8 and sparse-prefill; the next `igpu` rebuild will not. The
+`repo-guardrails` OpenCode plugin is live: `bench/checklist.json` is the source
+of truth, `CHECKLIST.md` is generated with priority badges, commits go through
+the gated `commit` tool, raw `gh`/`git commit` shell commands are blocked. Host
+healthy, `gpu-first`/`performance`, no GPU jobs. Next: regenerate the current
+7-patch baseline build, verify Gemma decode parity/KLD, then recon/plan the
+D=512 full-attention tile; Q4_0 ubatch is now a bounded high-priority probe
+after the roofline re-rank. See the newest compaction block.
 
 Older summary (2026-12-17 04:35): Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
@@ -72,6 +73,85 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-18 19:15 IST — 7-patch series, CI green, checklist reranked
+
+- **Repo state:** `origin/main` clean/pushed at **`cddee4bc8`** (`git status`
+  clean; branch shows `ahead 273, behind 13469` vs stale local
+  `upstream/master` tracking ref — current upstream master fetched separately is
+  `c000059b`). Recent commits: `0a7011453` patch-8 removal + suite env cleanup;
+  `3629b7e60` checklist rerank; `cddee4bc8` sparse-prefill removal + test-split
+  rebase. `origin/igpu` is still release tag **`igpu-20261217`**
+  (`3bbb570ad9`, upstream `98c03e148c` + 9 patches) and **still physically
+  contains rejected patch 8 and superseded sparse-prefill**; published
+  `BENCHMARKS.md`/README matrix is the 9-patch `igpu-20261217` record (needs
+  refresh on next release).
+- **CI failure diagnosed/fixed:** `igpu rebase check` failed on `0a7011453`
+  because it fetches live upstream master, which had moved to `c000059b`:
+  1. `#34421` merged (`0dd4d2268`, Vulkan `ggml_internal_top_k_rows`) covers
+     issue `#33836`; f0ld closed the issue on 2026-12-17, will drop the
+     `sparse-prefill` gist patch, and continues row-list grouping in `#34958`
+     with draft PR `#34959`. Removed `patches/sparse-prefill.patch` and its
+     series/manifest/STACK/README/RELEASE entries; recorded `#34421` in
+     `UPSTREAMED.md` and `HISTORY.md`.
+  2. Upstream `#35075` split `tests/test-backend-ops.cpp` into
+     `tests/test-backend-ops/*.cpp`. Rebased test hunks of the other patches into
+     `attention.cpp`, `fusion.cpp`, `gemm.cpp`, `other.cpp`, `recurrent.cpp`;
+     preserved all commit headers/authorship (sparse-tile 9 commits, get-rows 3
+     commits, others 1 each).
+  - Result: **7 patches** in `patches/series`/`manifest.tsv` (`hip-iter6`,
+    `hip-iter7`, `hip-sparse-tile`, `hip-gdn-chunk`, `hip-fa-decode`,
+    `hip-mmvq-fq`, `get-rows-raw`), all apply with `git am --3way` on upstream
+    master `c000059b` (17 commits), `check_docs.py` OK (7 patches), guardrail
+    tests 6/6, and **GitHub Actions igpu rebase check run `50307375034` is
+    success**. Docs (`STACK`, `README`, `RELEASE-igpu`, `BENCHMARKS`,
+    `HISTORY`, `UPSTREAMED`) and checklist notes updated for 7 patches.
+- **Roofline/checklist rerank (before next iteration):** Gemma full profile
+  (`fca76e14b`, old build; refresh on current base) shows full
+  `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` = 1.49 s / 42 % @16K, 5.42 s / 73 %
+  @64K, 10.55 s / 84 % @128K at ~1.66 TF, vs measured 4.3 TF FP16 GEMM and
+  ~5.5–5.8 TF MMQ practical roofs; Vulkan same model is ~+23 % e2e @128K.
+  Existing D=512 WMMA path was rejected in iter21 (1.84× slower); no validated
+  prefill solution yet. Shallow Q4_0 `mul_mat_q` slows with `-ub` (same
+  kernel/config; 1533.5/1565.0/1612.5 ms per 2048 batch at ub 256/512/2048;
+  e2e ub256 gain ~+2.3 % d0, depth share falls to 12.5 % @128K); single-op roof
+  probe still needed. Exact SWA/full mask bounds (iter20) only +1.01 % d0 /
+  +0.61 % 16K -> parked bundle-only. Source evidence:
+  `GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`,
+  `GEMMA4-SWA-UB-2026-12-16.md`, `TUNING-EVIDENCE-iter20.md`,
+  `TUNING-EVIDENCE-iter21.md`, `bench/docs/ROOFLINE.md`.
+- **Checklist (`bench/checklist.json` -> generated `CHECKLIST.md`, 21 items):**
+  Active order:
+  1. `current-base-rebuild` (urgent, release) — rebuild current 7-patch series
+     on upstream master `c000059b`, verify apply/build, Gemma HIP q8_0 decode
+     parity vs upstream (iter22 stage1 expected ~−0.56 % @64K / 0 % @128K) and
+     same-config KLD control; record binary SHA/baseline. **Do this before any
+     new measurement.**
+  2. `gemma-d512-tile` (urgent, gemma4-prefill) — D=512 Q8_0 full-attention tile
+     recon/roof probe; WMMA closed; candidate direct Q8_0 tile config for
+     512/GQA4 (RDNA Q8_0 configs stop at 256) or scheduling/config fix; exact
+     KLD/PPL gate.
+  3. `q4-mulmat-ubatch` (high, gemma4-prefill) — probe Q4_0 `run.py op`/trace
+     roof at 256/512/1024/2048 tokens first; measured ceiling modest unless op
+     efficiency is worse; generic exact config/scheduling fix.
+  Waiting external: `streaming-perplexity-pr` (PR `#34900`, no comments without
+  owner approval). Parked bundle-only: `gemma-swa-mask-bounds`. Backlog:
+  `gemma4-draft-cost-benefit`, `gate-on-kld-table` (now 7-patch series),
+  `next-igpu-release` (7 patches; tag still 9-patch), `shallow-nonmatmul-overhead`
+  (new low, elemwise+quant ~15 % d0), `gemma-serving-uncached` (new low),
+  `engram-page-faults`; upstreamables and misc parked/blocked unchanged.
+- **Host/state:** 2026-12-18 19:14 IST; `llama-swap` health OK,
+  `tuned-adm` `gpu-first`, platform profile `performance`, no GPU/build jobs;
+  `steambox` running. `build-igpu` is still the old 9-patch `igpu-20261217`
+  build; `llama-igpu` worktree remains at `3bbb570ad9`; temp scratch worktrees
+  removed; `/tmp/opencode/{rebase_patches.py,newpatches,issue33836-comments.json}`
+  scratch remains. No iteration or GPU work started; an earlier planner
+  subagent (`ses_d76adf617ffeY6nj63CYXDOuX5`) was launched for q4-mulmat plan
+  before the rerank and should be treated as input only / ignored unless useful.
+- **Protocol:** all `CHECKLIST.md` edits via `bench/checklist.json` +
+  `checklist_*` tools; commits via gated `commit` tool; GitHub reads via
+  `github_pr_view`/`github_issue_view`/`github_search`; raw shell `gh` and
+  `git commit` blocked.
 
 ## Compaction block — 2026-12-18 18:45 IST — iter22 rejected, plugin live
 
