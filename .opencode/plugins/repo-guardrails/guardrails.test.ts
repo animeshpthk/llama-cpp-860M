@@ -3,66 +3,106 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import {
   addChecklistItem,
-  formatChecklistRead,
-  parseChecklist,
+  checklistRead,
+  parseChecklistData,
   removeChecklistItem,
+  renderChecklist,
+  serializeChecklistData,
+  slugify,
   updateChecklistItem,
 } from "./checklist.ts"
 import { findCommitRefMentions, validateCommitMessage } from "./commit-gate.ts"
 import { inspectShellCommand } from "./shell-guard.ts"
 import { issueViewArgs, prViewArgs, searchArgs, validateRepo } from "./github.ts"
 
-test("checklist parser and add/remove roundtrip preserve CHECKLIST.md", () => {
-  const source = readFileSync(new URL("../../../CHECKLIST.md", import.meta.url), "utf8")
-  const parsed = parseChecklist(source)
-  assert.ok(parsed.sections.length >= 5)
-  assert.ok(parsed.items.length >= 10)
-  assert.ok(parsed.items.every((item) => item.section.length > 0 && item.title.length > 0))
+const source = () => readFileSync(new URL("../../../bench/checklist.json", import.meta.url), "utf8")
 
-  const read = formatChecklistRead(source)
-  assert.equal(read.items[0].id, 1)
-  assert.equal(read.items[0].section, parsed.items[0].section)
-
-  const section = parsed.sections.find((s) => s.title.includes("Benchmarks"))!.title
-  const before = parsed.items.length
-  const added = addChecklistItem(source, {
-    section,
-    title: "Roundtrip test",
-    details: ["line one", "line two"],
-  })
-  const afterAdd = parseChecklist(added)
-  assert.equal(afterAdd.items.length, before + 1)
-  const newItem = afterAdd.items.find((item) => item.title === "**Roundtrip test**")!
-  assert.equal(newItem.section, section)
-  assert.deepEqual(newItem.notes, ["      line one", "      line two"])
-
-  const updated = updateChecklistItem(added, {
-    id: newItem.id,
-    title: "Updated test",
-    checked: true,
-    details: "single note",
-  })
-  const afterUpdate = parseChecklist(updated)
-  const updatedItem = afterUpdate.items.find((item) => item.id === newItem.id)!
-  assert.equal(updatedItem.title, "**Updated test**")
-  assert.equal(updatedItem.checked, true)
-  assert.deepEqual(updatedItem.notes, ["      single note"])
-
-  const restored = removeChecklistItem(updated, { id: newItem.id })
-  assert.equal(restored, source)
+test("bench/checklist.json validates and renders deterministically", () => {
+  const data = parseChecklistData(source())
+  assert.equal(data.schema, 1)
+  assert.ok(data.items.length >= 10)
+  const first = renderChecklist(data)
+  const second = renderChecklist(parseChecklistData(serializeChecklistData(data)))
+  assert.equal(first, second)
+  assert.match(first, /GENERATED from bench\/checklist\.json/)
+  assert.match(first, /stable|## Active/)
+  assert.ok(checklistRead(data, { status: "ongoing" }).items.every((item) => item.status === "ongoing"))
+  assert.ok(checklistRead(data, { priority: "urgent" }).items.length >= 1)
 })
 
-test("checklist update can move an item between sections", () => {
-  const source = readFileSync(new URL("../../../CHECKLIST.md", import.meta.url), "utf8")
-  const parsed = parseChecklist(source)
-  const target = parsed.sections.find((s) => s.title.includes("Benchmarks"))!.title
-  const item = parsed.items[0]
-  const moved = updateChecklistItem(source, { id: item.id, section: target })
-  const after = parseChecklist(moved)
-  assert.equal(after.items.length, parsed.items.length)
-  const movedItem = after.items.find((i) => i.title === item.title)
-  assert.ok(movedItem)
-  assert.equal(movedItem.section, target)
+test("checklist add/update/remove uses stable ids and round-trips", () => {
+  const original = parseChecklistData(source())
+  const serialized = serializeChecklistData(original)
+
+  const added = addChecklistItem(original, {
+    title: "Deterministic test item",
+    status: "backlog",
+    priority: "low",
+    area: "test",
+    notes: ["line one", "line two"],
+    refs: ["bench/results/example.md"],
+  })
+  const item = added.items.at(-1)!
+  assert.equal(item.id, "deterministic-test-item")
+  assert.deepEqual(item.notes, ["line one", "line two"])
+  assert.match(renderChecklist(added), /deterministic-test-item/)
+
+  const duplicate = addChecklistItem(added, {
+    title: "Deterministic test item",
+    status: "backlog",
+    priority: "low",
+  })
+  assert.equal(duplicate.items.at(-1)!.id, "deterministic-test-item-2")
+
+  const updated = updateChecklistItem(added, {
+    id: item.id,
+    title: "Updated item",
+    status: "blocked",
+    priority: "high",
+    notes: "single note",
+  })
+  const changed = updated.items.find((i) => i.id === item.id)!
+  assert.equal(changed.title, "Updated item")
+  assert.equal(changed.status, "blocked")
+  assert.equal(changed.priority, "high")
+  assert.deepEqual(changed.notes, ["single note"])
+
+  const removed = removeChecklistItem(updated, item.id)
+  assert.equal(serializeChecklistData(removed), serialized)
+  assert.equal(serializeChecklistData(original), serialized)
+})
+
+test("checklist validation rejects invalid schema/fields/ids", () => {
+  assert.throws(() => parseChecklistData("not json"))
+  assert.throws(() => parseChecklistData(JSON.stringify({ schema: 2, items: [] })))
+  assert.throws(() =>
+    parseChecklistData(
+      JSON.stringify({
+        schema: 1,
+        items: [{ id: "Bad ID", status: "ongoing", priority: "high", area: "x", title: "x" }],
+      }),
+    ),
+  )
+  assert.throws(() =>
+    parseChecklistData(
+      JSON.stringify({
+        schema: 1,
+        items: [
+          { id: "a", status: "ongoing", priority: "high", area: "x", title: "a" },
+          { id: "a", status: "ongoing", priority: "high", area: "x", title: "b" },
+        ],
+      }),
+    ),
+  )
+  assert.throws(() =>
+    parseChecklistData(
+      JSON.stringify({
+        schema: 1,
+        items: [{ id: "a", status: "weird", priority: "high", area: "x", title: "a" }],
+      }),
+    ),
+  )
+  assert.equal(slugify("Q4_0 mul_mat_q: ubatch sensitivity"), "q4-0-mul-mat-q-ubatch-sensitivity")
 })
 
 test("commit gate rejects PR and issue references but allows normal messages", () => {

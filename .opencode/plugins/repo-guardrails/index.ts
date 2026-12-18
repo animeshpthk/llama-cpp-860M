@@ -3,9 +3,14 @@ import { spawnSync } from "node:child_process"
 import { readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
+  PRIORITIES,
+  STATUSES,
   addChecklistItem,
-  formatChecklistRead,
+  checklistRead,
+  parseChecklistData,
   removeChecklistItem,
+  renderChecklist,
+  serializeChecklistData,
   updateChecklistItem,
 } from "./checklist.ts"
 import { validateCommitMessage } from "./commit-gate.ts"
@@ -35,7 +40,7 @@ function outputOf(result: ReturnType<typeof runProcess>): string {
   return [result.stdout, result.stderr].filter(Boolean).join("\n").trim()
 }
 
-async function readChecklist(path: string): Promise<string> {
+async function readJsonSource(path: string): Promise<string> {
   try {
     return await readFile(path, "utf8")
   } catch (error) {
@@ -43,7 +48,7 @@ async function readChecklist(path: string): Promise<string> {
   }
 }
 
-async function writeChecklist(path: string, text: string): Promise<void> {
+async function writeTextAtomic(path: string, text: string): Promise<void> {
   const tmp = `${path}.tmp-${process.pid}-${Date.now()}`
   await writeFile(tmp, text, "utf8")
   await rename(tmp, path)
@@ -57,7 +62,14 @@ export default Plugin.define({
   id: "local.repo-guardrails",
   async setup(ctx) {
     const root = ctx.location.directory
-    const checklistPath = join(root, "CHECKLIST.md")
+    const checklistJsonPath = join(root, "bench", "checklist.json")
+    const checklistMarkdownPath = join(root, "CHECKLIST.md")
+
+    const loadChecklist = async () => parseChecklistData(await readJsonSource(checklistJsonPath))
+    const saveChecklist = async (data: ReturnType<typeof parseChecklistData>) => {
+      await writeTextAtomic(checklistJsonPath, serializeChecklistData(data))
+      await writeTextAtomic(checklistMarkdownPath, renderChecklist(data))
+    }
 
     // ------------------------------------------------------------------ guards
     await ctx.shell.hook("create.before", (event) => {
@@ -91,122 +103,97 @@ export default Plugin.define({
       editor.add({
         name: "checklist_read",
         description:
-          "Read this repo's CHECKLIST.md as structured sections/items with stable 1-based item ids, checked state, title, notes and line spans.",
+          "Read bench/checklist.json (source of truth for CHECKLIST.md) as structured items with stable string ids, status, priority, area, title, notes and refs. Optional filters status/priority/area.",
         options: { codemode: true },
         input: {
           type: "object",
           properties: {
-            section: {
-              type: "string",
-              description: "Optional section title (or unique substring) filter.",
-            },
+            status: { type: "string", enum: [...STATUSES] },
+            priority: { type: "string", enum: [...PRIORITIES] },
+            area: { type: "string", description: "Case-insensitive area substring filter." },
           },
           additionalProperties: false,
         },
         execute: async (raw) => {
-          const input = (raw ?? {}) as { section?: string }
-          const parsed = formatChecklistRead(await readChecklist(checklistPath))
-          if (input.section === undefined) return jsonResult(parsed)
-          const want = input.section.trim().toLowerCase()
-          return jsonResult({
-            sections: parsed.sections,
-            items: parsed.items.filter((item) => item.section.toLowerCase().includes(want)),
-          })
+          const input = (raw ?? {}) as { status?: (typeof STATUSES)[number]; priority?: (typeof PRIORITIES)[number]; area?: string }
+          return jsonResult(checklistRead(await loadChecklist(), input))
         },
       })
 
       editor.add({
         name: "checklist_add",
         description:
-          "Add a `- [ ]` item to a section of CHECKLIST.md. Formatting keeps the repo's bold title + 6-space continuation style. Use for open work only; delete items when done.",
+          "Add an open item to bench/checklist.json and regenerate CHECKLIST.md deterministically. Stable slug id is derived from title unless id is supplied.",
         options: { codemode: true },
         input: {
           type: "object",
           properties: {
-            section: { type: "string", description: "Existing section heading title or unique substring." },
-            title: { type: "string", description: "Item title; wrapped in **...** if not already Markdown." },
-            details: {
-              anyOf: [
-                { type: "string" },
-                { type: "array", items: { type: "string" } },
-              ],
-              description: "Optional continuation text (lines are indented 6 spaces).",
+            id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$" },
+            title: { type: "string" },
+            status: { type: "string", enum: [...STATUSES] },
+            priority: { type: "string", enum: [...PRIORITIES] },
+            area: { type: "string", default: "general" },
+            notes: {
+              anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
             },
-            checked: { type: "boolean", description: "Start checked (default false)." },
+            refs: { type: "array", items: { type: "string" } },
           },
-          required: ["section", "title"],
+          required: ["title", "status", "priority"],
           additionalProperties: false,
         },
         execute: async (raw) => {
-          const input = raw as {
-            section: string
-            title: string
-            details?: string | string[]
-            checked?: boolean
-          }
-          const before = await readChecklist(checklistPath)
-          const after = addChecklistItem(before, input)
-          await writeChecklist(checklistPath, after)
-          return jsonResult({ ok: true, ...formatChecklistRead(after) })
+          const input = raw as Parameters<typeof addChecklistItem>[1]
+          const data = addChecklistItem(await loadChecklist(), input)
+          await saveChecklist(data)
+          return jsonResult({ ok: true, ...checklistRead(data) })
         },
       })
 
       editor.add({
         name: "checklist_update",
         description:
-          "Update a CHECKLIST.md item by id: title, details (replace continuation lines), checked, and/or move to another section. Re-read first because ids are positional.",
+          "Update a bench/checklist.json item by stable id: title, status, priority, area, notes, or refs. Regenerates CHECKLIST.md deterministically.",
         options: { codemode: true },
         input: {
           type: "object",
           properties: {
-            id: { type: "integer", minimum: 1, description: "1-based item id from checklist_read." },
+            id: { type: "string" },
             title: { type: "string" },
-            details: {
-              anyOf: [
-                { type: "string" },
-                { type: "array", items: { type: "string" } },
-              ],
+            status: { type: "string", enum: [...STATUSES] },
+            priority: { type: "string", enum: [...PRIORITIES] },
+            area: { type: "string" },
+            notes: {
+              anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
             },
-            checked: { type: "boolean" },
-            section: { type: "string", description: "Move the item to this section." },
+            refs: { type: "array", items: { type: "string" } },
           },
           required: ["id"],
           additionalProperties: false,
         },
         execute: async (raw) => {
-          const input = raw as {
-            id: number
-            title?: string
-            details?: string | string[]
-            checked?: boolean
-            section?: string
-          }
-          const before = await readChecklist(checklistPath)
-          const after = updateChecklistItem(before, input)
-          await writeChecklist(checklistPath, after)
-          return jsonResult({ ok: true, ...formatChecklistRead(after) })
+          const input = raw as Parameters<typeof updateChecklistItem>[1]
+          const data = updateChecklistItem(await loadChecklist(), input)
+          await saveChecklist(data)
+          return jsonResult({ ok: true, ...checklistRead(data) })
         },
       })
 
       editor.add({
         name: "checklist_remove",
         description:
-          "Remove a done/dropped item from CHECKLIST.md by id. The file is a scratchpad of open work only, so delete items instead of archiving here.",
+          "Remove a done/dropped item from bench/checklist.json by stable id and regenerate CHECKLIST.md. The checklist is a scratchpad of open work only.",
         options: { codemode: true },
         input: {
           type: "object",
-          properties: {
-            id: { type: "integer", minimum: 1, description: "1-based item id from checklist_read." },
-          },
+          properties: { id: { type: "string" } },
           required: ["id"],
           additionalProperties: false,
         },
         execute: async (raw) => {
-          const input = raw as { id: number }
-          const before = await readChecklist(checklistPath)
-          const after = removeChecklistItem(before, input)
-          await writeChecklist(checklistPath, after)
-          return jsonResult({ ok: true, ...formatChecklistRead(after) })
+          const input = raw as { id: string }
+          const data = removeChecklistItem(await loadChecklist(), input.id)
+          await saveChecklist(data)
+          return jsonResult({ ok: true, ...checklistRead(data) })
         },
       })
 

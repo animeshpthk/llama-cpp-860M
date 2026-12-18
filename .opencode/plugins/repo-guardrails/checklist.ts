@@ -1,214 +1,285 @@
+export const STATUSES = ["ongoing", "waiting-external", "blocked", "parked", "backlog"] as const
+export type ChecklistStatus = (typeof STATUSES)[number]
+
+export const PRIORITIES = ["urgent", "high", "medium", "low", "misc"] as const
+export type ChecklistPriority = (typeof PRIORITIES)[number]
+
 export interface ChecklistItem {
-  id: number;
-  section: string;
-  checked: boolean;
-  title: string;
-  notes: string[];
-  start: number;
-  end: number;
+  id: string
+  status: ChecklistStatus
+  priority: ChecklistPriority
+  area: string
+  title: string
+  notes: string[]
+  refs: string[]
 }
 
-export interface ChecklistSection {
-  title: string;
-  line: number;
+export interface ChecklistData {
+  schema: 1
+  items: ChecklistItem[]
 }
 
-export interface ParsedChecklist {
-  lines: string[];
-  sections: ChecklistSection[];
-  items: ChecklistItem[];
+const STATUS_ORDER: readonly ChecklistStatus[] = STATUSES
+const PRIORITY_ORDER: readonly ChecklistPriority[] = PRIORITIES
+
+const STATUS_HEADINGS: Record<ChecklistStatus, string> = {
+  ongoing: "Active",
+  "waiting-external": "Waiting on external review",
+  blocked: "Blocked",
+  parked: "Parked / deferred",
+  backlog: "Backlog",
 }
 
-const ITEM_RE = /^- \[([ xX])\]\s+(.*)$/;
-const HEADING_RE = /^#{2,6}\s+(.*)$/;
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/
+const ALLOWED_KEYS = new Set(["id", "status", "priority", "area", "title", "notes", "refs"])
 
-export function parseChecklist(text: string): ParsedChecklist {
-  const lines = text.split("\n");
-  const sections: ChecklistSection[] = [];
-  const items: ChecklistItem[] = [];
-  let section = "";
-
-  for (let i = 0; i < lines.length; ) {
-    const heading = lines[i].match(HEADING_RE);
-    if (heading) {
-      section = heading[1].trim();
-      sections.push({ title: section, line: i });
-      i++;
-      continue;
-    }
-
-    const item = lines[i].match(ITEM_RE);
-    if (!item) {
-      i++;
-      continue;
-    }
-
-    const start = i;
-    let end = i + 1;
-    while (end < lines.length) {
-      const line = lines[end];
-      if (line === "" || !/^\s/.test(line) || HEADING_RE.test(line)) break;
-      end++;
-    }
-
-    items.push({
-      id: items.length + 1,
-      section,
-      checked: item[1].toLowerCase() === "x",
-      title: item[2].trim(),
-      notes: lines.slice(start + 1, end),
-      start,
-      end,
-    });
-    i = end;
-  }
-
-  return { lines, sections, items };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-export function formatChecklistRead(text: string) {
-  const parsed = parseChecklist(text);
-  return {
-    sections: parsed.sections.map((s) => s.title),
-    items: parsed.items.map((item) => ({
-      id: item.id,
-      section: item.section,
-      checked: item.checked,
-      title: item.title,
-      notes: item.notes.map((n) => n.trimStart()).join("\n"),
-      start_line: item.start + 1,
-      end_line: item.end,
-    })),
-  };
-}
-
-function normalizeSection(value: string): string {
-  return value.trim().replace(/^#+\s*/, "").trim();
-}
-
-function findSection(parsed: ParsedChecklist, query: string): ChecklistSection {
-  const want = normalizeSection(query).toLowerCase();
-  if (!want) throw new Error("section must not be empty");
-  const exact = parsed.sections.filter((s) => s.title.toLowerCase() === want);
-  if (exact.length === 1) return exact[0];
-  const partial = parsed.sections.filter((s) => s.title.toLowerCase().includes(want));
-  if (partial.length === 1) return partial[0];
-  if (partial.length > 1) {
-    throw new Error(`section "${query}" is ambiguous: ${partial.map((s) => s.title).join(", ")}`);
-  }
-  const available = parsed.sections.map((s) => s.title).join("; ") || "(none)";
-  throw new Error(`section "${query}" not found; available sections: ${available}`);
-}
-
-function formatTitle(value: string): string {
-  const title = value.trim();
-  if (!title) throw new Error("title must not be empty");
-  if (title.startsWith("**") || title.startsWith("__") || title.startsWith("- ")) return title;
-  return `**${title}**`;
-}
-
-function formatDetails(details: string | string[] | undefined): string[] {
-  if (details === undefined) return [];
-  const raw = Array.isArray(details) ? details.join("\n") : details;
-  if (!raw.trim()) return [];
+function normalizeLines(value: string | string[] | undefined): string[] {
+  if (value === undefined) return []
+  const raw = Array.isArray(value) ? value.join("\n") : value
+  if (typeof raw !== "string") throw new Error("notes must be a string or string array")
+  if (!raw.trim()) return []
   return raw
     .replace(/\r\n/g, "\n")
     .split("\n")
-    .map((line) => {
-      const content = line.trimEnd().replace(/^\s+/, "");
-      return content === "" ? "" : `      ${content}`;
-    });
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "")
 }
 
-function buildItemLines(title: string, details: string | string[] | undefined, checked: boolean): string[] {
-  return [`- [${checked ? "x" : " "}] ${formatTitle(title)}`, ...formatDetails(details)];
+function normalizeStringArray(value: unknown, field: string): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new Error(`${field} must be an array of strings`)
+  return value.map((entry, index) => {
+    if (typeof entry !== "string" || entry.trim() === "") {
+      throw new Error(`${field}[${index}] must be a non-empty string`)
+    }
+    return entry.trim()
+  })
 }
 
-function insertBlockIntoSection(
-  lines: string[],
-  parsed: ParsedChecklist,
-  sectionQuery: string,
-  block: string[],
-): void {
-  const section = findSection(parsed, sectionQuery);
-  const next = parsed.sections.find((s) => s.line > section.line);
-  let insert = next ? next.line : lines.length;
-
-  // Keep the blank line(s) that separate this section from the next heading.
-  while (insert > section.line + 1 && lines[insert - 1].trim() === "") insert--;
-
-  const outgoing = [...block];
-  if (insert > 0 && HEADING_RE.test(lines[insert - 1])) {
-    outgoing.unshift("");
+function validateItem(raw: unknown, index: number): ChecklistItem {
+  if (!isRecord(raw)) throw new Error(`items[${index}] must be an object`)
+  for (const key of Object.keys(raw)) {
+    if (!ALLOWED_KEYS.has(key)) throw new Error(`items[${index}] has unknown field "${key}"`)
   }
-  lines.splice(insert, 0, ...outgoing);
+  const id = raw.id
+  if (typeof id !== "string" || !ID_RE.test(id)) {
+    throw new Error(`items[${index}].id must match ${ID_RE}`)
+  }
+  const status = raw.status
+  if (typeof status !== "string" || !(STATUSES as readonly string[]).includes(status)) {
+    throw new Error(`items[${index}].status must be one of ${STATUSES.join(", ")}`)
+  }
+  const priority = raw.priority
+  if (typeof priority !== "string" || !(PRIORITIES as readonly string[]).includes(priority)) {
+    throw new Error(`items[${index}].priority must be one of ${PRIORITIES.join(", ")}`)
+  }
+  const area = raw.area
+  if (typeof area !== "string" || !area.trim()) throw new Error(`items[${index}].area must be a non-empty string`)
+  const title = raw.title
+  if (typeof title !== "string" || !title.trim() || title.includes("\n")) {
+    throw new Error(`items[${index}].title must be a non-empty single line`)
+  }
+  return {
+    id,
+    status: status as ChecklistStatus,
+    priority: priority as ChecklistPriority,
+    area: area.trim(),
+    title: title.trim(),
+    notes: normalizeStringArray(raw.notes, `items[${index}].notes`),
+    refs: normalizeStringArray(raw.refs, `items[${index}].refs`),
+  }
+}
+
+export function parseChecklistData(text: string): ChecklistData {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (error) {
+    throw new Error(`bench/checklist.json is not valid JSON: ${(error as Error).message}`)
+  }
+  if (!isRecord(raw)) throw new Error("bench/checklist.json must contain an object")
+  if (raw.schema !== 1) throw new Error("bench/checklist.json schema must be 1")
+  for (const key of Object.keys(raw)) {
+    if (key !== "schema" && key !== "items") throw new Error(`bench/checklist.json has unknown field "${key}"`)
+  }
+  if (!Array.isArray(raw.items)) throw new Error("bench/checklist.json items must be an array")
+  const items = raw.items.map((item, index) => validateItem(item, index))
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.id)) throw new Error(`duplicate checklist item id "${item.id}"`)
+    seen.add(item.id)
+  }
+  return { schema: 1, items }
+}
+
+export function serializeChecklistData(data: ChecklistData): string {
+  return `${JSON.stringify(data, null, 2)}\n`
+}
+
+export function slugify(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "")
+  return slug || "item"
+}
+
+function uniqueId(data: ChecklistData, base: string): string {
+  const used = new Set(data.items.map((item) => item.id))
+  if (!used.has(base)) return base
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`
+    if (!used.has(candidate)) return candidate
+  }
+}
+
+function formatChecklist(data: ChecklistData): string {
+  const lines: string[] = [
+    "# CHECKLIST — working list",
+    "",
+    "<!-- GENERATED from bench/checklist.json by .opencode/plugins/repo-guardrails; do not edit by hand. -->",
+    "",
+    "Scratchpad of open work only. Durable facts live in `bench/docs/HISTORY.md`,",
+    "`bench/HANDOFF.md`, `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.",
+    "Delete items when done; edit via the `checklist_*` tools.",
+  ]
+
+  for (const status of STATUS_ORDER) {
+    const items = data.items
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => item.status === status)
+      .sort((a, b) => {
+        const pa = PRIORITY_ORDER.indexOf(a.item.priority)
+        const pb = PRIORITY_ORDER.indexOf(b.item.priority)
+        return pa - pb || a.index - b.index
+      })
+    if (items.length === 0) continue
+
+    lines.push("", `## ${STATUS_HEADINGS[status]}`, "")
+    for (const { item } of items) {
+      lines.push(`- [ ] **${item.title}**`)
+      lines.push(`      priority: ${item.priority} · area: ${item.area} · id: ${item.id}`)
+      for (const note of item.notes) {
+        for (const noteLine of note.split("\n")) {
+          lines.push(`      ${noteLine}`)
+        }
+      }
+      if (item.refs.length > 0) {
+        lines.push(`      refs: ${item.refs.map((ref) => `\`${ref}\``).join(", ")}`)
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`
+}
+
+export const renderChecklist = formatChecklist
+
+export function checklistRead(
+  data: ChecklistData,
+  filter: { status?: ChecklistStatus; priority?: ChecklistPriority; area?: string } = {},
+) {
+  return {
+    schema: data.schema,
+    items: data.items.filter((item) => {
+      if (filter.status && item.status !== filter.status) return false
+      if (filter.priority && item.priority !== filter.priority) return false
+      if (filter.area && !item.area.toLowerCase().includes(filter.area.toLowerCase())) return false
+      return true
+    }),
+  }
+}
+
+function makeInputItem(
+  data: ChecklistData,
+  input: {
+    id?: string
+    status: ChecklistStatus
+    priority: ChecklistPriority
+    area?: string
+    title: string
+    notes?: string | string[]
+    refs?: string[]
+  },
+): ChecklistItem {
+  const title = input.title.trim()
+  if (!title) throw new Error("title must not be empty")
+  if (input.id !== undefined && !ID_RE.test(input.id)) {
+    throw new Error(`id must match ${ID_RE}`)
+  }
+  return validateItem(
+    {
+      id: input.id ?? uniqueId(data, slugify(title)),
+      status: input.status,
+      priority: input.priority,
+      area: input.area ?? "general",
+      title,
+      notes: normalizeLines(input.notes),
+      refs: input.refs ?? [],
+    },
+    data.items.length,
+  )
 }
 
 export function addChecklistItem(
-  text: string,
-  input: { section: string; title: string; details?: string | string[]; checked?: boolean },
-): string {
-  const parsed = parseChecklist(text);
-  const lines = [...parsed.lines];
-  const block = buildItemLines(input.title, input.details, input.checked === true);
-  insertBlockIntoSection(lines, parsed, input.section, block);
-  return lines.join("\n");
-}
-
-function itemOrThrow(parsed: ParsedChecklist, id: number): ChecklistItem {
-  if (!Number.isInteger(id) || id < 1 || id > parsed.items.length) {
-    throw new Error(`checklist item id ${id} not found (1..${parsed.items.length})`);
+  data: ChecklistData,
+  input: {
+    id?: string
+    status: ChecklistStatus
+    priority: ChecklistPriority
+    area?: string
+    title: string
+    notes?: string | string[]
+    refs?: string[]
+  },
+): ChecklistData {
+  const item = makeInputItem(data, input)
+  if (data.items.some((existing) => existing.id === item.id)) {
+    throw new Error(`checklist item id "${item.id}" already exists`)
   }
-  return parsed.items[id - 1];
+  return { schema: 1, items: [...data.items, item] }
 }
 
 export function updateChecklistItem(
-  text: string,
+  data: ChecklistData,
   input: {
-    id: number;
-    title?: string;
-    details?: string | string[];
-    checked?: boolean;
-    section?: string;
+    id: string
+    status?: ChecklistStatus
+    priority?: ChecklistPriority
+    area?: string
+    title?: string
+    notes?: string | string[]
+    refs?: string[]
   },
-): string {
-  const parsed = parseChecklist(text);
-  const item = itemOrThrow(parsed, input.id);
-  const lines = [...parsed.lines];
-
-  const oldTitle = item.title;
-  const title = input.title !== undefined ? formatTitle(input.title) : oldTitle;
-  const checked = input.checked !== undefined ? input.checked : item.checked;
-  const detailsLine = input.details !== undefined ? formatDetails(input.details) : item.notes;
-  const block = [`- [${checked ? "x" : " "}] ${title}`, ...detailsLine];
-
-  if (input.section !== undefined) {
-    const current = item.section.toLowerCase();
-    const target = normalizeSection(input.section).toLowerCase();
-    let targetTitle = "";
-    if (target !== current) {
-      targetTitle = findSection(parsed, input.section).title;
-    }
-    if (targetTitle) {
-      lines.splice(item.start, item.end - item.start);
-      const reparsed = parseChecklist(lines.join("\n"));
-      insertBlockIntoSection(lines, reparsed, targetTitle, block);
-      return lines.join("\n");
-    }
-  }
-
-  lines.splice(item.start, item.end - item.start, ...block);
-  return lines.join("\n");
+): ChecklistData {
+  const index = data.items.findIndex((item) => item.id === input.id)
+  if (index < 0) throw new Error(`checklist item id "${input.id}" not found`)
+  const old = data.items[index]
+  const updated = validateItem(
+    {
+      id: old.id,
+      status: input.status ?? old.status,
+      priority: input.priority ?? old.priority,
+      area: input.area ?? old.area,
+      title: input.title ?? old.title,
+      notes: input.notes !== undefined ? normalizeLines(input.notes) : old.notes,
+      refs: input.refs !== undefined ? input.refs : old.refs,
+    },
+    index,
+  )
+  const items = [...data.items]
+  items[index] = updated
+  return { schema: 1, items }
 }
 
-export function removeChecklistItem(text: string, input: { id: number }): string {
-  const parsed = parseChecklist(text);
-  const item = itemOrThrow(parsed, input.id);
-  const lines = [...parsed.lines];
-  lines.splice(item.start, item.end - item.start);
-
-  if (lines[item.start - 1] === "" && lines[item.start] === "") {
-    lines.splice(item.start, 1);
-  }
-  return lines.join("\n");
+export function removeChecklistItem(data: ChecklistData, id: string): ChecklistData {
+  if (!data.items.some((item) => item.id === id)) throw new Error(`checklist item id "${id}" not found`)
+  return { schema: 1, items: data.items.filter((item) => item.id !== id) }
 }
