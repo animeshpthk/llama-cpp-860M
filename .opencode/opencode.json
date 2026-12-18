@@ -58,6 +58,7 @@
     }
   ],
   "plugins": [
-    "./plugins/repo-guardrails"
+    "./plugins/repo-guardrails",
+    "./plugins/compaction"
   ]
 }
