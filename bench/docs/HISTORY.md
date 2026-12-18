@@ -2120,3 +2120,14 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   built-in `/compact` hook; temp session/cleanup completed and server plugin
   `local.compaction` reports active. Full TUI `/compact` path not yet manually
   exercised (`/reload` if old behavior persists). Commit `d2c1b66e5`.
+
+## 2026-12-18 21:30 — OpenCode `/compact` hook removed
+
+- Tested `/compact` in TUI after loading the repo TUI plugin through
+  `~/.config/opencode/cli.json`: the 21:26:53 manual compaction ran the built-in
+  path directly with no prep prompt, no doc/checklist update, and no commit.
+- Removed `.opencode/plugins/compaction/` and its entry in
+  `.opencode/opencode.json`; restored `~/.config/opencode/cli.json` `plugins` to
+  empty; deleted the `verify-compact-hook` checklist item; removed live hook
+  references from HANDOFF. Net effect reverses commits `d2c1b66e5` and
+  `0c3427822`.

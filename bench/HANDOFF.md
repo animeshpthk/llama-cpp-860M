@@ -1,18 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 21:10 IST**.
+Updated **2026-12-18 21:30 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `d2c1b66e5`; local `upstream/master`
-  tracking is stale; fetched actual upstream master is `c000059b`. Untracked
-  planner artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore
-  unless revisiting q4).
-- **OpenCode `/compact` hook:** `.opencode/plugins/compaction/{tui,index}.ts`
-  (commit `d2c1b66e5`) overrides the built-in `session.compact` command at
-  keymap priority 100: runs the repo-state prep prompt, then calls native
-  `session.compact` only if prep succeeds. Server plugin is active; full TUI
-  path not yet manually exercised (checklist `verify-compact-hook`).
+- **Repo:** `main` pushed through `0c3427822`; hook-removal cleanup committed on
+  top. Local `upstream/master` tracking is stale; fetched actual upstream master
+  is `c000059b`. Untracked planner artifact: stale
+  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -71,10 +66,13 @@ Updated **2026-12-18 21:10 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 21:10 IST — iter24 rejected; /compact hook added
+## Compaction block — 2026-12-18 21:30 IST — iter24 rejected; /compact hook removed
 
-- **After iter24 closure:** `d2c1b66e5` added the OpenCode `/compact` prep hook
-  (server plugin active; TUI verification pending).
+- **OpenCode hook removed:** `d2c1b66e5` / `0c3427822` added a TUI `/compact`
+  override, but the 21:26 manual compaction ran the built-in path directly with
+  no prep prompt, doc/checklist update, or commit. Cleanup removes the plugin
+  files/config, restores `cli.json` plugins to empty, and drops the checklist
+  item; no hook remains.
 - **Artifacts:** `TUNING-PLAN-iter24.md` (committed `b4b3bd75b`),
   `TUNING-VERDICT-iter24.md` (reviewer accept, conditional corrected filters),
   `TUNING-EVIDENCE-iter24.md` (raw op/test tables + static metadata + reject).

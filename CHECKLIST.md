@@ -20,10 +20,6 @@ Delete items when done; edit via the `checklist_*` tools.
       Measured d0 e2e ceiling from `-ub 256` is ~+2.3 % (962.6 vs 941 t/s; SWA cache also smaller); depth share falls to 42 % @16K / 12.5 % @128K, so modest unless op efficiency is worse.
       First probe (after current-base rebuild): single-op `run.py op`/trace sweep at `n_tokens` 256/512/1024/2048 to measure absolute Q4_0 efficiency vs the ~5.8 TF practical ceiling and test whether loss tracks grid X, L2 reuse, or tile config. Then generic exact config/scheduling fix with no deep/decode regression.
       refs: `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/docs/ROOFLINE.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Verify OpenCode `/compact` hook end-to-end in TUI**
-      area: opencode · id: verify-compact-hook
-      Hook in `.opencode/plugins/compaction/tui.ts` overrides built-in `session.compact` at priority 100: runs prep prompt, then native compaction only on success. Server plugin active; manually test `/compact` prep+compaction in TUI, run `/reload` if old behavior persists, and confirm prep prompt matches desired checkpoint checklist.
-      refs: `.opencode/plugins/compaction/tui.ts`, `bench/HANDOFF.md`
 
 ## Waiting on external review
 
