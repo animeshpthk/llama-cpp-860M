@@ -1,6 +1,19 @@
 # HANDOFF — current state
 
-Updated **2026-12-17 04:35**. Task 1 COMPLETE: llama-swap HIP root cause fixed,
+Updated **2026-12-18 18:45**.
+
+**Current state (2026-12-18):** `main` clean/pushed at `3ccc95d01`. iter22
+closed: patch 8 (`hip-fa-sparse-quant-kv`, Gemma HIP q8_0 decode regression)
+**rejected/dropped**; split-TU fix failed 128K acceptance, full revert restores
+Gemma parity. Patch 8 is still physically in `patches/` and `igpu-20261217`;
+removal is pending open work. The new `repo-guardrails` OpenCode plugin is live:
+`bench/checklist.json` is the source of truth, `CHECKLIST.md` is generated with
+priority badges, commits go through the gated `commit` tool, raw `gh`/`git commit`
+shell commands are blocked. Host healthy, `gpu-first`/`performance`, no GPU jobs.
+Next: work on the checklist via `checklist_*` tools, then remove patch 8 and
+start single-stream Gemma prefill optimization. See the newest compaction block.
+
+Older summary (2026-12-17 04:35): Task 1 COMPLETE: llama-swap HIP root cause fixed,
 all 10 profiles + image requests smoke 200 on HIP, `--fit` smoke/RCA closed
 (hand-sized flags kept), and near-200K long-context prompt/decode smoke passed;
 iter18 BF16 mmproj graph measured (greedy gate fails, hot max-clock encode
@@ -51,6 +64,71 @@ running. After a compaction read this, then `CHECKLIST.md` (open work). Owners:
 `bench/docs/UPSTREAMED.md` merged PRs, `bench/docs/METHOD.md` protocol and
 traps, `bench/docs/TUNING-ROLES.md` loop contract (incl. the model-assignment
 note), `bench/docs/HISTORY.md` record, `bench/README.md` harness usage.
+
+## Compaction block — 2026-12-18 18:45 IST — iter22 rejected, plugin live
+
+- **Repo:** `origin/main` at **`3ccc95d01`** (clean local main; pushed). Recent
+  commits: `daf834e92` repo-guardrails plugin, `4dce13496` bench/checklist.json
+  source + deterministic render, `3ccc95d01` priority badges; docs/verdicts
+  `7e1a3c534`/`b10d24831`. `origin/igpu` still at release tag `igpu-20261217`
+  (`3bbb570ad9`, upstream `98c03e148c` + 9 patches) — **still contains rejected
+  patch 8**; no new igpu release yet.
+- **iter22 verdict (done):** Gemma HIP q8_0 decode penalty is q8_0-only; f16
+  parity. Full patch-8 revert restores parity (64K −0.56%, 128K 0.00%).
+  Stage-2 dense-loader restore + sparse loader split still failed 64K by ~6.45%
+  vs Stage1; H1 diagnostic (`may_use_sparse` q8 dispatch reverted only) restored
+  22.48 t/s. Stage-3 split TU (`fattn-tile-sparse-quant.cu`, not committed to
+  patches) fixed 64K (gate0 22.54; gate1 22.52/22.40 vs upstream 22.54/22.55),
+  passed `FLASH_ATTN_EXT` 4560/4560 both gates and Qwen4 16K gate gain
+  +3.38%/ +2.53% (mean +2.95%), but 128K pairs failed the bar: pair1
+  A 16.67/17.52 vs B 17.51/17.60 (mean +2.75% upstream); recheck A 17.10/17.10
+  vs B 17.21/17.51 (mean +1.52%, one order +2.40%). **Verdict: reject split-TU
+  fix and drop patch 8.** Evidence `bench/results/TUNING-EVIDENCE-iter22.md`,
+  `TUNING-VERDICT-iter22-final.md` (plus stage1/2/3 verdicts and plan). Qwen 64K
+  gate arms, final KLD/PPL, and full acceptance matrix were not run after
+  rejection. Scratch worktrees/branches `llama-iter22*` / `iter22-*` remain to
+  clean up; `/tmp/opencode/iter22-*` scratch binaries/logs from this session.
+- **New strategy doc:** `origin/main` PR from fork `fuzzy-broccoli` added
+  `bench/results/OPTIMIZATION-STRATEGY-SYNTHESIS-2026-12-17.md` (`556c19b76`,
+  discussion synthesis, not adopted policy): exactness gate, model coverage,
+  event-driven full suites, recon → decisive probe → acceptance, proposed
+  tick-tock, structured workflow friction ideas, upstreamability policy. Owner
+  wants to discuss it and work on the checklist next; sizing: Gemma 131072
+  context q8_0 KV ≈1.08 GiB/slot; memory fits ~16 slots with mmproj (~17
+  text-only), compute cap untested past np=4; single-stream prefill still
+  unoptimized and is the stated priority before multi-stream prefill tuning.
+- **Plugin (live in this session, committed/pushed):**
+  `.opencode/plugins/repo-guardrails/` (`index.ts`, `checklist.ts`,
+  `commit-gate.ts`, `shell-guard.ts`, `github.ts`,
+  `guardrails.test.ts`; loaded via `.opencode/opencode.json` `plugins`).
+  - **Source of truth:** `bench/checklist.json` (`schema:1`); deterministic
+    `CHECKLIST.md` generated (fixed status sections Active / Waiting on external
+    review / Blocked / Parked / deferred / Backlog; priority sorted; shields.io
+    priority badges: urgent red/critical, high orange, medium yellow, low blue,
+    misc lightgrey). Never edit `CHECKLIST.md` by hand; use `checklist_*`.
+  - **Tools:** `checklist_read/add/update/remove` (stable slug ids, validated
+    enums `status` ongoing|waiting-external|blocked|parked|backlog and
+    `priority` urgent|high|medium|low|misc, area/title/notes/refs);
+    `commit` (gated message); read-only `github_pr_view`,
+    `github_issue_view`, `github_search`.
+  - **Guards:** raw shell `gh` and raw shell `git commit` are denied (incl.
+    env/command/xargs/bash -c/command substitution); `commit` rejects PR/issue
+    numbers (`#123`, `PR 123`, `issue 123`, URLs) before git. Mutating GitHub
+    actions are not exposed — owner approval only. Unit tests: 6/6 via
+    `node --test .opencode/plugins/repo-guardrails/guardrails.test.ts`.
+  - **Protocol going forward:** all CHECKLIST edits via `checklist_*`, all
+    commits via `commit` tool, GitHub lookup via `github_*`; raw `gh` blocked.
+- **Checklist state:** migrated 16 open items into `bench/checklist.json`;
+  current top items: `q4-mulmat-ubatch` (ongoing, urgent),
+  `remove-rejected-patch8` (ongoing, high), streaming PR `#34900`
+  (waiting-external, medium), backlog items (`gemma4-draft-cost-benefit`,
+  `gate-on-kld-table`, etc.), upstreamables parked. Ready for owner/agent to
+  refine via tools.
+- **Host:** 2026-12-18 18:45 IST; `llama-swap` health OK, `gpu-first`,
+  `performance`, no bench/GPU/build jobs; `steambox` restarted/running. Old
+  `igpu` worktree `llama-igpu` remains at `3bbb570ad9`; canonical builds still
+  `build-igpu/bin` and `llama-upstream-dual/build/bin` (scratch iter22 binaries
+  in `/tmp/opencode/`; raw runs under `$BENCH_ROOT/results/runs/`).
 
 ## Compaction block — 2026-12-17 04:35 IST — OVERNIGHT COMPLETE
 
