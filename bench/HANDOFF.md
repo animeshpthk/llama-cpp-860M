@@ -1,13 +1,14 @@
 # HANDOFF — current state
 
-Updated **2026-12-18 21:54 IST**.
+Updated **2026-12-18 23:55 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `2f173be31`; iter25 plan/checklist docs
-  committed on top. Local `upstream/master` tracking is stale; fetched actual
-  upstream master is `c000059b`. Untracked planner artifact: stale
-  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
+- **Repo:** `main` pushed through `0d294c973` (iter25 reviewer accept);
+  iter25 rejection evidence/cleanup committed on top. Local `upstream/master`
+  tracking is stale; fetched actual upstream master is `c000059b`. Untracked
+  planner artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore
+  unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -45,22 +46,28 @@ Updated **2026-12-18 21:54 IST**.
   spill-free or minor. ISA references: section numbers only, no verbatim text;
   local text extraction under `$BENCH_ROOT/docs/` stays out of the repo.
 - **Checklist:** source `bench/checklist.json` -> generated `CHECKLIST.md`.
-  Active: `gemma-d512-tile` (urgent; iter24 notes updated), `q4-mulmat-ubatch`
-  (high, shallow-only). Relevant backlog: `wmma-d256-spill-probe` (medium,
-  D256 WMMA spills), `isa-kernel-audit` (baseline + probe metadata done),
-  `isa-cache-policy-probe` (low), `current-base-rebuild` (low parity
-  spot-check).
-- **iter25 plan — coalesced Q8_0 tile loader:** `bench/results/TUNING-PLAN-iter25.md`
-  selects a warp-coalesced 32-bit Q8_0/Q8_0 half2 tile loader behind
-  `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; exact magic-bias conversion,
-  same LDS/layout/math). Stage-0 op gate ≥1.07× both directions, then KLD and
-  e2e. Quick `-np` scaling pp8192@d0, one rep, baseline: aggregate prompt t/s
-  np1 824.3 / np2 827.4 (+0.4 %) / np4 846.9 (+2.7 %, sclk ramp), prompt_n
-  ~6663/stream — flat, so single stream already saturates issue/occupancy
-  (2 blocks/WGP = 4 warps/SIMD).
-- **Next move:** implement/review/test iter25 coalesced loader. Do not retry
-  iter21 WMMA or iter24 configs; ncols=16 is a separate owner-approved arm only
-  if iter25 fails.
+  Active: `q4-mulmat-ubatch` (high, shallow-only). `gemma-d512-tile` is parked
+  low: iter20 SWA bounds sub-bar, iter21 WMMA rejected, iter24 config rejected,
+  iter25 coalesced loader rejected. Candidate next area:
+  `gemma-serving-uncached` / multi-instance serving or other models; backlog:
+  `wmma-d256-spill-probe` (medium), `isa-kernel-audit`, `isa-cache-policy-probe`.
+- **iter25 REJECTED at Stage-0:** coalesced Q8_0/Q8_0 D=512 tile loader
+  behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (reviewer accepted probe only,
+  `TUNING-VERDICT-iter25.md`; correctness full `FLASH_ATTN_EXT --test`
+  **4717/4717 both gates**, targeted D512 2/2 both; gate0 167 VGPR/0 spills/
+  59,392 B LDS/12,999 instr exact baseline; gate1 179 VGPR/0 spills/59,392 B
+  LDS/12,974 instr). Stage-0 decisive op `kv=33280,nb=512`, us/run
+  order-reversed: gate0 **170,610.00** / gate1 **173,707.50** (0.9822×, 1.82 %
+  slower); gate1 **173,209.17** / gate0 **169,387.67** (0.9779×, 2.26 %
+  slower); F16 control also drifted ~2.2 % (not flat to 1 %). Fails ≥1.07×
+  gate; **no KLD/PPL/e2e, no production patch; worktree/branch deleted;
+  raw runs `iter25-stage0-*`/`iter25-tier1-*` retained; evidence
+  `bench/results/TUNING-EVIDENCE-iter25.md`.**
+- **Next move:** pivot away from Gemma deep-tile micro-tuning per owner
+  direction: multi-instance serving optimizations (clarify slots on one server
+  vs multiple model processes under 22 GiB UMA) and/or evaluate other models in
+  the models folder; q4 shallow probe remains available if shallow priority
+  returns. Do not retry iter21/24/25 routes.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -71,32 +78,28 @@ Updated **2026-12-18 21:54 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-18 21:54 IST — iter25 coalesced loader approved; /compact hook removed
+## Compaction block — 2026-12-18 23:55 IST — iter25 coalesced loader rejected; Gemma deep tile parked
 
-- **OpenCode hook removed:** `d2c1b66e5` / `0c3427822` added a TUI `/compact`
-  override, but the 21:26 manual compaction ran the built-in path directly with
-  no prep prompt, doc/checklist update, or commit. Cleanup removes the plugin
-  files/config, restores `cli.json` plugins to empty, and drops the checklist
-  item; no hook remains.
-- **iter25 start:** coalesced Q8_0 D=512 tile loader plan committed; np scaling
-  pp8192@d0 flat (824/827/847 prompt t/s for np1/2/4, one rep) supports
-  per-block instruction target; implement/review/test next.
+- **iter25 rejected:** correctness passed (full 4717/4717 both gates; targeted
+  D512 2/2 both), gate0 static metadata exact baseline (167 VGPR/0 spills/
+  12,999 instr), gate1 179 VGPR/0 spills/12,974 instr. Stage-0 Q8_0 op gate1
+  **1.8–2.3 % slower** (173.71/173.21 ms vs 170.61/169.39 ms; F16 control
+  drifted ~2.2 %), far below ≥1.07×. No KLD/e2e/production patch; worktree/
+  branch deleted, raw runs retained. Evidence
+  `bench/results/TUNING-EVIDENCE-iter25.md`; reviewer probe accept
+  `TUNING-VERDICT-iter25.md` (`0d294c973`). D512 routes exhausted: iter20
+  sub-bar, iter21 WMMA rejected, iter24 config rejected, iter25 loader rejected;
+  `gemma-d512-tile` parked low.
 - **Artifacts:** `TUNING-PLAN-iter24.md` (committed `b4b3bd75b`),
-  `TUNING-VERDICT-iter24.md` (reviewer accept, conditional corrected filters),
-  `TUNING-EVIDENCE-iter24.md` (raw op/test tables + static metadata + reject).
-  No probe worktree/branch remains. Stale untracked `TUNING-PLAN-iter23.md`.
-- **Key data:** cfg0 169.04 ms baseline control (matches iter21 170.67);
-  cfg1 188.41 ms = 1.115× slower; cfg2 1042.25 ms = 6.17× slower; cfg3
-  1065.14 ms = 6.30× slower; targeted 4/4 all. Config sensitivity falsified:
-  cfg1 45 KiB LDS still 2 blocks/WGP, cfg2/3 448 spills/1.8 KiB private; cfg3
-  occupancy hint ineffective. HIP q8_0 op already 1.8 % faster than Vulkan
-  q8_0 (172.09 ms); Vulkan F16 143.81 ms.
-- **Next:** implement/review/test iter25 coalesced Q8_0 loader (plan
-  `TUNING-PLAN-iter25.md`; Stage-0 op gate ≥1.07×, KLD/e2e after); np scaling
-  pp8192@d0 was flat 824/827/847 prompt t/s (np1/2/4). No KLD/e2e/release
-  matrix for rejected iter24. `check_docs.py` OK; `current-base-rebuild` stays
-  low-priority parity spot-check; suite env remains
-  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`.
+  `TUNING-VERDICT-iter24.md`, `TUNING-EVIDENCE-iter24.md`;
+  `TUNING-PLAN-iter25.md`, `TUNING-VERDICT-iter25.md`,
+  `TUNING-EVIDENCE-iter25.md`; stale untracked `TUNING-PLAN-iter23.md`.
+- **Next:** owner direction 2026-12-18 — switch to multi-instance serving
+  optimizations and/or other models in the models folder (Gemma4-26B-A4B,
+  Groot-19B-A3B, Qwen4-35B-A3B, Gemma-4-E4B/drafts, Nanbeige-3B, Inkling-2-Mini
+  downloading). Clarify one-server slots vs multiple model processes under
+  22 GiB UMA; q4 shallow remains independent fallback. Suite env remains
+  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
 
 ## Trees
 

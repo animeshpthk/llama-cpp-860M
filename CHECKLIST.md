@@ -8,13 +8,6 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: urgent](https://img.shields.io/badge/priority-urgent-critical) **Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency**
-      area: gemma4-prefill · id: gemma-d512-tile
-      Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.
-      Rejected: D=512 WMMA route in iter21 (1.84× slower) and iter24 Stage-0b direct Q8_0 tile config probe (cfg0 baseline 169.04 ms; cfg1 188.41 ms = 1.115× slower; cfg2 1042.25 ms = 6.17× slower; cfg3 1065.14 ms = 6.30× slower; targeted correctness 4/4; no variant reaches ≥1.08×; no production patch/KLD/e2e). cfg1 45 KiB LDS still capped at 2 blocks/WGP (3×45>128) and halved nbatch_fa; cfg2/3 nbatch_K=32 hit 256 VGPR/448 spills/1,768 B private. Static metadata in `bench/results/TUNING-EVIDENCE-iter24.md`.
-      iter25 approved (2026-12-18): coalesced Q8_0/Q8_0 D=512 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; 32-bit coalesced reads + shuffle scales + exact magic-bias conversion, same LDS/layout/math) per `bench/results/TUNING-PLAN-iter25.md`. Stage-0 op gate ≥1.07× both directions, then KLD/e2e.
-      Quick -np scaling diagnostic pp8192@d0, one rep, baseline: aggregate prompt t/s np1 824.3, np2 827.4 (+0.4 %), np4 846.9 (+2.7 %, sclk ramp) with prompt_n ~6663/stream; flat, so single stream already saturates issue/occupancy (2 blocks/WGP = 4 warps/SIMD). This supports the per-block coalesced-loader instruction/load target over adding streams; iter21 WMMA and iter24 config routes remain closed.
-      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/TUNING-EVIDENCE-iter21.md`, `bench/results/FA-BACKEND-GAP-2026-12-12.md`, `bench/docs/ROOFLINE.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/TUNING-PLAN-iter24.md`, `bench/results/TUNING-VERDICT-iter24.md`, `bench/results/TUNING-EVIDENCE-iter24.md`, `bench/results/TUNING-PLAN-iter25.md`
 - [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Trace check: same kernel/config across `-ub` 256/512/2048; Q4_0 total 1533.5 / 1565.0 / 1612.5 ms per 2048 batch (+2.1 % / +5.2 % vs 256), grid X 64/128/512, per-call time slightly superlinear.
@@ -66,6 +59,14 @@ Delete items when done; edit via the `checklist_*` tools.
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **vLLM/SGLang**
       area: misc · id: vllm-sglang
       Not a near-term lever (no PyTorch ROCm wheel for gfx1152; FA kernels are CDNA-shaped). Revisit only if serving on this box matters more than single-stream.
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency**
+      area: gemma4-prefill · id: gemma-d512-tile
+      Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.
+      Rejected: D=512 WMMA route in iter21 (1.84× slower), Stage-0b direct Q8_0 tile config probe in iter24 (cfg0 169.04 ms; cfg1 188.41 ms +11.5 % slower; cfg2/3 ~6.2–6.3× slower), and iter25 coalesced Q8_0 loader in Stage-0 (gate1 173.71/173.21 ms vs gate0 170.61/169.39 ms, ~1.8–2.3 % slower; F16 control drifted ~2.2 %; correctness 4717/4717 both gates; no KLD/e2e/prod patch; worktree/branch deleted).
+      iter25 approved (2026-12-18): coalesced Q8_0/Q8_0 D=512 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; 32-bit coalesced reads + shuffle scales + exact magic-bias conversion, same LDS/layout/math) per `bench/results/TUNING-PLAN-iter25.md`. Stage-0 op gate ≥1.07× both directions — failed; evidence `bench/results/TUNING-EVIDENCE-iter25.md`.
+      Quick -np scaling diagnostic pp8192@d0, one rep, baseline: aggregate prompt t/s np1 824.3, np2 827.4 (+0.4 %), np4 846.9 (+2.7 %, sclk ramp) with prompt_n ~6663/stream; flat, so single stream already saturates issue/occupancy (2 blocks/WGP = 4 warps/SIMD).
+      Current state: D512 non-config/routes exhausted by current evidence (iter20 SWA mask bounds +1.01 % d0/+0.61 % 16K sub-bar; iter21 WMMA rejected; iter24 config rejected; iter25 coalesced loader rejected). Parked; reopen only with a materially new architecture/lever or owner priority. Owner direction 2026-12-18: likely pivot to multi-instance serving optimizations and/or other models.
+      refs: `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/TUNING-EVIDENCE-iter21.md`, `bench/results/FA-BACKEND-GAP-2026-12-12.md`, `bench/docs/ROOFLINE.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/TUNING-PLAN-iter24.md`, `bench/results/TUNING-VERDICT-iter24.md`, `bench/results/TUNING-EVIDENCE-iter24.md`, `bench/results/TUNING-PLAN-iter25.md`, `bench/results/TUNING-VERDICT-iter25.md`, `bench/results/TUNING-EVIDENCE-iter25.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Exact SWA/full causal mask bounds (iter20) — bundle-only**
       area: gemma4-prefill · id: gemma-swa-mask-bounds
       Tested in iter20: +1.01 % d0 / +0.61 % 16K e2e, correctness 4583/4583 and KLD at control floor; SWA is ~127 ms flat (~1 % at 128K), below the standalone 2 % bar; branch/worktree deleted.
@@ -134,6 +135,7 @@ Delete items when done; edit via the `checklist_*` tools.
       area: serving · id: gemma-serving-uncached
       Warm-cache evidence: np4 gives ~3× aggregate decode with per-stream ~74–77 % of single-stream rate (22–23 t/s); `--kvu` is a capacity knob, not a throughput win. Gemma load-memory fits ~16 slots with mmproj.
       Unmeasured: uncached concurrent prefill, cold-start latency, peak GTT under real concurrent prefill. Only pursue if serving becomes a target; prefill single-stream is the current owner priority.
+      Candidate next area after iter25 rejected (owner direction 2026-12-18): multi-instance serving optimizations. Clarify scope: concurrent slots on one llama-server vs multiple server processes/models sharing 22 GiB UMA; models folder has Gemma4-26B-A4B (14 GB, mmproj), Groot-19B-A3B, Qwen4-35B-A3B, Gemma-4-E4B drafts, Nanbeige-3B and Inkling-2-Mini (download active).
       refs: `bench/results/SERVING-KVU-2026-12-16.md`, `bench/results/IGPU-REBASE-2026-12-17.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **ISA-guided load cache-hint probe for streaming KV/activations vs reused weights**
       area: gemma4-prefill · id: isa-cache-policy-probe

@@ -245,15 +245,16 @@
     },
     {
       "id": "gemma-d512-tile",
-      "status": "ongoing",
-      "priority": "urgent",
+      "status": "parked",
+      "priority": "low",
       "area": "gemma4-prefill",
       "title": "Gemma deep prefill: D=512 Q8_0 full-attention tile efficiency",
       "notes": [
         "Profile (`fca76e14b`, refresh on current base): full `flash_attn_tile<512,512,8,4,Q8_0,Q8_0>` is 1.49 s / 42 % @16K, 5.42 s / 73 % @64K, 10.55 s / 84 % @128K; effective ~1.66 TF vs 4.3 TF measured FP16 GEMM and ~5.5–5.8 TF practical MMQ roof; Vulkan same model is ~+23 % e2e @128K.",
-        "Rejected: D=512 WMMA route in iter21 (1.84× slower) and iter24 Stage-0b direct Q8_0 tile config probe (cfg0 baseline 169.04 ms; cfg1 188.41 ms = 1.115× slower; cfg2 1042.25 ms = 6.17× slower; cfg3 1065.14 ms = 6.30× slower; targeted correctness 4/4; no variant reaches ≥1.08×; no production patch/KLD/e2e). cfg1 45 KiB LDS still capped at 2 blocks/WGP (3×45>128) and halved nbatch_fa; cfg2/3 nbatch_K=32 hit 256 VGPR/448 spills/1,768 B private. Static metadata in `bench/results/TUNING-EVIDENCE-iter24.md`.",
-        "iter25 approved (2026-12-18): coalesced Q8_0/Q8_0 D=512 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; 32-bit coalesced reads + shuffle scales + exact magic-bias conversion, same LDS/layout/math) per `bench/results/TUNING-PLAN-iter25.md`. Stage-0 op gate ≥1.07× both directions, then KLD/e2e.",
-        "Quick -np scaling diagnostic pp8192@d0, one rep, baseline: aggregate prompt t/s np1 824.3, np2 827.4 (+0.4 %), np4 846.9 (+2.7 %, sclk ramp) with prompt_n ~6663/stream; flat, so single stream already saturates issue/occupancy (2 blocks/WGP = 4 warps/SIMD). This supports the per-block coalesced-loader instruction/load target over adding streams; iter21 WMMA and iter24 config routes remain closed."
+        "Rejected: D=512 WMMA route in iter21 (1.84× slower), Stage-0b direct Q8_0 tile config probe in iter24 (cfg0 169.04 ms; cfg1 188.41 ms +11.5 % slower; cfg2/3 ~6.2–6.3× slower), and iter25 coalesced Q8_0 loader in Stage-0 (gate1 173.71/173.21 ms vs gate0 170.61/169.39 ms, ~1.8–2.3 % slower; F16 control drifted ~2.2 %; correctness 4717/4717 both gates; no KLD/e2e/prod patch; worktree/branch deleted).",
+        "iter25 approved (2026-12-18): coalesced Q8_0/Q8_0 D=512 tile loader behind `GGML_CUDA_FA_TILE_Q8_COALESCED` (default off; 32-bit coalesced reads + shuffle scales + exact magic-bias conversion, same LDS/layout/math) per `bench/results/TUNING-PLAN-iter25.md`. Stage-0 op gate ≥1.07× both directions — failed; evidence `bench/results/TUNING-EVIDENCE-iter25.md`.",
+        "Quick -np scaling diagnostic pp8192@d0, one rep, baseline: aggregate prompt t/s np1 824.3, np2 827.4 (+0.4 %), np4 846.9 (+2.7 %, sclk ramp) with prompt_n ~6663/stream; flat, so single stream already saturates issue/occupancy (2 blocks/WGP = 4 warps/SIMD).",
+        "Current state: D512 non-config/routes exhausted by current evidence (iter20 SWA mask bounds +1.01 % d0/+0.61 % 16K sub-bar; iter21 WMMA rejected; iter24 config rejected; iter25 coalesced loader rejected). Parked; reopen only with a materially new architecture/lever or owner priority. Owner direction 2026-12-18: likely pivot to multi-instance serving optimizations and/or other models."
       ],
       "refs": [
         "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
@@ -264,7 +265,9 @@
         "bench/results/TUNING-PLAN-iter24.md",
         "bench/results/TUNING-VERDICT-iter24.md",
         "bench/results/TUNING-EVIDENCE-iter24.md",
-        "bench/results/TUNING-PLAN-iter25.md"
+        "bench/results/TUNING-PLAN-iter25.md",
+        "bench/results/TUNING-VERDICT-iter25.md",
+        "bench/results/TUNING-EVIDENCE-iter25.md"
       ]
     },
     {
@@ -304,7 +307,8 @@
       "title": "Gemma uncached / multistream serving profile",
       "notes": [
         "Warm-cache evidence: np4 gives ~3× aggregate decode with per-stream ~74–77 % of single-stream rate (22–23 t/s); `--kvu` is a capacity knob, not a throughput win. Gemma load-memory fits ~16 slots with mmproj.",
-        "Unmeasured: uncached concurrent prefill, cold-start latency, peak GTT under real concurrent prefill. Only pursue if serving becomes a target; prefill single-stream is the current owner priority."
+        "Unmeasured: uncached concurrent prefill, cold-start latency, peak GTT under real concurrent prefill. Only pursue if serving becomes a target; prefill single-stream is the current owner priority.",
+        "Candidate next area after iter25 rejected (owner direction 2026-12-18): multi-instance serving optimizations. Clarify scope: concurrent slots on one llama-server vs multiple server processes/models sharing 22 GiB UMA; models folder has Gemma4-26B-A4B (14 GB, mmproj), Groot-19B-A3B, Qwen4-35B-A3B, Gemma-4-E4B drafts, Nanbeige-3B and Inkling-2-Mini (download active)."
       ],
       "refs": [
         "bench/results/SERVING-KVU-2026-12-16.md",

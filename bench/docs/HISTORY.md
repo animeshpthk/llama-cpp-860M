@@ -2146,3 +2146,29 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   (default off, exact magic-bias conversion, same KV_tmp layout/LDS/math) as a
   non-config instruction/load reduction mechanism. Checklist
   `gemma-d512-tile` updated with plan and diagnostic; implement/review/test next.
+
+## 2026-12-18 23:55 — iter25 coalesced Q8_0 tile loader rejected at Stage-0
+
+- Reviewer accepted the iter25 probe diff for measurement only
+  (`bench/results/TUNING-VERDICT-iter25.md`, commit `0d294c973`): baseline
+  `flash_attn_tile` body restored verbatim for gate=0; coalesced path is a
+  separate kernel symbol; gate0 static metadata exact baseline (167 VGPR,
+  0 spills, 0 B private, 59,392 B LDS, 12,999 static instructions, 0 WMMA),
+  gate1 `flash_attn_tile_q8_coalesced` 179 VGPR, 0 spills, 0 B private,
+  59,392 B LDS, 12,974 instructions, 0 WMMA.
+- Tester correctness: full `FLASH_ATTN_EXT --test` **4717/4717 both gates**
+  (3/3 backends each) and targeted D512 GQA-4 eval 2/2 both gates.
+- Stage-0 decisive op (`kv=33280,nb=512`, Q8_0/Q8_0, interleaved
+  off1/on1/on2/off2): gate0 **170,610.00** / gate1 **173,707.50** us/run
+  (0.9822×, +1.82 % slower); gate1 **173,209.17** / gate0 **169,387.67**
+  (0.9779×, +2.26 % slower); paired means 0.9801× (~2.0 % slower). F16 control
+  also read ~2.2 % slower on the on arms (not flat to 1 %), indicating ~2 %
+  op-run drift/noise; despite that, gate1 is far below the required ≥1.07×.
+  Optional `kv=8192` filter matched an unrelated unsupported case; no row.
+- **Rejected/no production patch:** no KLD/PPL, no e2e matrix, no patches/
+  manifest entry; worktree `llama-iter25` and branch `iter25-q8-coalesced`
+  deleted, raw runs `$BENCH_ROOT/results/runs/iter25-{tier1,stage0}-*` retained.
+  Evidence `bench/results/TUNING-EVIDENCE-iter25.md`. Checklist
+  `gemma-d512-tile` parked low: iter20 SWA mask bounds sub-bar, iter21 WMMA
+  rejected, iter24 config rejected, iter25 coalesced loader rejected. Owner
+  direction: pivot to multi-instance serving optimizations and/or other models.
