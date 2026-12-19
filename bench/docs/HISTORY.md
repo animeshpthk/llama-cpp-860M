@@ -2245,3 +2245,24 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   wider numeric exception). Prior-art search and risks in plan.
 - Checklist `nanbeige-d128-attn` added; Q6_K forced-MMQ probe at ub512 is the
   independent fallback. Next implementer -> reviewer -> tester Stage-0.
+
+## 2026-12-19 10:20 — iter26 numeric gate revised to measured re-batching floor
+
+- Replaced the strict bit-identical control floor for iter26 with the
+  pre-registered upstream full-vocab re-batching floor
+  (`bench/results/kld-upstream-summary.txt` §floor; AGENTS.md rule 1):
+  mean KLD <=0.0114, top-p >=97.5%, PPL relative drift <=1.06% with no
+  systematic sign, full mean/median/99.9%/max/top-p/PPL reported per shape.
+  Rationale: changing `ncols1` changes `np` and re-associates the same exact
+  f16 MMA/dot2/softmax arithmetic, analogous to `-ub` re-batching; the strict
+  control floor is kept only for gate-off vs gate-off determinism. Exceeding
+  the re-batching floor remains a numeric reject; next candidate is Nanbeige
+  Q6_K forced-MMQ at ub512.
+- Added an explicit floor-selection table to `TUNING-PLAN-iter26.md` and the
+  accept criteria: binary control floor for gate-off determinism, bit-exact
+  paths, decode guard, or any claimed non-re-associating change; measured
+  re-batching floor only for mathematically exact reduction-grouping
+  re-association (`ncols1`/`np`, tile VKQ grouping); approximate work reduction
+  or changed math rejected regardless. Lighter floor is bounded by the
+  measured `-ub` 128-vs-512 values (mean KLD ≤0.0114, top-p ≥97.5 %, PPL
+  relative drift ≤1.06 %), not an arbitrary intermediate tolerance.

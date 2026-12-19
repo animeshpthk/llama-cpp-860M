@@ -1,11 +1,11 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 10:14 IST**.
+Updated **2026-12-19 10:20 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `16ea9d67f` (Phase-2/3 audit); iter26 plan
-  docs committed on top. Local `upstream/master` tracking is stale; fetched
+- **Repo:** `main` pushed through `6ea26a4c8` (Phase-2/3 audit + iter26 plan);
+  revised iter26 re-batching-floor gate committed on top. Local `upstream/master` tracking is stale; fetched
   actual upstream master is `c000059b`. Untracked planner artifact: stale
   `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
@@ -94,10 +94,11 @@ Updated **2026-12-19 10:14 IST**.
   off; 1/2 select existing compiled `<128,128,16,2>` / `<128,128,8,2>` MMA,
   3 dense tile fallback; no new kernels/config rows/model constants;
   off-path codegen identical). Stage-0 decisive op `kv=33280,nb=512` D128 GQA6
-  q8_0 ≥1.08× both directions; strict same-binary KLD control floor (mean
-  0.000000, max ≤~4.3e-5, top-p 100 %, identical PPL; no wider numeric
-  exception). Next: implementer → reviewer → tester Stage-0; Q6_K forced-MMQ
-  probe is the independent fallback. Mixed-KV harness `run.py --ctk/--ctv`
+  q8_0 ≥1.08× both directions; Tier-3 numeric gate is the measured upstream
+  full-vocab re-batching floor (mean KLD ≤0.0114, top-p ≥97.5 %, PPL relative
+  drift ≤1.06 % with no systematic sign, full stats reported; strict control
+  floor only for gate-off determinism). Next: iter26 implementer → reviewer →
+  tester Stage-0; Q6_K forced-MMQ probe is the independent fallback. Mixed-KV harness `run.py --ctk/--ctv`
   and `--no-bins` committed `3e325e339`.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
@@ -109,13 +110,15 @@ Updated **2026-12-19 10:14 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 10:14 IST — iter26 Nanbeige D128 attention probe approved; Phase-2/3 audit done
+## Compaction block — 2026-12-19 10:20 IST — iter26 Nanbeige D128 attention probe approved (re-batching-floor gate); Phase-2/3 audit done
 
 - **iter26 plan approved:** `TUNING-PLAN-iter26.md` env-gated host-only
   RDNA3.5 dispatch probe `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` over compiled
   `<128,128,16,2>`/`<128,128,8,2>` MMA and dense tile fallback; default off /
-  identical codegen; strict control-floor KLD; Stage-0 ≥1.08×. Implementer →
-  reviewer → tester Stage-0 next; Q6_K forced-MMQ fallback.
+  identical codegen; Tier-3 numeric gate at measured re-batching floor (mean
+  KLD ≤0.0114, top-p ≥97.5 %, PPL drift ≤1.06 %; strict control floor only for
+  gate-off determinism); Stage-0 ≥1.08×. Implementer → tester Stage-0 next;
+  Q6_K forced-MMQ fallback.
 - **Phase 1 done:** `MODEL-ISA-AUDIT-2026-12-19.md` (static only): Groot D256
   GQA8 `<256,256,8,8>` 273/10 spills; Nanbeige q8_0/q5_1 lacks native FA
   template → F16 dequant+vec, D128 GQA6 prefill spills 70/18; Gemma4-26B Q4_0

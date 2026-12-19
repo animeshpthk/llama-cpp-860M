@@ -400,6 +400,24 @@ or tester only if a smoke is needed).**
 **Tier 3 — quality hard gate (same binary, gate 0 vs winning arm, only after
 Tier 2 passes; KV fixed K=q8_0/V=q5_1).**
 
+**Which floor applies — choose by the change's arithmetic contract, not by
+convenience:**
+
+| change class | arithmetic effect | required gate |
+|---|---|---|
+| gate 0 vs gate 0 (same binary same config), baseline binary gate-off vs patched gate-off, decode path excluded by the gate, or any change claimed bit-exact | none; output must be identical | **binary control floor:** mean KLD ~0.000000, max <= ~4.3e-5 (local max <=5e-5), top-p 100 %, identical PPL |
+| `ncols1` dispatch (`np` warps over KV rows) or dense tile VKQ grouping (arms 1–3 here) | mathematically exact, but reduction/re-association order changes by design | **measured re-batching floor** (the pre-registered resolution for exact re-association): mean KLD <= 0.0114, top-p >= 97.5 %, PPL relative drift <= 1.06 %, no systematic sign, full stats reported |
+| approximate work reduction / altered math / changed operation set | not permitted | **reject regardless of measured drift** |
+
+The lighter floor is not a free tolerance or a chosen number: it is the
+measured upstream full-vocab `-ub 128 vs 512` re-batching floor, and it is used
+only where the mechanism inherently re-associates exact arithmetic (here
+`ncols1`/`np` and tile VKQ grouping). Any drift beyond that floor is a reject,
+and arbitrary intermediate tolerances (for example 0.001 mean KLD) are not
+allowed. A change that does not re-associate arithmetic must still pass the
+binary control floor; gate 0 vs gate 0 determinism is always judged at the
+binary control floor.
+
 ```bash
 NAN=/var/home/fine/gitclones/llama.cpp/models/Nanbeige4.3-3B-Q6_K.gguf
 export BENCH_MODEL="$NAN"
@@ -417,21 +435,49 @@ bench/run.py k iter26-nan-kld4096 "$PP" "$PP" --dev ROCm0 --ctk q8_0 --ctv q5_1 
   KLD unless memory headroom is checked and the planner approves). If a shape
   OOMs/refuses under the 27 G guard, report it, do not extrapolate from a
   different shape.
-- **Strict numeric gate (hard, no wider exception):** gate-on vs gate-off must
-  match the same-binary control floor on every shape: mean KLD ~0.000000,
-  max KLD <= ~4.3e-5 (local max <=5e-5), top-p 100 %, and identical PPL.
-  This is the AGENTS.md non-negotiable rule-1 gate; no reorder/re-batch
-  exception is pre-registered. `ncols1` changes `np` (KV reduction grouping)
-  and the tile fallback changes VKQ grouping, so above-floor drift is
-  possible; if it occurs, that is a **numeric reject** — stop Tier 3, do not
-  measure e2e, and take the next candidate (Q6_K forced-MMQ).
+- **Explicit measured-resolution gate (not the bit-identical control floor):**
+  `ncols1` changes `np` (KV reduction grouping) and the tile fallback changes
+  VKQ grouping, re-associating the same f16 MMA/dot2/softmax arithmetic — the
+  same mathematical situation as changing `-ub` re-batching. The pre-registered
+  numerical resolution is therefore the project's measured **upstream
+  full-vocab re-batching floor** (`bench/results/kld-upstream-summary.txt`
+  §floor; AGENTS.md rule 1: **0.0114 mean KLD / 2.5 % top-p**):
+  - `-ub` 128 vs 512: Mean KLD **0.011436 ± 0.001126**, median 0.000418,
+    99.9 % 0.434086, max 0.465411, Same top p **97.549 ± 0.484 %**; mean
+    PPL(Q)/PPL(base) **1.010629 ± 0.006124**, mean PPL delta **0.020957 ±
+    0.012152** (PPL Q 1.992636 vs base 1.971679) — floor context only, not a
+    Nanbeige value.
+  - Do not use the obsolete truncated custom noise floor
+    (`bench/results/noise-floor.txt`, ~0.005105 mean / 62-64 top-1) as the
+    gate; the official AGENTS reference is the full-vocab 0.0114 / 2.5 %
+    floor.
+  - **Pass/fail at each shape (gate 0 vs winning arm, same binary, KV fixed
+    `q8_0/q5_1`):** mean KLD **<= 0.0114** and Same top p **>= 97.5 %**.
+    Report full mean/median/99.9 %/max KLD, top-p, and PPL for each shape,
+    including median/max context against the floor's values (median 0.000418,
+    99.9 % 0.434086, max 0.465411); any mean or top-p beyond the re-batching
+    floor is a **numeric reject** (no retune, no substitute floor; stop Tier
+    3, do not run e2e, take the next candidate Q6_K forced-MMQ).
+  - PPL is reported off/on alongside the floor context (relative PPL shift
+    ~1.06 %, absolute ~0.021 on the old base, both well above the actual
+    Nanbeige scale — check local values): define the explicit pass/fail bound
+    as **|PPL_on / PPL_off - 1| <= 1.06 %** with no systematic sign across
+    shapes; do not require literal identical PPL unless the observed drift is
+    actually zero. Report both absolute delta and PPL values; a relative
+    drift beyond 1.06 % or a systematic sign is a numeric reject.
+  - The strict control floor is kept only as the **gate-off vs gate-off**
+    determinism/control reference (same binary, mean ~0.000000, max <= ~4.3e-5,
+    local max <=5e-5, top-p 100 %, identical PPL); it is not used to reject a
+    mathematically exact re-association. No approximate work reduction is
+    allowed: the same operation set, masks, softmax and KV work must run
+    (verify via trace/mechanism and review).
 - Also run a null same-binary gate0-vs-gate0 KLD on the same shape (or use
   the existing baseline control) to record the local control floor, and one
   decode-shaped PPL guard `bench/run.py ppl` at `--ctx 12288 --ub 1 --chunks 1`
-  with gate 0 vs winning arm (expected identical because the gate excludes
-  `Q->ne[1] <= 32/ncols2`; any difference is a reject). If budget forbids the
-  12K PPL, the `tg128` e2e guard below plus full FLASH_ATTN_EXT decode eval
-  cases are the minimum, and record the omission.
+  with gate 0 vs winning arm (decode path excluded by the gate; expected at
+  control floor; any drift is a reject). If budget forbids the 12K PPL, the
+  `tg128` e2e guard below plus full FLASH_ATTN_EXT decode eval cases are the
+  minimum, and record the omission.
 
 **Tier 4 — same-batch e2e and mechanism (same binary, gate 0 vs winning arm,
 only after Tier 2 + Tier 3 pass).**
@@ -490,21 +536,39 @@ Per `bench/docs/TUNING-ROLES.md` §“What counts as an accept” and `AGENTS.md
    where run); targeted D128 GQA6 eval cases (f16/f16 and q8_0/q8_0, view,
    mask, small `nb`) pass; no trap/`NO_DEVICE_CODE`/fallback/new unsupported
    case; ineligible shapes unchanged.
-2. **Quality (hard, strict AGENTS.md rule-1 control floor; no wider numeric
-   exception):** same-binary gate-off vs gate-on KLD with KV fixed
-   `q8_0/q5_1`, shipped gates fixed, on `-c512 --chunks4 --ub512` and
-   `-c4096 --chunks1 --ub512`:
-   - null gate-off/gate-off control at the project control floor: mean
-     ~0.000000, max ~4.3e-5 (local max <=5e-5), top-p 100 %;
-   - gate-on vs gate-off must **match the same-binary control floor**:
-     mean KLD **~0.000000**, max KLD **<= ~4.3e-5** (local max **<=5e-5**),
-     top-p **100 %**, and PPL identical. No reorder/re-batching exception is
-     pre-registered or allowed. The `ncols1` change re-associates the KV
-     reduction via `np` (and the tile fallback changes VKQ grouping); if that
-     produces above-floor drift, it is a **numeric reject** with no retune and
-     no substitute floor, and the next candidate (Q6_K forced-MMQ) is taken.
+2. **Quality (hard; use the correct floor per change class):**
+   - **Binary control floor — gate-off vs gate-off determinism and any
+     non-re-associating path:** mean KLD ~0.000000, max <= ~4.3e-5 (local max
+     <=5e-5), top-p 100 %, identical PPL. The decode guard (path excluded by
+     the gate) and any claimed bit-exact path must meet this floor. This floor
+     is not used to reject an exact re-association.
+   - **Measured re-batching floor — gate-on vs gate-off for this iteration's
+     `ncols1`/`np` or tile VKQ re-association (the only class allowed the
+     lighter floor):** same binary, KV fixed `q8_0/q5_1`, shipped gates fixed,
+     on `-c512 --chunks4 --ub512` and `-c4096 --chunks1 --ub512`:
+     - `ncols1`/`np` (and tile VKQ grouping) re-associates the same f16
+       MMA/dot2/softmax arithmetic — the project's measured upstream
+       full-vocab `-ub` 128-vs-512 re-batching floor (AGENTS.md rule 1;
+       `bench/results/kld-upstream-summary.txt` §floor) is the pre-registered
+       resolution: **mean KLD <= 0.0114** and **top-p >= 97.5 %** at each
+       shape. Report mean, median, 99.9 %, max KLD, top-p and PPL for each
+       shape (floor context: mean 0.011436 ± 0.001126, median 0.000418,
+       99.9 % 0.434086, max 0.465411, top-p 97.549 ± 0.484 %, mean
+       PPL(Q)/PPL(base) 1.010629 ± 0.006124, mean PPL delta 0.020957 ±
+       0.012152 on PPL 1.992636/1.971679). Any mean KLD or top-p beyond the
+       re-batching floor is a numeric reject; no retune, no substitute floor,
+       take Q6_K forced-MMQ next.
+     - **PPL bound:** report PPL off/on and the floor context; pass/fail is
+       **|PPL_on / PPL_off - 1| <= 1.06 %** with no systematic sign across
+       shapes (do not demand literal identical PPL unless observed drift is
+       zero). A larger relative drift or systematic sign is a numeric reject.
+     - **No approximate work reduction:** same operation set, masks, softmax
+       and KV work set; only tiling/reduction grouping changes. The obsolete
+       truncated noise-floor file (`bench/results/noise-floor.txt`) is not the
+       gate; the full-vocab 0.0114 / 2.5 % floor is. No arbitrary floor between
+       the two (for example 0.001 mean KLD) is permitted.
    - decode-shaped PPL guard at `--ctx 12288 --ub 1 --chunks 1` (if run)
-     identical; any drift is a reject.
+     control-floor identical; any drift is a reject.
 3. **Speed — Stage-0 decisive op:** winning arm **>= 1.08× faster** than gate
    0 on the D128 GQA6 `kv=33280,nb=512` q8_0 (and F16 consistent) case in
    both interleaved directions, or paired mean >= 1.08× with CI <0.5× effect.
@@ -550,12 +614,16 @@ Per `bench/docs/TUNING-ROLES.md` §“What counts as an accept” and `AGENTS.md
   narrow-width route is closed for existing variants and a config/scheduling
   or loader mechanism needs a new plan.
 - **Numerics from reduction re-grouping:** `np` changes from 1 (64-col) to 2
-  (32/16-col) and tile uses different VKQ grouping, so KLD drift is possible
-  even though operations are exact. The strict same-binary control floor is
-  the only gate (mean ~0.000000, max <= ~4.3e-5, local max <=5e-5, top-p
-  100 %, identical PPL); no wider numeric exception is allowed. If
-  re-association produces above-floor drift, that is a **numeric reject** and
-  the next candidate (Q6_K forced-MMQ) is taken. Also verify
+  (32/16-col) and tile uses different VKQ grouping, so KLD/PPL drift is
+  expected at the level of the project's measured upstream full-vocab
+  re-batching floor, even though the operation set is exact. The gate is the
+  measured resolution, not bit-identical equality: **mean KLD <= 0.0114 and
+  top-p >= 97.5 %** per shape, with PPL relative drift **<= 1.06 %** and no
+  systematic sign; report median/99.9 %/max and PPL alongside the floor
+  context. If gate-on exceeds that measured floor, it is a **numeric reject**
+  (no retune/substitute; take Q6_K forced-MMQ next). The strict control floor
+  applies only to gate-off vs gate-off determinism; `noise-floor.txt`'s
+  obsolete ~0.0051/62-64 top-1 is not the gate. Also verify
   kv_rows/sparse/indexed paths are not accidentally routed; full correctness
   and the ineligible-shape check catch leaks.
 - **Gate/off-path leakage or codegen drift:** host-only edit should leave
@@ -608,10 +676,12 @@ worktree/branch and retain raw runs. Re-rank per `CHECKLIST.md` /
 3. **Tier 2 passes but e2e fails +2 %:** reject/no-ship; park sub-bar result
    with the reopen condition (new trace evidence or a bundled win), do not
    silently ship; re-rank the above candidates.
-4. **KLD/PPL above the same-binary control floor (including from `ncols1`
-   reduction re-association or tile VKQ grouping):** numeric reject; no wider
-   exception, no retune; return to planner with failing shape/value and
-   implementation mapping, and take the next candidate (Q6_K forced-MMQ).
+4. **KLD/PPL beyond the pre-registered measured re-batching floor (including
+   from `ncols1` reduction re-association or tile VKQ grouping):** mean KLD
+   > 0.0114, top-p < 97.5 %, or PPL relative drift > 1.06 % (or systematic
+   sign) is a numeric reject; no retune or substitute floor; return to
+   planner with failing shape/stats/mapping and take the next candidate (Q6_K
+   forced-MMQ).
 5. **Decode/shallow regression or gate leakage:** reject; restore exact
    baseline off path, no shape exceptions; return to planner.
 6. **Precondition/host failure (baseline mismatch, missing #28102, wrong
