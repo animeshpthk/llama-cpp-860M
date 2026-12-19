@@ -245,7 +245,7 @@ a llama-swap-routed catalogue:
 - **Inkling-2-Mini DELETED (2026-12-19):** `Inkling-2-Mini-UD-Q4_K_XL.gguf`
   (17GB) removed in model cleanup; it was optional/prune and has no active
   config. Its ISA/audit findings remain only in `MODEL-ISA-AUDIT-2026-12-19.md`;
-  parked checklist items refer to re-obtaining weights if ever revisited.
+  Inkling optimization checklist items were removed (not focusing on it).
 - **Nanbeige/Groot DELETED (2026-12-19):** model files
   `Nanbeige4.3-3B-Q6_K.gguf` and `Groot-19B-A3B-Q4_K_M.gguf` removed;
   `GrootChat` removed from llama-swap config; no Nanbeige entry existed.
@@ -274,7 +274,7 @@ a llama-swap-routed catalogue:
   follow-ups (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`,
   `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
   `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`,
-  `vllm-sglang`, Inkling follow-ups (weights deleted).
+  `vllm-sglang`.
 
 ## Key measured truth (do not relitigate)
 

@@ -8,22 +8,20 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
-      area: model-experiments · id: muse-glimmer-15-bringup
-      Pre-rebase smoke: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75, tg128@d16384 5.23; Gemma 453.61/258.48/25.09 t/s (reps1 q8_0/q8_0 batch2048/ub512). Muse text+DFlash2 pass GTT18213MiB; Gemma pas GTT16302MiB.
-      Baseline rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source d830ee1d3, build13526); includes PR #35153/b4db4eb muse-glimmer-1.5 projector and #35195 BF16 accum; build rc0; libmtmd knows muse-glimmer-1.5. MuseChat MMPROJ_FILE and opencode image re-enabled.
-      Vision smoke PASS 2026-12-19: ctx32768/131072 with Q4 mmproj + DFlash n_max7 loaded healthy (no unknown projector), GTT peak19363/20084MiB; image via llama-mtmd-cli --jinja encoded 1 chunk in 3072ms with --image-max-tokens4096, described red circle/blue square/green rectangle/HELLO 42. IMAGE_MAX_TOKENS=4096 added wrapper+MuseChat.
-      Real-chat DFlash A/B 2026-12-19 (--prompts-file --chat, 8 prompts, reps3, tg64, ignore-eos, ctx131072, Q4 mmproj): no-draft 4.52±0.12 t/s; DFlash n_max7 9.14±0.75 (2.02x, acceptance0.646=51/79); n_max15 10.49±1.03 (2.32x, acceptance0.435=54/124, GTT peak20079MiB). MuseChat SPEC_DRAFT_N_MAX=15.
-      Capacity smoke 2026-12-19: ctx393216 (1x384K) loaded rc0 n_ctx_slot393216, GTT peak22174.0MiB (714MiB peak headroom, 833MiB tail); updated MuseChat CTX=393216. Image request at 384K not yet smoked (mmproj565? loaded; 4096 image tokens may transiently add memory).
-      Role: master/orchestrator/vision/long-context (Muse only vision+video no audio). Next: smoke image at384K, measure Muse/Gemma orchestration via llama-swap disk KV slots, keep Qwen for technical specialist tasks.
-      refs: `bench/HANDOFF.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/results/FIT-QWEN-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
-      area: model-experiments · id: gemma-26b-swarm-serving
-      Config GemmaChat now PARALLEL=4 CTX=524288 (4x131072), Q4_K_XL + BF16 mmproj + MTP n_max4, q8_0 KV/batch2048/ub512. Capacity smoke 2026-12-19 loaded rc0 n_slots4 n_ctx_slot131072, GTT peak21890.9MiB (997MiB peak headroom, 1.20GiB tail), no context warning, doc bench/results/CAPACITY-ROLES-2026-12-19.md.
-      Real-chat matrix 2026-12-19 (run.py server --prompts-file --chat, 8 prompts, reps3, tg64, ignore-eos, ctx32768): MTP wins all widths. np1 31.68±7.29 vs no-draft 23.89±3.14 (+32.6%); np4 51.11±6.52 vs44.53±3.67 (+14.8%); np8 66.44±6.63 vs51.11±2.85 (+30.0%). Keep MTP n_max4. Doc bench/results/DRAFT-BENEFIT-2026-12-19.md.
-      Role: parallel breadth worker (fast, weaker technical/programming than Qwen4); route hard technical tasks to Qwen, broad independent agents to 4x Gemma. Synthetic SERVER_WORDS prompt gave misleading opposite result; use --prompts-file --chat.
-      Next: Muse/Gemma llama-swap orchestration/time-slicing smoke; Muse image request at 384K smoke.
-      refs: `bench/HANDOFF.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 ISA decompile (hot kernels on gfx1152)**
+      area: muse-isa · id: muse-isa-decompile
+      First step of the Muse optimization cycle; baseline source d830ee1d3 / build-igpu, model Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf (52 layers: 39 SWA-2048 local + 13 global full attention, GQA32/2, head_dim128, Q4_K/Q6_K dense mats, 1M native ctx).
+      Reuse the completed ISA method in bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md and MODEL-ISA-AUDIT-2026-12-19.md: llvm-objdump/readelf on gfx1152 device objects, cite RDNA3.5 ISA sections only by number/paraphrase; record VGPR/SGPR/LDS/spills, instruction mix (dot2/int8/WMMA vs FMA/convert), scheduling/waitcnt/clause, cache flags, occupancy.
+      Targets: Muse Q4_K/Q6_K matvec/matmul kernels, 13 global attention layers (GQA16 full attention DOMINATES at 128K-384K), 39 SWA-2048 local attention layers, DFlash draft kernels only if needed; compare against measured roof (DRAM ~102GB/s, FP16/INT8 practical peaks) and check for spills/bad path selection/codegen regressions.
+      No GPU work; CPU-only decompile first. Output: records in bench/results/MUSE-ISA-* with concrete generic/env-gated candidate mechanisms or an explicit no-lever finding. Do not start runtime work before this audit; Stage-0 synthetic wins are not sufficient for decode attention (iter28 lesson).
+      refs: `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 runtime profiling by depth (0/64K/256K/384K)**
+      area: muse-profile · id: muse-runtime-profile
+      Follows muse-isa-decompile; use the ISA findings to choose what to measure. Baseline d830ee1d3/build-igpu, current MuseChat: Q4_K_XL + Q4 mmproj + DFlash2 n_max15, q8_0/q8_0 KV, ctx393216 (384K); also text-only/no-draft arms to isolate.
+      Measure shallow/mid/deep: attention (13 global full-attn layers vs 39 SWA-2048), matvec/matmul, KV read share, GTT headroom; quantify full-attention dominance at 128K/256K/384K and confirm where the linear KV term takes over.
+      Include DFlash pipeline breakdown: draft-block decode (5-layer 2.8B Q4 weights ~1.78GB/step, SWA 50MiB KV) vs target verification vs target-feature injection (device-buffer path) vs DFlash2 lattice CPU readback/host sync; shallow vs 384K. Existing DFlash caches: draft SWA KV injected incrementally, prompt-cache/slot checkpoints save+restore draft state (`save_slot_draft`/`load_slot_draft`, `common_speculative_get/set_state`). 714MiB headroom could cache more state, but likely no gain vs drafting weight-read cost; only pursue measured pipeline/cache optimization if profile shows a real share (e.g. host readback/sync or reused draft state).
+      All GPU work via tester/run.py only (bounded; no build/CPU-heavy jobs during); use run.py p/server appropriately; no throwaway benchmark scripts. Only proceed to candidate patches if a generic exact lever clears Stage-0 + real-model trace/e2e + KLD gate; else report structural full-attention limit and stop. Capacity facts: vision+DFlash 384K peak22174MiB (714MiB headroom); text-only fit target1024→844544 (~912MiB actual); DFlash fit needs ~2837 target.
+      refs: `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/FIT-MUSE-2026-12-19.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 
 ## Waiting on external review
 
@@ -47,6 +45,11 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Parked / deferred
 
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Gemma-4 E4B draft cost-benefit + dense decode profile**
+      area: gemma4-decode · id: gemma4-draft-cost-benefit
+      Memory done 2026-12-16: ctx32768 np1 q8_0 base+mmproj ~4.11 GiB; +MTP BF16 ~+0.2 GiB; +dspark Q8_0 ~+1.8 GiB; +dspark BF16 ~+2.4 GiB.
+      2026-12-19 cleanup: deleted GemmaE4BDspark config and both dspark draft files (Q8_0/BF16); kept GemmaE4BChat with BF16 MTP as E4B audio/lightweight profile. E4B draft cost-benefit no longer active unless E4B usage becomes primary.
+      refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **`_fq` — parked on fork; test later**
       area: upstreamables · id: fq-parked
       Branch `pr/mmvq-fq-rdna35` at `7d1bce3b3` cleanly rebased onto upstream master `864f14b86` and pushed to fork `animeshpthk/llama-cpp-860M` (no PR/issue yet).
@@ -91,18 +94,6 @@ Delete items when done; edit via the `checklist_*` tools.
       area: upstreamables · id: decode-tile-followup
       Ask #32741 author and re-measure after #31234; do not open over #32741 (author's PR).
       refs: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Inkling indexed-bias D128 attention spill (prefill)**
-      area: inkling-prefill · id: inkling-attn-indexed-spill
-      Evidence (Phase 2/3 audit 2026-12-19): actual Inkling prefill attention flash_attn_ext_f16<128,128,64,1,false,true,...> — 90 VGPR spills, 224 B private, 33,621 static instr, 384 WMMA; 10.9% d0 / 30.2% d16k. GQA3 + indexed relative bias forces non-GQA MMA path.
-      Existing compiled smaller indexed-bias variants: <128,128,32,1> 29 spills/20,763 instr; <128,128,16,1> 4 spills/14,365 instr. Next action if model returns: planner prior-art + generic env-gated dispatch probe on exact indexed-bias FLASH_ATTN_EXT Stage-0 shape (D128 GQA3, rel bias K=16, Q=512; F16 or Q8_0 KV); exact KLD/PPL + e2e only if Stage-0 >=1.08x; no model constants.
-      Parked 2026-12-19: Inkling-2-Mini model file deleted in cleanup; re-download if ever revisited. Findings remain in MODEL-ISA-AUDIT-2026-12-19.md.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Inkling NVFP4 MoE MMQ software-unpack optimization (prefill)**
-      area: inkling-moe · id: inkling-nvfp4-moe
-      Evidence (Phase 2/3 audit 2026-12-19): Inkling NVFP4 expert weights (20 layers, 128 experts used 8) run mul_mat_q<(ggml_type)40,32> for 51.9% d0 / 44.0% d16k; 0 spills, 104 VGPR, 2,180 static instr, 96 v_perm, 6 WMMA. gfx1152 has no FP4 hardware; active kernel already fuses E2M1->int8 LUT decode + int8 WMMA, ~1.76 TF effective.
-      Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace; generic dequant fallback slower.
-      Next action if model returns: prior-art + canonical Stage-0 MUL_MAT_ID NVFP4 probe of current kernel vs alternative tile/config/unpack variants; gate_up [2304,2304,128] and down [1152,2304,128]; no large win assumed. Parked 2026-12-19 after Inkling weights deleted.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual override; keep experimental, gate default off**
       area: multimodal · id: bf16-native-encoder
       Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`, series, manifest, or upstream.
@@ -119,30 +110,11 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Backlog
 
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 ISA decompile (hot kernels on gfx1152)**
-      area: muse-isa · id: muse-isa-decompile
-      First step of the Muse optimization cycle; baseline source d830ee1d3 / build-igpu, model Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf (52 layers: 39 SWA-2048 local + 13 global full attention, GQA32/2, head_dim128, Q4_K/Q6_K dense mats, 1M native ctx).
-      Reuse the completed ISA method in bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md and MODEL-ISA-AUDIT-2026-12-19.md: llvm-objdump/readelf on gfx1152 device objects, cite RDNA3.5 ISA sections only by number/paraphrase; record VGPR/SGPR/LDS/spills, instruction mix (dot2/int8/WMMA vs FMA/convert), scheduling/waitcnt/clause, cache flags, occupancy.
-      Targets: Muse Q4_K/Q6_K matvec/matmul kernels, 13 global attention layers (GQA16 full attention DOMINATES at 128K-384K), 39 SWA-2048 local attention layers, DFlash draft kernels only if needed; compare against measured roof (DRAM ~102GB/s, FP16/INT8 practical peaks) and check for spills/bad path selection/codegen regressions.
-      No GPU work; CPU-only decompile first. Output: records in bench/results/MUSE-ISA-* with concrete generic/env-gated candidate mechanisms or an explicit no-lever finding. Do not start runtime work before this audit; Stage-0 synthetic wins are not sufficient for decode attention (iter28 lesson).
-      refs: `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 runtime profiling by depth (0/64K/256K/384K)**
-      area: muse-profile · id: muse-runtime-profile
-      Follows muse-isa-decompile; use the ISA findings to choose what to measure. Baseline d830ee1d3/build-igpu, current MuseChat: Q4_K_XL + Q4 mmproj + DFlash2 n_max15, q8_0/q8_0 KV, ctx393216 (384K); also text-only/no-draft arms to isolate.
-      Measure shallow/mid/deep: attention (13 global full-attn layers vs 39 SWA-2048), matvec/matmul, KV read share, GTT headroom; quantify full-attention dominance at 128K/256K/384K and confirm where the linear KV term takes over.
-      Include DFlash pipeline breakdown: draft-block decode (5-layer 2.8B Q4 weights ~1.78GB/step, SWA 50MiB KV) vs target verification vs target-feature injection (device-buffer path) vs DFlash2 lattice CPU readback/host sync; shallow vs 384K. Existing DFlash caches: draft SWA KV injected incrementally, prompt-cache/slot checkpoints save+restore draft state (`save_slot_draft`/`load_slot_draft`, `common_speculative_get/set_state`). 714MiB headroom could cache more state, but likely no gain vs drafting weight-read cost; only pursue measured pipeline/cache optimization if profile shows a real share (e.g. host readback/sync or reused draft state).
-      All GPU work via tester/run.py only (bounded; no build/CPU-heavy jobs during); use run.py p/server appropriately; no throwaway benchmark scripts. Only proceed to candidate patches if a generic exact lever clears Stage-0 + real-model trace/e2e + KLD gate; else report structural full-attention limit and stop. Capacity facts: vision+DFlash 384K peak22174MiB (714MiB headroom); text-only fit target1024→844544 (~912MiB actual); DFlash fit needs ~2837 target.
-      refs: `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/FIT-MUSE-2026-12-19.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
       Next action: single-op `run.py op`/trace sweep at n_tokens 256/512/1024/2048 vs the ~5.8 TF practical roof, test whether loss tracks grid X/L2 reuse/tile config; then generic exact config/scheduling fix with no deep/decode regression.
       refs: `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/GEMMA4-SWA-UB-2026-12-16.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/docs/ROOFLINE.md`
-- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gemma-4 E4B draft cost-benefit + dense decode profile**
-      area: gemma4-decode · id: gemma4-draft-cost-benefit
-      Memory done 2026-12-16: ctx32768 np1 q8_0 base+mmproj ~4.11 GiB; +MTP BF16 ~+0.2 GiB; +dspark Q8_0 ~+1.8 GiB; +dspark BF16 ~+2.4 GiB.
-      2026-12-19 cleanup: deleted GemmaE4BDspark config and both dspark draft files (Q8_0/BF16); kept GemmaE4BChat with BF16 MTP as E4B audio/lightweight profile. E4B draft cost-benefit no longer active unless E4B usage becomes primary.
-      refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gate-on KLD table**
       area: benchmarks · id: gate-on-kld-table
       Rerun main KLD table on the current 7-patch series (patch 8 and sparse-prefill removed) at shapes that exercise decode-only gates (`_fq`, A1b), KV held fixed.
@@ -174,6 +146,14 @@ Delete items when done; edit via the `checklist_*` tools.
       Model cleanup 2026-12-19: kept GemmaE4BChat (E4B Q4 + mmproj + MTP BF16); removed GemmaE4BDspark profile and deleted both dspark draft files. Kept E4B as audio/lightweight niche; text/vision covered by 26B MTP.
       Remaining optional: retest audio with real speech/longer output; decide whether E4BChat stays primary or only audio tool.
       refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
+- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Validate production config changes: QwenChat 183552, Muse image@384K, time-slicing**
+      area: serving · id: capacity-config-smokes
+      QwenChat CTX raised to 183552 (fit target512) and QwenVision CTX98304/UB256 with OVERRIDE_TENSOR CPU; opencode Qwen profiles/models consolidated with Unsloth sampling. Not yet GPU-smoked at new settings: run bounded run.py/llama-swap load/GTT check for QwenChat183552 and QwenVision (mmproj + image).
+      MuseChat CTX393216 + Q4 mmproj + DFlash15 + IMAGE_MAX_TOKENS4096: load smoke peak22174MiB/headroom714MiB passed, but an image request at 384K (mmproj encode/image tokens) has not been smoked; check GTT headroom and any OOM.
+      Muse/Gemma llama-swap orchestration/time-slicing: test disk KV-slot save/restore and switching between 4x128K GemmaChat, MuseChat384K and Qwen profiles without co-residency; verify slot/draft state restore.
+      Also optional GemmaE4BChat audio/lightweight longer smoke if kept; Qwen MTP remains untested/not enabled (fit with mmproj+MTP only ~79K and tight).
+      Use tester subagent only; no build/CPU-heavy jobs during GPU arms; docs via check_docs + gated commit.
+      refs: `bench/HANDOFF.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/FIT-QWEN-2026-12-19.md`, `bench/results/FIT-MUSE-2026-12-19.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.

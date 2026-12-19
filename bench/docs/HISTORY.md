@@ -2772,3 +2772,12 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   prompt cache/slot checkpoints save+restore draft/spec state; target features
   use device buffer. Extra 714MiB headroom likely won't beat draft weight-read
   cost; DFlash pipeline breakdown added to muse-runtime-profile.
+
+### 2026-12-19 21:45 — checklist tidy for compaction
+
+- Moved `muse-isa-decompile` and `muse-runtime-profile` into Active/ongoing
+  (high), both with detailed ISA/profile scope and DFlash pipeline breakdown.
+- Removed completed `muse-glimmer-15-bringup` and `gemma-26b-swarm-serving`;
+  added `capacity-config-smokes` (QwenChat183552/QwenVision smoke, Muse image
+  @384K, llama-swap time-slicing). Parked `gemma4-draft-cost-benefit`,
+  parked/removed Inkling items after deleting weights.
