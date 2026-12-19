@@ -126,9 +126,8 @@ Delete items when done; edit via the `checklist_*` tools.
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gemma-4 E4B draft cost-benefit + dense decode profile**
       area: gemma4-decode · id: gemma4-draft-cost-benefit
       Memory done 2026-12-16: ctx32768 np1 q8_0 base+mmproj ~4.11 GiB; +MTP BF16 ~+0.2 GiB; +dspark Q8_0 ~+1.8 GiB; +dspark BF16 ~+2.4 GiB.
-      Next: sustained warmed base vs MTP BF16 vs dspark Q8/BF16 acceptance/speed cost-benefit (require ramped `sclk`, discard short-arm timing) and dense decode profile.
-      `GemmaE4BChat` uses BF16 MTP; `GemmaE4BDspark` remains Q8_0 pending cost-benefit.
-      refs: `bench/results/GEMMA4-DRAFT-MEMORY-2026-12-16.md`
+      2026-12-19 cleanup: deleted GemmaE4BDspark config and both dspark draft files (Q8_0/BF16); kept GemmaE4BChat with BF16 MTP as E4B audio/lightweight profile. E4B draft cost-benefit no longer active unless E4B usage becomes primary.
+      refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Gate-on KLD table**
       area: benchmarks · id: gate-on-kld-table
       Rerun main KLD table on the current 7-patch series (patch 8 and sparse-prefill removed) at shapes that exercise decode-only gates (`_fq`, A1b), KV held fixed.
@@ -155,10 +154,10 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`, `bench/results/TUNING-EVIDENCE-iter24.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Decide Gemma-4 E4B role: keep for audio input vs prune**
       area: model-experiments · id: gemma-e4b-audio-role
-      E4B mmproj is the only local model with audio encoder: clip.has_audio_encoder=1, audio.projector_type=gemma4a, 12 blocks, 128 mel bins, projection_dim2560. 26B/Muse/Qwen4 mmprojs are vision-only (gemma4v/muse-glimmer-1.5/vision).
-      Audio smoke PASS 2026-12-19 via llama-mtmd-cli --audio with 16k mono espeak speech: n_chunks1, encoded 928ms, reproduced '742'; upstream warns audio experimental/reduced quality. Doc bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md, log /tmp/opencode/smoke/gemma-e4b-audio.log.
-      Text/vision E4B is redundant vs 26B MTP (26B MTP real-chat np1 31.68 t/s vs E4B no-draft tg128 ~27.35@16K; 26B quality far higher); E4B still wins ~2x prefill and ~4GB memory.
-      Next owner decision: keep one E4B config (e.g. GemmaE4BChat) as audio/lightweight model if needed; prune extra E4B variants (GemmaE4BDspark etc) unless distinct role; optionally retest audio with real speech/longer output and compare E4B MTP vs 26B MTP.
+      E4B mmproj is the only local model with audio encoder: clip.has_audio_encoder=1, audio.projector_type=gemma4a, 12 blocks, 128 mel bins, projection_dim2560. 26B/Muse/Qwen4 mmprojs are vision-only.
+      Audio smoke PASS 2026-12-19 via llama-mtmd-cli --audio with 16k mono espeak speech: n_chunks1, encoded 928ms, reproduced '742'; upstream warns audio experimental/reduced quality. Doc bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md.
+      Model cleanup 2026-12-19: kept GemmaE4BChat (E4B Q4 + mmproj + MTP BF16); removed GemmaE4BDspark profile and deleted both dspark draft files. Kept E4B as audio/lightweight niche; text/vision covered by 26B MTP.
+      Remaining optional: retest audio with real speech/longer output; decide whether E4BChat stays primary or only audio tool.
       refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults

@@ -2711,3 +2711,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   transient ~399 MiB crosses the 22,888 MiB GTT ceiling. 98K context saves
   ~425 MiB KV, and UB256 shrinks compute buffer further to leave room for
   mmproj/image work.
+
+## 2026-12-19 21:42 — model directory cleanup; GemmaE4BDspark removed
+
+- Deleted unused model files: `Inkling-2-Mini-UD-Q4_K_XL.gguf` (17G),
+  `Qwen4-35B-A3B-DFlash2-BF16.gguf` (765M), E4B dspark Q8_0 (570M) and
+  BF16 (1.1G), `stories15M-q4_0.gguf` (19M): ~20.7GB freed (models dir ~97G
+  -> ~78G).
+- Removed `GemmaE4BDspark` llama-swap profile (its model removed); active
+  models list now GemmaChat, GemmaE4BChat, MuseChat, QwenChat, QwenVision.
+  Backup `/tmp/opencode/config.yaml.before-model-cleanup-20261219`;
+  llama-swap restarted, running empty.
+- Kept GemmaE4BChat as the audio/lightweight profile (only local audio
+  encoder), Gemma 26B MTP, Muse Q4+mmproj+DFlash, Qwen4 IQ4_XS (both shards)
+  + mmproj.

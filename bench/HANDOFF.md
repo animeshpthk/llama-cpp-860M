@@ -187,9 +187,12 @@ a llama-swap-routed catalogue:
   `llama-mtmd-cli --audio` (n_chunks1, encoded 928 ms; reproduced "742";
   upstream marks audio experimental). Result doc
   `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`, log
-  `/tmp/opencode/smoke/gemma-e4b-audio.log`. Text/vision work is covered by
-  26B MTP (faster quality-class worker), so keep one E4B config only if audio
-  input is wanted; prune extra E4B variants unless distinct role.
+  `/tmp/opencode/smoke/gemma-e4b-audio.log`. **Model cleanup 2026-12-19:**
+  kept only `GemmaE4BChat` (E4B Q4 + mmproj + MTP BF16); removed
+  `GemmaE4BDspark` profile and deleted its Q8_0/BF16 dspark files. Also
+  deleted unused `Inkling-2-Mini-UD-Q4_K_XL.gguf`,
+  `Qwen4-35B-A3B-DFlash2-BF16.gguf`, and `stories15M-q4_0.gguf`
+  (~20.7 GB freed; models dir now ~78GB with only active catalogue files).
 - **Fast generalist — Qwen4-35B-A3B IQ4_XS** (~19.1 GiB, 3B active): already
   measured 23.7→20.4 t/s decode at d0→128K and 405.8→249.1 t/s prefill
   (q8_0/q8_0, published baseline rows). Used for quick chats, long-context
