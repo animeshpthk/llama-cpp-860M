@@ -2699,3 +2699,15 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Backups `/tmp/opencode/config.yaml.before-qwen-shrink-20261219` and
   `/tmp/opencode/opencode.json.before-qwen-shrink-20261219`; llama-swap
   restarted, model list 6 models, running empty.
+
+### 2026-12-19 21:35 — QwenChat raised to fit-estimated context; QwenVision UB256 rationale
+
+- Set QwenChat `CTX=183552` (previously 131072) matching `llama-fit-params`
+  max at 512 MiB target; opencode QwenChat limit raised to 183552. Backups
+  `/tmp/opencode/{config.yaml,opencode.json}.before-qwen-chat-fitctx-20261219`;
+  llama-swap restarted, running empty. Actual sysfs smoke at 183552 not yet run.
+- QwenVision keeps `UB=256`: at 128K q8 UB512 main peak is 21,388 MiB; adding
+  mmproj (861 MiB weights + 248 MiB compute) gives 22,497 MiB and image-encode
+  transient ~399 MiB crosses the 22,888 MiB GTT ceiling. 98K context saves
+  ~425 MiB KV, and UB256 shrinks compute buffer further to leave room for
+  mmproj/image work.

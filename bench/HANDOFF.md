@@ -206,7 +206,7 @@ a llama-swap-routed catalogue:
   larger target/validate sysfs. Role split: Muse master/vision/long, Qwen
   technical specialist, Gemma 4×128K parallel breadth workers. Cannot co-reside
   with Glimmer/Gemma. **Active Qwen profiles pruned 2026-12-19 to two:**
-  `QwenChat` (text-only, CTX131072) and `QwenVision` (mmproj BF16,
+  `QwenChat` (text-only, CTX183552) and `QwenVision` (mmproj BF16,
   CTX98304, UB256, q8_0 KV, override tensor CPU). Removed QwenJudge,
   QwenAgentLong, QwenVisionShort, QwenCasual; sampling now matches Unsloth
   docs (thinking: temp1.0/top_p0.95/top_k20/min_p0/presence0/repeat1;
