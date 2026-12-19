@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 19:15 IST** for compaction.
+Updated **2026-12-19 19:35 IST** for compaction.
 
 ## Live state
 
@@ -59,15 +59,40 @@ a llama-swap-routed catalogue:
     decode path.
   - **Config:** `MuseChat` added in `/home/fine/llama-swap/config/config.yaml`
     (CTX131072, batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8,
-    Q4 mmproj, draft-dflash2 Q4_K_M n_max7, temp1.0/top_p0.95/top_k64,
-    reasoning_effort=xhigh, slot MuseChat.slot). `MUSE` vision/video via
-    mmproj Q4. Wrapper default updated to current baseline
-    `build-igpu/bin/llama-server` (98ab422e0); llama-swap restarted and
-    `/v1/models` lists MuseChat.
+    draft-dflash2 Q4_K_M n_max7, temp1.0/top_p0.95/top_k64,
+    reasoning_effort=xhigh, slot MuseChat.slot). **MMPROJ_FILE temporarily
+    commented out** pending server support for `muse-glimmer-1.5` (PR #35153
+    merged after baseline; see blocker below). Wrapper default updated to
+    current baseline `build-igpu/bin/llama-server` (98ab422e0); llama-swap
+    restarted and `/v1/models` lists MuseChat.
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
-    MuseChat added (default model), context131072/output32768, text+image
-    input, variants low/medium/high/xhigh, GrootChat removed. No Nanbeige
-    entry existed. Project `.opencode/opencode.json` unchanged.
+    MuseChat added (default model), context131072/output32768, **input
+    temporarily `text` only** until vision server build, variants
+    low/medium/high/xhigh, GrootChat removed. No Nanbeige entry existed.
+    Project `.opencode/opencode.json` unchanged. Backup
+    `/tmp/opencode/opencode.json.pre-muse-mmproj-disable-20261219`.
+  - **Smoke 2026-12-19 (reps1, q8_0/q8_0, batch2048/ub512, base llama-bench):**
+    Muse pp2048@d0 **102.91 t/s**, pp2048@d16384 **91.75 t/s**,
+    tg128@d16384 **5.23 t/s**, GTT peak ~15.35GiB. Gemma pp2048@d0
+    **453.61**, pp2048@d16384 **258.48**, tg128@d16384 **25.09 t/s**, GTT
+    peak ~14.97GiB. Runs `$BENCH_ROOT/results/runs/smoke-*`.
+  - **Smoke servers:** Muse text+DFlash2 without mmproj **PASS** (ctx131072
+    pp512 tg32): prompt 82.33 t/s (timings; run.py wall47.36), predicted
+    **8.094 t/s**, draft acceptance **0.35** (21/60, mean len3.10), block16
+    n_max7, GTT peak **18213MiB**; log `smoke-muse-server-nommproj/`.
+    Gemma with BF16 mmproj+MTP **PASS**: predicted 18.56 t/s, draft acceptance
+    **0.212** (14/66, mean len1.82), GTT peak16302MiB;
+    `smoke-gemma-server/`. Both rc0, no OOM.
+  - **BLOCKER — Muse vision:** baseline `build-igpu`/98ab422e0 predates merged
+    upstream PR #35153 (`b4db4eb`, 2026-12-18 21:20Z). Loading
+    `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` fails:
+    `unknown projector type: muse-glimmer-1.5` (baseline mtmd only knows
+    `muse-glimmer`; 1.5 has different image position encoding + video). Do not
+    alias; needs server build including b4db4eb (checklist item
+    `muse-vision-projector-support`, high). Meta guide also uses
+    `--image-max-tokens 4096`, draft-dflash n_max15, and (open PR #35154)
+    hybrid KV flags `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16` for cheap 1M;
+    our config currently q8_0 and no vision.
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
@@ -102,12 +127,13 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — actual files/config
-  ready; smoke pending.
+- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft smoke
+  passed; vision blocked on server projector support.
+- **Backlog high:** `muse-vision-projector-support` (build server with upstream
+  #35153/b4db4eb), `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
+  `inkling-nvfp4-moe`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
-- **Backlog high:** `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
-  `inkling-nvfp4-moe`.
 - **Backlog medium:** `wmma-d256-spill-probe` (Groot/Qwen dense/Gemma SWA),
   `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
   `isa-kernel-audit`.
@@ -168,45 +194,42 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-1. **No active code-tuning iteration; no GPU job running yet.** Do not resume
+1. **No active code-tuning iteration; no GPU job running.** Do not resume
    Nanbeige/Groot (files deleted, configs removed); iter28 closed. PR #34900 no
    mutations without owner approval.
-2. **Next: quick config smoke (owner request, after this compaction):**
-   - Base `run.py b abs` (llama-bench, baseline `build-igpu/bin/llama-bench`)
-     with `BENCH_MODEL` set separately to Muse-Glimmer Q4_K_XL and
-     Gemma4-26B-A4B Q4_K_XL, config flags `--ctk q8_0 --ctv q8_0
-     --batch 2048 --ub 512 --gtt-trace`:
-     - `pp2048` at depth 0 (prefill)
-     - `tg128` at depth 16384 (decode at16K)
-     quick reps (1–3 first; report raw t/s, sclk, GTT base/peak/tail). Base
-     llama-bench cannot load mmproj/draft; use server smoke separately.
-   - Config load smoke via `run.py server` np1 with config files (Muse Q4 +
-     Q4 mmproj + draft-dflash2 Q4_K_M n_max7; Gemma Q4 + BF16 mmproj +
-     draft-mtp mtp-gemma-4-26B N_MAX4) at modest ctx/pp/tg to verify wrapper
-     binary (`build-igpu/bin/llama-server`), mmproj, draft load, GTT and draft
-     acceptance (`run.py server` logs draft_n/accepted). Do not start both
-     concurrently; time-slice only.
-   - Verify `MuseChat` configured CTX131072/GTT fit; lower CTX or drop draft/
-     Q4-mmproj if tight. GemmaChat MTP speed effect later via np1/np4/np8.
-3. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
-   (MuseChat added, GemmaChat MTP, GrootChat removed; Nanbeige/Groot model files
-   deleted; backups `/tmp/opencode/*.before-20261219`); wrapper now points to
-   `build-igpu/bin/llama-server`; opencode global config has MuseChat default,
-   GrootChat removed. KV-slot disk save/restore makes time-slicing viable
-   despite no model co-residency.
-4. **Cascade-3** only after official GGUF appears; bounded bring-up
+2. **Smoke completed (see live-state bullet):** Muse base prefill/dec 102.91/
+   91.75/5.23 t/s and Gemma 453.61/258.48/25.09 t/s (pp d0 / pp d16K / tg d16K);
+   Muse text+DFlash2 server pass (8.09 t/s, acceptance35%, GTT18.2GB); Gemma
+   mmproj+MTP pass (18.56 t/s, acceptance21.2%, GTT16.3GB).
+3. **Next actionable — `muse-vision-projector-support` (high):** build a
+   llama-server that includes upstream merged PR #35153 / commit `b4db4eb` so
+   `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (`projector_type=muse-glimmer-1.5`)
+   loads. Do not change the audited benchmark baseline without owner approval;
+   ideally separate server worktree/build, then re-enable `MMPROJ_FILE` in
+   MuseChat and opencode input image, run image smoke (`--image-max-tokens
+   4096`). Consider Meta guide's draft-dflash `--spec-draft-n-max 15` and
+   optional open PR #35154 hybrid KV flags for memory/1M only after explicit
+   owner decision. Re-run GTT with mmproj (expect ~19–20GiB peak).
+4. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
+   (MuseChat text-only temporarily, GemmaChat MTP, Groot removed; Nanbeige/Groot
+   files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points to
+   `build-igpu/bin/llama-server`; opencode global config MuseChat default/text
+   input. KV-slot disk save/restore makes time-slicing viable despite no
+   model co-residency.
+5. **Gemma swarm (`gemma-26b-swarm-serving` high):** server smoke pass; next
+   measure no-draft vs MTP head-to-head and np1/np4/np8 continuous-batch scaling
+   with exact GemmaChat flags/ctx32768; decide if MTP draft pays 0.24GB.
+6. **Cascade-3** only after official GGUF appears; bounded bring-up
    (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
    Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);
    drop. Inkling optional/prune.
-5. **Release/upstream:** `next-igpu-release` open but published tag still stale
+7. **Release/upstream:** `next-igpu-release` open but published tag stale
    9-patch `igpu-20261217`; PR #34900 open. Docs via `check_docs.py` and gated
    `commit`; no upstream PR/issue numbers in commit messages.
-6. **Artifacts:** `bench/results/` key docs `NANBEIGE-DECODE-KV-2026-12-19.md`,
-   `MODEL-ISA-AUDIT-2026-12-19.md`, `TUNING-PLAN/VERDICT/EVIDENCE-iter{26,27,28}`,
-   `RDNA35-ISA-ROOFLINE-2026-12-18.md`, `ROOFLINE.md`; raw runs under
-   `$BENCH_ROOT/results/runs/{phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`.
-   Tester scratch archives `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester}`
-   and diffs `/tmp/opencode/iter2{6,7,8}.diff`. New models under
+8. **Artifacts:** `bench/results/` key docs; raw runs under
+   `$BENCH_ROOT/results/runs/{smoke-*,phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
+   scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke}`;
+   diffs `/tmp/opencode/iter2{6,7,8}.diff`. New models under
    `/var/home/fine/gitclones/llama.cpp/models/`.
 
 ## Trees

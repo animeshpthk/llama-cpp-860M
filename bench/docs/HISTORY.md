@@ -2514,3 +2514,24 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.before-20261219`.
   Next: quick smoke pp2048@d0 and tg128@d16K for Muse/Gemma configs (base
   llama-bench then server/draft/mmproj load smoke); no full matrix yet.
+
+## 2026-12-19 19:35 — Muse/Gemma smoke results; Muse vision blocked on projector support
+
+- Base llama-bench smoke reps1 q8_0/q8_0 batch2048 ub512: Muse pp2048@d0
+  102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s (GTT peak
+  ~15355MiB); Gemma pp2048@d0 453.61, pp2048@d16384 258.48, tg128@d16384
+  25.09 t/s (GTT peak ~14969MiB). Runs `smoke-muse-*`, `smoke-gemma-*`.
+- Muse server text+DFlash2 (ctx131072 pp512 tg32, no mmproj) PASS: prompt
+  82.33 t/s timings, predicted 8.094 t/s, draft acceptance0.35 (21/60, mean
+  len3.10), block16 n_max7, GTT peak18213MiB. Gemma server mmproj+MTP PASS:
+  predicted18.56 t/s, draft acceptance0.212 (14/66), mean len1.82, GTT
+  peak16302MiB.
+- Muse vision server failed: baseline 98ab422e0 lacks `muse-glimmer-1.5`
+  projector (`unknown projector type`). Upstream PR #35153 merged after
+  baseline at b4db4eb (1.5 image position encoding + video). Temporarily
+  commented MMPROJ_FILE in MuseChat and set opencode MuseChat input text-only;
+  added high backlog `muse-vision-projector-support`; Muse bringup ongoing.
+  Need separate server build including b4db4eb (audited benchmark baseline
+  untouched unless owner approves); re-enable mmproj/image after.
+- HANDOFF/checklist updated; no GPU job running. Next: server projector build,
+  Gemma MTP vs no-draft/np scaling, then broader use.

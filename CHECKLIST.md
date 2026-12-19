@@ -10,9 +10,10 @@ Delete items when done; edit via the `checklist_*` tools.
 
 - [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
       area: model-experiments · id: muse-glimmer-15-bringup
-      Files now present in /var/home/fine/gitclones/llama.cpp/models: Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf (~15.69GB), mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf (~1.66GB), dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf (~1.88GB); Gemma4-26B-A4B-QAT-Q4_K_XL.gguf, Gemma4-26B-A4B-mmproj-BF16.gguf, mtp-gemma-4-26B-A4B-it.gguf (~241MB).
-      llama-swap config updated 2026-12-19 evening: MuseChat added (Q4_K_XL + Q4 mmproj + draft-dflash2 Q4_K_M n_max7, CTX131072, batch2048/ub512, q8_0 KV, temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot MuseChat.slot); GemmaChat MTP enabled (draft-mtp n_max4 + mtp-gemma-26B); GrootChat removed; wrapper OPTIMIZED_BIN now baseline build-igpu/bin/llama-server (98ab422e0). opencode global config adds MuseChat as default local model and removes GrootChat. Nanbeige/Groot model files deleted.
-      Next: quick smoke pp2048@d0 and tg128@16K for MuseChat and GemmaChat configs (base llama-bench first, then optionally server/draft/mmproj smoke); verify GTT, load, speed and draft acceptance; measure Gemma26B A4B swarm np scaling later. Watch 22.35GiB GTT: Muse Q4 weights14.61GiB + Q4 mmproj1.55 + dflash1.75 + q8 KV; 128K tight.
+      Smoke 2026-12-19 reps1 q8_0/q8_0 batch2048/ub512: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s; GTT peak ~15355 MiB. Gemma base pp2048@d0 453.61, pp2048@d16384 258.48, tg128@d16384 25.09 t/s; GTT peak ~14969 MiB. Raw smoke-* runs.
+      Muse text+DFlash2 draft server smoke (svr ctx131072 pp512 tg32 reps1, no mmproj) PASSED: prompt_per_second 82.33 (timings), predicted_per_second 8.094, draft acceptance 0.35 (21/60), mean len3.10, block_size16 n_max7, GTT peak 18213 MiB, rc0. GemmaChat server smoke with BF16 mmproj+MTP PASSED: predicted_per_second18.56, draft acceptance0.212 (14/66), GTT peak16302 MiB.
+      BLOCKER for vision: baseline build-igpu llama-server (98ab422e0) predates upstream PR #35153/merge b4db4eb, lacks projector type muse-glimmer-1.5 (error unknown projector type: muse-glimmer-1.5). Cannot alias safely (1.5 has image pos encoding/video changes). Config temporarily commented MMPROJ_FILE and opencode MuseChat input text-only. Next: build server with upstream #35153 (and consider #35154 hybrid SWA KV flags for 1M/less KV); keep benchmark baseline untouched or explicitly update baseline.
+      Config state: MuseChat q8_0 KV CTX131072 cache_ram1024 draft-dflash2 n_max7; GemmaChat MTP n_max4; wrapper points build-igpu llama-server; llama-swap restarted; opencode default MuseChat/text-only until vision build.
       refs: `bench/HANDOFF.md`
 
 ## Waiting on external review
@@ -113,6 +114,13 @@ Delete items when done; edit via the `checklist_*` tools.
       Config GemmaChat now uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
       Next after Muse smoke: pp2048@d0 and tg128@16K base smoke; then llama-server np1/np4/np8 batch scaling + draft acceptance/MTP impact; verify GTT headroom and time-sliced llama-swap with Muse (no co-residency).
       refs: `bench/HANDOFF.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 vision projector support: server build with PR #35153 (b4db4eb)**
+      area: model-experiments · id: muse-vision-projector-support
+      Baseline build-igpu/bin/llama-server at 98ab422e0 lacks projector type muse-glimmer-1.5. Unsloth/Draft Q4_K_M mmproj has clip.vision.projector_type=muse-glimmer-1.5; server fails `unknown projector type: muse-glimmer-1.5` (mtmd baseline maps only muse-glimmer).
+      Upstream PR #35153 merged after baseline at b4db4ebf88c515e9d525c4065748741e0912e829 (2026-12-18 21:20Z): adds Glimmer 1.5 vision (row-major ij position encoding), video temporal handling, converter support. Needs server source including this commit (prefer separate server worktree/build so audited benchmark baseline stays untouched); verify mmproj load + image smoke + no HIP regressions.
+      Meta guide also uses --image-max-tokens 4096, --spec-type draft-dflash --spec-draft-n-max 15 -ngld 999 and (optional, PR #35154 still open) hybrid KV -ctk/-ctv q4_1 + --cache-type-k-swa/f16 for 1M context; baseline config currently q8_0 KV, draft-dflash2 n_max7. After server update re-enable MMPROJ_FILE in MuseChat and opencode image capability, re-run server smoke with image, GTT, draft acceptance.
+      Do not change benchmark baseline/patches without owner approval; PR #35153 is model support.
+      refs: `bench/HANDOFF.md`, `https://github.com/ggml-org/llama.cpp/pull/35153`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
