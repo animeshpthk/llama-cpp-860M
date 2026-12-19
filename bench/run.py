@@ -1358,6 +1358,11 @@ def cmd_server(args) -> None:
     forward the corresponding llama-server flags for speculative decoding or
     multimodal load accounting. Draft acceptance (`draft_n`,
     `draft_n_accepted`) is recorded from response timings when present.
+    `--prompts-file` reads a JSON array of prompt strings cycled across streams
+    instead of the synthetic `SERVER_WORDS` text; `--chat` sends each prompt as
+    a user message to `/v1/chat/completions` with `--jinja` (and optional
+    `--chat-template-file`) so draft acceptance is measured through the real
+    chat template. Defaults keep the legacy synthetic raw `/completion` path.
 
     Per request we record the response `timings` (prompt_n, prompt_ms,
     prompt_per_second, predicted_n, predicted_ms, predicted_per_second, cache_n)
@@ -1386,9 +1391,14 @@ def cmd_server(args) -> None:
         die("--reps must be >= 1")
     check_busy()
     d = run_dir(args.tag)
+    if args.chat and not args.prompts_file:
+        die("--chat requires --prompts-file (use --prompts-file real-prompts.json)")
+    pp_label = "file" if args.prompts_file else str(args.pp)
     shape = (
         f"np{args.np}-kvu{int(args.kvu)}-cr{args.cache_reuse}-{args.prefix}"
-        f"-ctx{args.ctx}-pp{args.pp}-tg{args.tg}"
+        f"-ctx{args.ctx}-pp{pp_label}-tg{args.tg}"
+        + ("-pf" if args.prompts_file else "")
+        + ("-chat" if args.chat else "")
     )
     stamp = time.strftime("%Y%m%d-%H%M%S")
     log_path = os.path.join(d, f"server-{shape}-{stamp}.log")
@@ -1439,10 +1449,24 @@ def cmd_server(args) -> None:
         argv += ["--spec-draft-n-max", str(args.spec_draft_n_max)]
     if getattr(args, "lv", None) is not None:
         argv += ["-lv", str(args.lv)]
+    if args.chat:
+        argv.append("--jinja")
+    if getattr(args, "chat_template_file", None):
+        argv += ["--chat-template-file", args.chat_template_file]
     argv += ["--host", "127.0.0.1", "--port", str(port)]
 
-    n_chars = max(64, int(args.pp * SERVER_CPT))
-    prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
+    if args.prompts_file:
+        raw_prompts = json.loads(Path(args.prompts_file).read_text())
+        if (
+            not isinstance(raw_prompts, list)
+            or not raw_prompts
+            or not all(isinstance(p, str) and p.strip() for p in raw_prompts)
+        ):
+            die("--prompts-file must be a non-empty JSON array of non-empty strings")
+        prompts = [raw_prompts[i % len(raw_prompts)] for i in range(args.np)]
+    else:
+        n_chars = max(64, int(args.pp * SERVER_CPT))
+        prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
 
     sampler = ClockSampler()
     sampler.start()
@@ -1474,19 +1498,31 @@ def cmd_server(args) -> None:
         def one(stream: int, barrier: threading.Barrier) -> dict:
             barrier.wait(timeout=120)
             t0 = time.perf_counter()
+            if args.chat:
+                endpoint = "/v1/chat/completions"
+                payload = {
+                    "messages": [{"role": "user", "content": prompts[stream]}],
+                    "max_tokens": args.tg,
+                    "temperature": 0,
+                    "top_k": 1,
+                    "seed": 1,
+                    "cache_prompt": args.cache_prompt,
+                    "ignore_eos": args.ignore_eos,
+                }
+            else:
+                endpoint = "/completion"
+                payload = {
+                    "prompt": prompts[stream],
+                    "n_predict": args.tg,
+                    "temperature": 0,
+                    "top_k": 1,
+                    "seed": 1,
+                    "cache_prompt": args.cache_prompt,
+                    "ignore_eos": args.ignore_eos,
+                }
             req = urllib.request.Request(
-                base_url + "/completion",
-                data=json.dumps(
-                    {
-                        "prompt": prompts[stream],
-                        "n_predict": args.tg,
-                        "temperature": 0,
-                        "top_k": 1,
-                        "seed": 1,
-                        "cache_prompt": args.cache_prompt,
-                        "ignore_eos": args.ignore_eos,
-                    }
-                ).encode(),
+                base_url + endpoint,
+                data=json.dumps(payload).encode(),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -1587,6 +1623,7 @@ def cmd_server(args) -> None:
         f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
         f"cache_prompt={int(args.cache_prompt)} ignore_eos={int(args.ignore_eos)} "
         f"prefix={args.prefix} "
+        + (f"prompts_file={args.prompts_file} chat={int(args.chat)} " if args.prompts_file else "")
         + (
             f"spec_type={args.spec_type} draft_model={args.draft_model} "
             f"spec_draft_n_max={args.spec_draft_n_max} mmproj={args.mmproj} "
@@ -1908,6 +1945,12 @@ def main() -> None:
         help="llama-server log verbosity (-lv N), e.g. 4 to log buffer breakdown lines",
     )
     sv.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+    sv.add_argument("--prompts-file", help="JSON array of prompt strings cycled across streams")
+    sv.add_argument("--chat", action="store_true", help="POST /v1/chat/completions with --jinja")
+    sv.add_argument(
+        "--chat-template-file",
+        help="llama-server --chat-template-file (with --chat)",
+    )
     sv.add_argument("--mmproj", help="optional multimodal projector (--mmproj)")
     sv.add_argument("--draft-model", help="speculative draft model (--spec-draft-model)")
     sv.add_argument("--spec-type", help="speculative decoding types (--spec-type)")

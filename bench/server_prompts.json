@@ -1,0 +1,10 @@
+[
+  "Write a Python implementation of an LRU cache with O(1) get and put operations. Explain the data structures briefly, then include a small unit test demonstrating eviction order.",
+  "Explain how leader election works in the Raft consensus algorithm. Cover terms, election timeouts, majority voting, and what happens when a leader fails. Keep the explanation precise.",
+  "This Go snippet has a data race: a shared map is updated from several goroutines without synchronization. Suggest a safe fix using a mutex or channels, and show the corrected code with a brief explanation.\n\nfunc add(m map[string]int, k string) { m[k]++ }\ngo add(m, \"a\")\ngo add(m, \"b\")",
+  "Write a PostgreSQL query that returns, for each month, the top three customers by revenue and their share of that month's total revenue. Assume tables customers(id, name) and orders(id, customer_id, amount, created_at).",
+  "Review this Python function for correctness and edge cases, then give a corrected version:\n\ndef dedupe(items):\n    out = []\n    for item in items:\n        if item not in out:\n            out.append(item)\n    return out\nDiscuss time complexity and whether ordering matters.",
+  "Return a valid JSON object with exactly these keys: action, path, reason. The action must be one of read, write, delete. Set path to \"src/main.py\" and give a one-sentence reason for choosing write. Do not include any other text.",
+  "Write a robust Bash script that builds a Docker image, tags it with the current git commit short SHA, and pushes it to a registry. It should enable strict error handling, validate that required commands exist, and print clear progress messages.",
+  "Implement the 0/1 knapsack dynamic programming algorithm in Python. Return the maximum achievable value for given weights, values, and capacity. Explain the time and space complexity and include one worked example."
+]

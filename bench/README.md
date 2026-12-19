@@ -38,6 +38,7 @@ bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-sha
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos]
                                     # multi-stream server: N concurrent requests per rep
                                     # optional --mmproj P, --draft-model P, --spec-type T, --spec-draft-n-max N
+                                    # --prompts-file F --chat --chat-template-file P (real prompts via chat template)
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
 ```
@@ -53,6 +54,14 @@ optional `--kv-unified`, `--cache-reuse N`), sends `--np` concurrent
 wall`), `sd` = spread of that value across reps, and the note carries aggregate
 prompt t/s (`sum(prompt_n)/wall`), flags and the server log. Per-stream latency
 is the client request wall (mean/max per rep, in the log/jsonl).
+
+By default prompts are deterministic rotated `SERVER_WORDS` prose on raw
+`/completion`. For draft-acceptance work pass `--prompts-file bench/server_prompts.json`
+(JSON array of prompt strings, cycled across streams) and `--chat` to send each
+as a user message to `/v1/chat/completions` with `--jinja` (add
+`--chat-template-file P` when a model needs an external template, e.g. Gemma).
+Those flags alter timing/acceptance conditions, so compare only runs with the
+same prompt mode.
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
