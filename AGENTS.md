@@ -21,7 +21,10 @@ It is not a distribution. It is a patch staging ground + a reproducible harness.
 (**scratchpad** of open work only - delete an item when it is done; durable facts
 belong in `bench/docs/HISTORY.md`/`bench/HANDOFF.md`/`BENCHMARKS.md`/`AGENTS.md`),
 `BENCHMARKS.md` (numbers), `bench/docs/METHOD.md` (stable method),
-`bench/docs/TUNING-ROLES.md` (loop contract).
+`bench/docs/TUNING-ROLES.md` (loop contract). **Checklist rule:** keep it
+atomized — one deliverable per item, short notes, split multi-step work, and
+put facts/numbers in HANDOFF/results docs; use expandable details in the
+rendered list for longer context.
 
 ## Docs: one purpose each
 

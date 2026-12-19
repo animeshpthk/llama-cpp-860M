@@ -159,9 +159,14 @@ function formatChecklist(data: ChecklistData): string {
     "",
     "<!-- GENERATED from bench/checklist.json by .opencode/plugins/repo-guardrails; do not edit by hand. -->",
     "",
-    "Scratchpad of open work only. Durable facts live in `bench/docs/HISTORY.md`,",
-    "`bench/HANDOFF.md`, `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.",
+    "Scratchpad of open work only. Keep it **atomized**: one deliverable per item,",
+    "split multi-step work into separate items, and keep notes to 1–2 short lines.",
+    "Put facts/numbers in `bench/HANDOFF.md` or `bench/results/*.md` and link them in",
+    "refs; longer notes/refs stay inside each item's expandable details block.",
     "Delete items when done; edit via the `checklist_*` tools.",
+    "",
+    "Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,",
+    "`BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.",
   ]
 
   for (const status of STATUS_ORDER) {
@@ -177,19 +182,41 @@ function formatChecklist(data: ChecklistData): string {
 
     lines.push("", `## ${STATUS_HEADINGS[status]}`, "")
     for (const { item } of items) {
-      lines.push(`- [ ] ${priorityBadge(item.priority)} **${item.title}**`)
-      lines.push(`      area: ${item.area} · id: ${item.id}`)
-      for (const note of item.notes) {
-        for (const noteLine of note.split("\n")) {
-          lines.push(`      ${noteLine}`)
+      lines.push(`- [ ] **${item.title}**`)
+      lines.push(`  - **Priority:** \`${item.priority}\` · **Area:** \`${item.area}\` · **ID:** \`${item.id}\``)
+      if (item.notes.length > 0 || item.refs.length > 0) {
+        const summaryParts: string[] = []
+        if (item.notes.length > 0) {
+          summaryParts.push(`${item.notes.length} note${item.notes.length === 1 ? "" : "s"}`)
         }
+        if (item.refs.length > 0) {
+          summaryParts.push(`${item.refs.length} ref${item.refs.length === 1 ? "" : "s"}`)
+        }
+        lines.push("")
+        lines.push(`  <details><summary>${summaryParts.join(" · ")}</summary>`)
+        lines.push("")
+        if (item.notes.length > 0) {
+          lines.push("  **Notes**")
+          for (const note of item.notes) {
+            for (const noteLine of note.split("\n")) {
+              if (noteLine.trim()) lines.push(`  - ${noteLine.trim()}`)
+            }
+          }
+        }
+        if (item.notes.length > 0 && item.refs.length > 0) lines.push("")
+        if (item.refs.length > 0) {
+          lines.push("  **Refs**")
+          for (const ref of item.refs) {
+            lines.push(`  - \`${ref}\``)
+          }
+        }
+        lines.push("")
+        lines.push("  </details>")
       }
-      if (item.refs.length > 0) {
-        lines.push(`      refs: ${item.refs.map((ref) => `\`${ref}\``).join(", ")}`)
-      }
+      lines.push("")
     }
   }
-  return `${lines.join("\n")}\n`
+  return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "")}\n`
 }
 
 export const renderChecklist = formatChecklist
