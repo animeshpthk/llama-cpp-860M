@@ -2413,3 +2413,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   closed `nanbeige-q5-1-kv-decode`; active `nanbeige-gqa6-decode-attn` (next
   planner target: generic GQA-sharing/tile q8 decode attention); added medium
   `native-q5-1-fa-vec`. HANDOFF refreshed; no code changes yet.
+
+## 2026-12-19 — owner constraint: keep trained q8_0/q5_1 KV; native FA pair first
+
+- Owner noted Nanbeige was trained with q8_0/q5_1 KV, mixed KV takes ~1GiB
+  less at64K enabling more slots, and Nanbeige has no vision (route multimodal
+  to Gemma/Qwen). Published suite shows Nanbeige far ahead of ≤4B/9B peers,
+  so retain it for text/agentic work rather than defaulting to q8_0/q8_0.
+- Reprioritized checklist: `native-q5-1-fa-vec` promoted to active/high
+  (iter28 candidate: generic q8_0-q5_1 FlashAttention vec pair; baseline
+  `FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)` exists but excluded from default
+  `GGML_CUDA_FA_QUANTS`); `nanbeige-gqa6-decode-attn` remains high backlog
+  next (GQA6 sharing after native pair, applies to both KV schemes). Expected
+  native pair removes whole-cache F16 conversion + slow F16 vec: ~7.4 t/s
+  16K / ~1.7 t/s 64K at q5_1 memory. HANDOFF refreshed.

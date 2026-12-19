@@ -30,14 +30,15 @@ Updated **2026-12-19 14:05 IST**.
   and iter27 candidates both rejected at Stage-0; header/outcomes updated.
 - **Checklist (source `bench/checklist.json` -> generated `CHECKLIST.md`),
   atomized 2026-12-19:**
-  - **Active (only):** `nanbeige-gqa6-decode-attn` (high) — next task: generic
-    GQA-sharing/tile probe for D128 GQA6 q8_0 decode attention (49.4% of 16K
-    decode, ~4x single-read traffic floor).
-  - **Backlog high:** `groot-bf16-kv-decode-trace` (decode conversion share),
-    `inkling-attn-indexed-spill`, `inkling-nvfp4-moe`.
-  - **Backlog medium:** `native-q5-1-fa-vec` (only if q5_1 config must be kept),
-    `wmma-d256-spill-probe` (Groot D256 GQA8 / Qwen dense / Gemma SWA),
-    `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
+  - **Active (only):** `native-q5-1-fa-vec` (high) — owner keeps trained
+    q8_0/q5_1 KV (~1GiB less at64K, more slots); next task: native q8_0-q5_1
+    FlashAttention vec pair/build plan, no model constants.
+  - **Backlog high:** `nanbeige-gqa6-decode-attn` (next after native pair;
+    GQA6 q8 decode attention 49.4% of 16K, ~4x traffic floor),
+    `groot-bf16-kv-decode-trace`, `inkling-attn-indexed-spill`,
+    `inkling-nvfp4-moe`.
+  - **Backlog medium:** `wmma-d256-spill-probe` (Groot D256 GQA8 / Qwen dense /
+    Gemma SWA), `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
     `isa-kernel-audit`.
   - **Backlog low:** `gemma4-draft-cost-benefit`, `gemma-serving-uncached`,
     `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
@@ -169,26 +170,43 @@ Updated **2026-12-19 14:05 IST**.
     production KV to q8_0/q8_0 (+0.14GiB GTT 16K / +0.9GiB 64K). Native q5_1
     FA pair is medium backlog (`native-q5-1-fa-vec`), only ~17% KV bytes gain.
   - F16/F16 d16K 4.09 t/s (flash_attn_tile 181ms/tok) — not a solution.
-- **Next task (iter28 candidate): `nanbeige-gqa6-decode-attn` (active/high).**
+- **Owner constraint update (2026-12-19): keep trained q8_0/q5_1 KV.** Mixed
+  KV saves ~1GiB at64K allowing more slots and matches training; do not default
+  to q8_0/q8_0. Nanbeige lacks vision (route vision to Gemma/Qwen); its
+  published suite is far stronger than ≤4B/9B peers, so it is worth keeping
+  for text/agentic workloads.
+- **Next task (iter28 candidate): `native-q5-1-fa-vec` (active/high).**
   Planner should write `bench/results/TUNING-PLAN-iter28.md`:
   - Prior art first (upstream PRs/issues, strix, merged history, verify
-    ancestry in baseline worktree) for GQA decode attention on RDNA3.5,
-    existing compiled kernels/config rows, `GGML_CUDA_FA_TILE_DECODE` (baseline
-    threshold GQA>=8 tuned gqa8) and `flash_attn_ext_vec`/tile GQA sharing.
-  - Generic code, no model/layer constants, default-off env gate; off-path
-    identical codegen/symbols, existing compiled kernels or justified new
-    generic template only if prior art/owner budget supports; exact numeric gate
-    (for exact kernel only control floor; new approximate path rejected).
-  - Stage-0 decisive decode-attention op: FLASH_ATTN_EXT shape(s) for D128
-    GQA6 q8_0/q8_0 KV, Q=1 (e.g. kv=16384/65536, GQA ratio6) vs gate0 current
-    `flash_attn_ext_vec<128,1,Q8_0,Q8_0>`; stop bar pre-registered; check
-    GQA6/gqa general dispatch, do not regress GQA8/GQA4/decode.
-  - If Stage-0 passes: KLD/PPL fixed KV q8_0/q8_0 + decode guard + e2e
-    tg128 d0/16K/64K/128K, trace mechanism (attention time share drop; matvec
-    unchanged at roof). Expected e2e: d0 no gain (attention 2%), 16K up to
-    ~+65% decode if attention fixed (~12 t/s), 64K up to ~4x floor; not a
-    prefill/shallow-ceiling item.
-  - Do not bundle q5_1/native FA or Groot/Inkling into iter28.
+    ancestry in baseline worktree) for native q8_0-q5_1 FlashAttention vec
+    support on RDNA3.5/ROCm. Baseline source has generic
+    `FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)` code but `GGML_CUDA_FA_QUANTS` default
+    excludes `q8_0-q5_1` (`q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3`),
+    so `ggml_cuda_get_fattn_vec_case(128,Q8_0,Q5_1)==nullptr` and decode falls
+    back to whole-cache F16 conversion + F16/F16 vec (568.56ms/tok at16K vs
+    129.38ms native q8_0/q8_0).
+  - One generic mechanism/build option: enable/instantiate native q8_0-q5_1
+    vec pair (plus assess `q5_1-q5_1`/other variants only if generic and small);
+    no model/layer/shape constants. Decide default-off build/env vs default
+    quant-list inclusion and upstreamability/binary-build cost; off path
+    unchanged. No new kernel logic unless prior art requires.
+  - Tier-0 build/static: canonical dual build; compiled
+    `flash_attn_ext_vec<128,1,Q8_0,Q5_1>` metadata/spills/instruction budget;
+    off-path codegen/symbol contract.
+  - Tier-1 correctness: full `FLASH_ATTN_EXT --test`, targeted q8_0/q5_1
+    shapes including all head sizes compiled; numeric floor explicitly
+    classified (native q5_1 vec vs dequant-to-F16 vec: exact same q5_1 values
+    vs different kernel/rounding path; follow AGENTS rule 1 and floor table).
+  - Tier-2 Stage-0: FLASH_ATTN_EXT D128 GQA6 Q=1 gqa6 q8_0/q5_1 KV
+    kv=16384/65536 vs baseline F16 fallback; stop bar pre-registered; expect
+    conversion+F16 vec disappears (toward q8_0/q8_0's 6.39x lower attention time
+    at16K). Include q5_1 prefill check unchanged.
+  - If pass: fixed KV q8_0/q5_1 KLD/PPL shapes, decode guard, e2e tg128
+    d0/16K/64K/128K with trace mechanism (conversion kernels absent; vec
+    Q8_0/Q5_1 present; expected 16K ~7.4 t/s/64K ~1.7 t/s while retaining
+    mixed-KV memory savings), then GQA6 sharing probe (`nanbeige-gqa6-decode-attn`)
+    can lift both pairs toward ~12/8 t/s.
+  - Do not bundle GQA6 sharing or Groot/Inkling into iter28; prefill unchanged.
 - **After iter28 (ranked):** Groot BF16 decode trace
   (`groot-bf16-kv-decode-trace`, high); Inkling indexed-bias D128 attention
   spill (`inkling-attn-indexed-spill`, high); Inkling NVFP4 MoE
