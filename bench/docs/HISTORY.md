@@ -2643,3 +2643,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Synthetic raw SERVER_WORDS prompt reversed the Gemma conclusion (MTP slower
   all np due erratic 0-0.92 acceptance), so real chat prompts are now the
   draft-acceptance method. HANDOFF/checklist updated; no GPU job running.
+
+## 2026-12-19 20:51 — Gemma E4B audio works; Gemma 26B np2 context capacity
+
+- E4B mmproj is the only local audio encoder (`clip.has_audio_encoder=1`,
+  `gemma4a`, 12 blocks/128 mel bins); 26B/Muse/Qwen4 mmprojs vision-only.
+  Tester audio smoke via `llama-mtmd-cli --jinja --audio` on 16k mono espeak
+  speech PASS: n_chunks1, encoded 928ms, reproduced "742"; upstream warns audio
+  experimental/reduced quality. Doc `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`;
+  log `/tmp/opencode/smoke/gemma-e4b-audio.log`. Keep one E4B config if audio
+  wanted, else prune; added `gemma-e4b-audio-role` checklist item.
+- Gemma 26B np2 capacity probe (`gemma-np2-262k-full`, doc
+  `bench/results/GEMMA4-NP2-CONTEXT-2026-12-19.md`): `--np 2 --ctx 524288`
+  loaded/served with `n_ctx_slot=262144`, GTT peak 21,764MiB (1,124MiB
+  headroom). Main model metadata `gemma4.context_length=262144`; the
+  n_ctx_train131072 warning comes from MTP draft metadata
+  (`gemma4-assistant.context_length=131072`), not main. Use total ctx262144
+  for np2/131072 per slot if keeping MTP inside metadata.
+- HANDOFF/checklist updated; no GPU job running.

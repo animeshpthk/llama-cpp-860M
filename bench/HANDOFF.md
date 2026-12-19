@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:37 IST** for compaction.
+Updated **2026-12-19 20:51 IST** for compaction.
 
 ## Live state
 
@@ -163,12 +163,29 @@ a llama-swap-routed catalogue:
       prompt69.29 vs53.30; GTT17389 vs17151MiB); acceptance0.566–0.875 per
       prompt consistent across reps.
     All exit0, predicted_n64, cache_n0; keep MTP `n_max4` in GemmaChat.
+  - **Capacity probe (2026-12-19):** `--np 2 --ctx 524288` loaded and served
+    with `n_ctx_slot=262144`; GTT peak **21,764 MiB**, 1,124 MiB headroom.
+    Main model `gemma4.context_length=262144`; the runtime warning
+    `n_ctx_seq(262144) > n_ctx_train(131072)` came from the **MTP draft**
+    (`gemma4-assistant.context_length=131072`). Use total ctx262144 for
+    np2/131072 per slot to keep MTP inside its own metadata; result doc
+    `bench/results/GEMMA4-NP2-CONTEXT-2026-12-19.md`.
   - **Synthetic prompt caveat:** the earlier clean synthetic prose matrix
     (tags `gemma-{mtp,nodraft}-np{1,4,8}-ie`) showed MTP slower at all np
     (np1 15.80 vs18.49; np4 28.70 vs30.10; np8 29.43 vs31.66 t/s) because
     rotated `SERVER_WORDS` prompts gave erratic acceptance (0–0.92, some
     0/242). Do not use synthetic raw prose for draft acceptance/benefit
     decisions; use `--prompts-file --chat`.
+- **Gemma-4 E4B (optional audio/lightweight):** currently the **only local
+  model with an audio encoder**: E4B mmproj has `clip.has_audio_encoder=1`,
+  `gemma4a`, 12 blocks, 128 mel bins; 26B/Muse/Qwen4 mmprojs are vision-only.
+  Audio smoke PASS 2026-12-19 with 16 kHz mono speech via
+  `llama-mtmd-cli --audio` (n_chunks1, encoded 928 ms; reproduced "742";
+  upstream marks audio experimental). Result doc
+  `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`, log
+  `/tmp/opencode/smoke/gemma-e4b-audio.log`. Text/vision work is covered by
+  26B MTP (faster quality-class worker), so keep one E4B config only if audio
+  input is wanted; prune extra E4B variants unless distinct role.
 - **Fast generalist — Qwen4-35B-A3B IQ4_XS** (~19.1 GiB, 3B active): already
   measured 23.7→20.4 t/s decode at d0→128K and 405.8→249.1 t/s prefill
   (q8_0/q8_0, published baseline rows). Used for quick chats, long-context
@@ -298,8 +315,12 @@ a llama-swap-routed catalogue:
 7. **Gemma swarm (`gemma-26b-swarm-serving` high):** real-chat MTP helps at
    all widths (np1 +32.6 %, np4 +14.8 %, np8 +30.0 % vs no-draft; see live
    state and `DRAFT-BENEFIT-2026-12-19.md`); keep MTP `n_max4` in GemmaChat.
-   Next: measure Muse/Gemma orchestration via llama-swap disk KV slots and
-   optional Gemma vision image check.
+   Capacity: np2×256K main slots loaded at 21,764 MiB peak/1,124 MiB headroom
+   (MTP draft metadata caps at 131K; use np2 ctx262144 for in-metadata draft).
+   **E4B role decision:** audio smoke passed (only local audio encoder);
+   keep one E4B config if audio needed, else prune. Next: set GemmaChat
+   PARALLEL/CTX after decision, measure Muse/Gemma orchestration via llama-swap
+   disk KV slots.
 8. **Cascade-3** only after official GGUF appears; bounded bring-up
    (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
    Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);

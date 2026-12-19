@@ -18,11 +18,12 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/HANDOFF.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/server_prompts.json`
 - [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
       area: model-experiments · id: gemma-26b-swarm-serving
-      Config GemmaChat uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
-      Real-chat matrix 2026-12-19 (run.py server --prompts-file --chat, 8 coding/agent prompts, reps3, tg64, ignore-eos, ctx32768, q8_0, BF16 mmproj, gates on; tags gemma-real-{mtp,nodraft}-np{1,4,8}, doc bench/results/DRAFT-BENEFIT-2026-12-19.md): MTP wins at every width. np1 31.68±7.29 vs no-draft 23.89±3.14 t/s (+32.6%, acceptance0.842 48/57, GTT16268 vs15897MiB); np4 51.11±6.52 vs44.53±3.67 (+14.8%, GTT16604 vs16474MiB); np8 66.44±6.63 vs51.11±2.85 (+30.0%, GTT17389 vs17151MiB). All exit0, predicted_n64. Keep MTP n_max4.
+      Config GemmaChat uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512, PARALLEL=1 with llama-swap.
+      Real-chat matrix 2026-12-19 (run.py server --prompts-file --chat, 8 coding/agent prompts, reps3, tg64, ignore-eos, ctx32768, q8_0, BF16 mmproj, gates on; tags gemma-real-{mtp,nodraft}-np{1,4,8}, doc bench/results/DRAFT-BENEFIT-2026-12-19.md): MTP wins at every width. np1 31.68±7.29 vs no-draft 23.89±3.14 t/s (+32.6%, acceptance0.842 48/57, GTT16268 vs15897MiB); np4 51.11±6.52 vs44.53±3.67 (+14.8%, GTT16604 vs16474MiB); np8 66.44±6.63 vs51.11±2.85 (+30.0%, GTT17389 vs17151MiB). All exit0, predicted_n64, cache_n0. Keep MTP n_max4.
+      Capacity probe 2026-12-19 (gemma-np2-262k-full, doc bench/results/GEMMA4-NP2-CONTEXT-2026-12-19.md): --np 2 --ctx 524288 loaded/served with n_ctx_slot262144, GTT peak21764MiB, headroom1124MiB. Warning n_ctx_seq262144>n_ctx_train131072 is from MTP draft (gemma4-assistant.context_length=131072); main model gemma4.context_length=262144. For in-metadata MTP use np2 ctx262144 (131072/slot).
       Caveat: earlier synthetic SERVER_WORDS prompt matrix (gemma-{mtp,nodraft}-np{1,4,8}-ie) made MTP look slower at all np because acceptance was erratic across rotations (0-0.92); do not use raw synthetic prose for draft decisions.
-      Next: measure Muse/Gemma llama-swap orchestration/time-slicing with disk KV slots; optional Gemma vision image-path check if needed.
-      refs: `bench/HANDOFF.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/server_prompts.json`
+      Next: decide GemmaChat PARALLEL/CTX (np2/4 and per-slot ctx), measure Muse/Gemma llama-swap orchestration/time-slicing with disk KV slots. E4B audio/role tracked separately.
+      refs: `bench/HANDOFF.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/results/GEMMA4-NP2-CONTEXT-2026-12-19.md`, `bench/server_prompts.json`
 
 ## Waiting on external review
 
@@ -152,6 +153,13 @@ Delete items when done; edit via the `checklist_*` tools.
       Falsified hypothesis: Groot BF16 KV conversion is only 0.07% d0 / 0.46% d16k; do not pursue conversion removal as the fix.
       Next action: prior-art + exact Stage-0 `FLASH_ATTN_EXT` probe of smaller ncols/config rows or a scheduling/occupancy mechanism on D256 GQA8/GQA4 shapes; since all D256 variants spill, do not assume a simple ncols change wins. D512 tile/WMMA routes are closed.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`, `bench/results/PP2048-0-16K-PROFILE-2026-12-15.md`, `bench/results/TUNING-EVIDENCE-iter24.md`
+- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Decide Gemma-4 E4B role: keep for audio input vs prune**
+      area: model-experiments · id: gemma-e4b-audio-role
+      E4B mmproj is the only local model with audio encoder: clip.has_audio_encoder=1, audio.projector_type=gemma4a, 12 blocks, 128 mel bins, projection_dim2560. 26B/Muse/Qwen4 mmprojs are vision-only (gemma4v/muse-glimmer-1.5/vision).
+      Audio smoke PASS 2026-12-19 via llama-mtmd-cli --audio with 16k mono espeak speech: n_chunks1, encoded 928ms, reproduced '742'; upstream warns audio experimental/reduced quality. Doc bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md, log /tmp/opencode/smoke/gemma-e4b-audio.log.
+      Text/vision E4B is redundant vs 26B MTP (26B MTP real-chat np1 31.68 t/s vs E4B no-draft tg128 ~27.35@16K; 26B quality far higher); E4B still wins ~2x prefill and ~4GB memory.
+      Next owner decision: keep one E4B config (e.g. GemmaE4BChat) as audio/lightweight model if needed; prune extra E4B variants (GemmaE4BDspark etc) unless distinct role; optionally retest audio with real speech/longer output and compare E4B MTP vs 26B MTP.
+      refs: `bench/HANDOFF.md`, `bench/results/GEMMA4-E4B-AUDIO-2026-12-19.md`
 - [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Engram page-fault diagnostic**
       area: model-experiments · id: engram-page-faults
       Lazy file-backed mmap is already the base default (`TENSOR_READ_LAZY`, `-lm mmap -lzm on`); file-backed reclaimable page cache is not RSS.
