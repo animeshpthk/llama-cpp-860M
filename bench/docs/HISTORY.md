@@ -2725,3 +2725,22 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Kept GemmaE4BChat as the audio/lightweight profile (only local audio
   encoder), Gemma 26B MTP, Muse Q4+mmproj+DFlash, Qwen4 IQ4_XS (both shards)
   + mmproj.
+
+## 2026-12-19 21:58 — Muse --fit smoke target512 (with/without vision and DFlash)
+
+- Tester ran four Muse `--fit on --fit-target 512` no-user-`-c` server probes
+  (np1, q8 KV, ub512, cache-ram1024, lv4), logs `/tmp/opencode/muse-fit/`,
+  doc `bench/results/FIT-MUSE-2026-12-19.md`:
+  - base no mmproj/no draft: fit chose ctx903936, but load OOM at compute pp
+    buffer allocation 1823MiB.
+  - vision only: fit added mmproj1900MiB margin, chose ctx688896, loaded
+    health200; actual GTT headroom only395.5MiB (below512 target).
+  - draft only: fit ignored DFlash because extra-model measurement fails
+    (`dflash requires ctx_other`), chose903936, OOM loading draft model
+    1784MiB.
+  - both: fit ignored draft, chose688896, OOM at mmproj allocation1587MiB
+    after main+draft loaded.
+- Verdict: fit recommendations at target512 are too optimistic for Muse;
+  draft fit measurement still broken; keep hand-sized393216 for DFlash+vision
+  (measured714MiB headroom) or use larger fit target/validate sysfs for
+  text-only. No config change.
