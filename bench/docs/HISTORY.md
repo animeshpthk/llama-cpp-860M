@@ -2298,3 +2298,29 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   0/1/2/3; ineligible 4/4. Reviewer re-review verdict **accept**
   (`bench/results/TUNING-VERDICT-iter26.md`). Next: tester Stage-0 Tier-2
   interleaved single-op perf on exact perf rows; no KLD/e2e until stop gate.
+
+## 2026-12-19 12:10 — iter26 D128 GQA6 attention width probe rejected at Stage-0
+
+- Tester Stage-0 interleaved matrix (`kv=33280,nb=512`, D128 GQA6, exact
+  printed rows, binary test-backend-ops SHA 53cecd30..., two 0,1,2,3,3,2,1,0
+  blocks) on probe gate `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3`:
+  q8_0 gate0 mean 147,192.39 us/run (2.845 TF); gate1 183,823.00 (1.249x
+  slower); gate2 330,188.75 (2.243x slower); gate3 275,587.00 (1.872x slower);
+  F16 control consistent (gate1 1.261x, gate2 2.291x, gate3 1.876x slower);
+  gate0 drift 1.26% q8 / 0.90% f16. Stop gate >=1.08x both directions failed;
+  no KLD/PPL/e2e run, no production patch. Evidence
+  `bench/results/TUNING-EVIDENCE-iter26.md`.
+- Conclusion: spill reduction on narrower ncols1 variants is not a win; width
+  advantage/overhead balance dominates; tile (no WMMA) also slower. Worktree
+  `llama-iter26` and branch `iter26-fa-d128-width` removed; raw runs retained.
+  Next: Nanbeige Q6_K forced-MMQ threshold probe at ub512; then Inkling
+  indexed-bias attention spill / NVFP4 MoE MMQ.
+- NVFP4 note (exploratory, no code/plan yet): gfx1152 has no FP4 hardware; the
+  active NVFP4 MMQ kernel is already a fused on-the-fly E2M1->int8 LUT decode
+  + int8 WMMA (0 spills, 2,180 instr, 96 v_perm, 6 WMMA; ~1.76 TF effective
+  in trace). A separate dequant-to-F16/BF16 + hipBLAS path does not solve it:
+  full F16 weights ~40.8 GB > 22.35 GiB GTT, and per-ubatch/per-layer dequant
+  adds ~hundreds of GB of traffic (all 128 experts active at ub512) far above
+  the measured ~6.5 s NVFP4 time. Plausible direction is optimizing the fused
+  decode/unpack in MMQ after prior-art/Stage-0 probe, not adding a dequant
+  stage; no claim of large headroom yet.

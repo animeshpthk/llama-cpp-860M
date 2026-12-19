@@ -1,11 +1,11 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 11:35 IST**.
+Updated **2026-12-19 12:10 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `6566a051c` (iter26 floor-selection contract);
-  reviewer verdict/plan erratum committed on top. Local `upstream/master` tracking is stale; fetched
+- **Repo:** `main` pushed through `6a1a68b67` (iter26 probe accepted; floor contract);
+  iter26 Stage-0 reject evidence/docs committed on top. Local `upstream/master` tracking is stale; fetched
   actual upstream master is `c000059b`. Untracked planner artifact: stale
   `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
@@ -89,23 +89,20 @@ Updated **2026-12-19 11:35 IST**.
   (273/10 spills; BF16 conversion falsified 0.07/0.46%); Groot Q6K path ~10%.
   Gemma26B d0 flash 15.8% / d16k 52.3% (global D512 closed route, SWA spill
   ~7-9%), lower priority.
-- **iter26 plan approved:** `bench/results/TUNING-PLAN-iter26.md` — generic
-  host-only RDNA3.5 env gate `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` (default
-  off; 1/2 select existing compiled `<128,128,16,2>` / `<128,128,8,2>` MMA,
-  3 dense tile fallback; no new kernels/config rows/model constants;
-  off-path codegen identical). Stage-0 decisive op `kv=33280,nb=512` D128 GQA6
-  q8_0 ≥1.08× both directions; Tier-3 numeric gate is the measured upstream
-  full-vocab re-batching floor (mean KLD ≤0.0114, top-p ≥97.5 %, PPL relative
-  drift ≤1.06 % with no systematic sign, full stats reported; strict control
-  floor only for gate-off determinism). Next: iter26 implementer → reviewer →
-  tester Stage-0; Q6_K forced-MMQ probe is the independent fallback. Reviewer
-  verdict (2026-12-19) is **accept** after rework: production diff conforms
-  (host-only gate, target codegen 0 diffs, normalized static proof), eligible
-  nb=32 targeted fixture 2/2 gates 0/1/2/3 and full FLASH_ATTN_EXT --test
-  4717/4717 all gates. Next: tester Stage-0 Tier-2 interleaved single-op
-  timing arms 0,1,2,3,3,2,1,0 for q8_0 and F16 control on probe binary
-  test-backend-ops SHA 53cecd30...; stop gate >=1.08x both directions. Mixed-KV harness `run.py --ctk/--ctv`
-  and `--no-bins` committed `3e325e339`.
+- **iter26 D128 GQA6 width probe — rejected at Stage-0 (2026-12-19):**
+  `bench/results/TUNING-PLAN-iter26.md` host-only env gate
+  `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` (`<128,128,16,2>` 32-col,
+  `<128,128,8,2>` 16-col, dense tile). Reviewer accepted the probe diff
+  (`TUNING-VERDICT-iter26.md`); correctness passed full 4717/4717 gates 0-3,
+  eligible GQA6 nb=32 targeted 2/2, off-path target codegen 0 diffs. Tester
+  Stage-0 (D128 GQA6 `kv=33280,nb=512` q8_0, interleaved 0,1,2,3,3,2,1,0
+  ×2): **all arms slower** than gate 0 (gate1 1.249x slower, gate2 2.243x,
+  gate3 1.872x; F16 consistent; gate0 drift 1.26%/0.90%); ≥1.08x stop gate
+  failed, no KLD/e2e/patch. Evidence `bench/results/TUNING-EVIDENCE-iter26.md`;
+  worktree `llama-iter26`/branch `iter26-fa-d128-width` deleted; raw runs
+  retained. Mixed-KV harness `run.py --ctk/--ctv` and `--no-bins` committed
+  `3e325e339`. Next candidate: Nanbeige Q6_K forced-MMQ threshold probe at
+  ub512 (`should_use_mmq` ne11<=256 at mmq.cu:502; ub256/128 slower).
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -116,15 +113,16 @@ Updated **2026-12-19 11:35 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 10:20 IST — iter26 Nanbeige D128 attention probe approved (re-batching-floor gate); Phase-2/3 audit done
+## Compaction block — 2026-12-19 12:10 IST — iter26 D128 probe rejected at Stage-0; next Q6_K MMQ probe
 
-- **iter26 plan approved:** `TUNING-PLAN-iter26.md` env-gated host-only
+- **iter26 D128 probe:** `TUNING-PLAN-iter26.md` env-gated host-only
   RDNA3.5 dispatch probe `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` over compiled
   `<128,128,16,2>`/`<128,128,8,2>` MMA and dense tile fallback; default off /
   identical codegen; Tier-3 numeric gate at measured re-batching floor (mean
   KLD ≤0.0114, top-p ≥97.5 %, PPL drift ≤1.06 %; strict control floor only for
-  gate-off determinism); Stage-0 ≥1.08×. Implementer → tester Stage-0 next;
-  Q6_K forced-MMQ fallback.
+  gate-off determinism); Stage-0 rejected (all arms 1.25–2.24× slower; no
+  KLD/e2e). Worktree/branch cleaned; Q6_K forced-MMQ threshold probe at ub512
+  is next.
 - **Phase 1 done:** `MODEL-ISA-AUDIT-2026-12-19.md` (static only): Groot D256
   GQA8 `<256,256,8,8>` 273/10 spills; Nanbeige q8_0/q5_1 lacks native FA
   template → F16 dequant+vec, D128 GQA6 prefill spills 70/18; Gemma4-26B Q4_0
@@ -153,11 +151,13 @@ Updated **2026-12-19 11:35 IST**.
   `TUNING-VERDICT-iter24.md`, `TUNING-EVIDENCE-iter24.md`;
   `TUNING-PLAN-iter25.md`, `TUNING-VERDICT-iter25.md`,
   `TUNING-EVIDENCE-iter25.md`; stale untracked `TUNING-PLAN-iter23.md`.
-- **Next:** iter26 implementer → reviewer → tester Stage-0 on Nanbeige D128
-  attention (`GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3`); fallback Q6_K forced-MMQ
-  threshold at ub512; Inkling attention spill/NVFP4 after; Groot D256
-  secondary; Gemma26B global D512 closed; multi-instance serving alternate.
-  Suite env `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
+- **Next:** Nanbeige Q6_K forced-MMQ threshold probe at ub512 (`should_use_mmq`
+  ne11<=256 at mmq.cu:502; plan next); then Inkling indexed-bias D128
+  attention spill / NVFP4 MoE MMQ (NVFP4 software decode: fused int8 MMQ is
+  already an on-the-fly decode; F16 dequant+hipBLAS does not fit/traffic-win;
+  needs prior-art kernel plan), Groot D256; Gemma26B global D512 closed;
+  multi-instance serving alternate. Suite env `GGML_CUDA_MMVQ_FQ=2
+  LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
 
 ## Trees
 
