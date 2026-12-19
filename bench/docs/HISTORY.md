@@ -2232,3 +2232,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   attention spill + NVFP4 MoE MMQ, (4) Groot D256 spill/Q6K path, (5)
   Gemma26B lower. Checklist `multi-model-isa-audit` updated; no production
   code/patches started.
+
+## 2026-12-19 10:14 — iter26 plan approved: Nanbeige D128 GQA6 attention width probe
+
+- Planner wrote `bench/results/TUNING-PLAN-iter26.md`: generic host-only
+  RDNA3.5 env gate `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` (default off; 1/2
+  select existing compiled `<128,128,16,2>` / `<128,128,8,2>` MMA, 3 dense
+  tile fallback; no new kernels/config rows/model constants; identical
+  off-path kernel/launch/codegen). Stage-0 decisive op D128 GQA6
+  `kv=33280,nb=512` q8_0 >=1.08x both directions; strict same-binary KLD
+  control floor (mean 0.000000, max <=~4.3e-5, top-p 100 %, identical PPL; no
+  wider numeric exception). Prior-art search and risks in plan.
+- Checklist `nanbeige-d128-attn` added; Q6_K forced-MMQ probe at ub512 is the
+  independent fallback. Next implementer -> reviewer -> tester Stage-0.

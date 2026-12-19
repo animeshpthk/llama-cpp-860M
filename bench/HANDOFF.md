@@ -1,14 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 01:20 IST**.
+Updated **2026-12-19 10:14 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `3e325e339` (mixed-KV/no-bins harness);
-  Phase-2/3 audit docs committed on top. Local `upstream/master` tracking is
-  stale; fetched actual upstream master is `c000059b`. Untracked planner
-  artifact: stale `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless
-  revisiting q4).
+- **Repo:** `main` pushed through `16ea9d67f` (Phase-2/3 audit); iter26 plan
+  docs committed on top. Local `upstream/master` tracking is stale; fetched
+  actual upstream master is `c000059b`. Untracked planner artifact: stale
+  `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
   `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (`c000059b` + 7-patch
   series + CI workflow; 17 series commits; `check_docs.py` OK).
@@ -90,11 +89,16 @@ Updated **2026-12-19 01:20 IST**.
   (273/10 spills; BF16 conversion falsified 0.07/0.46%); Groot Q6K path ~10%.
   Gemma26B d0 flash 15.8% / d16k 52.3% (global D512 closed route, SWA spill
   ~7-9%), lower priority.
-- **Next move:** owner/planner rerank after runtime data; first Stage-0
-  candidate likely Nanbeige D128 GQA6 attention spill or direct Q6_K MMQ
-  threshold probe; Inkling NVFP4 needs prior-art/kernel plan; no source patch
-  started. Mixed-KV harness (`run.py --ctk/--ctv`) and `--no-bins` committed
-  `3e325e339`.
+- **iter26 plan approved:** `bench/results/TUNING-PLAN-iter26.md` — generic
+  host-only RDNA3.5 env gate `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` (default
+  off; 1/2 select existing compiled `<128,128,16,2>` / `<128,128,8,2>` MMA,
+  3 dense tile fallback; no new kernels/config rows/model constants;
+  off-path codegen identical). Stage-0 decisive op `kv=33280,nb=512` D128 GQA6
+  q8_0 ≥1.08× both directions; strict same-binary KLD control floor (mean
+  0.000000, max ≤~4.3e-5, top-p 100 %, identical PPL; no wider numeric
+  exception). Next: implementer → reviewer → tester Stage-0; Q6_K forced-MMQ
+  probe is the independent fallback. Mixed-KV harness `run.py --ctk/--ctv`
+  and `--no-bins` committed `3e325e339`.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -105,8 +109,13 @@ Updated **2026-12-19 01:20 IST**.
   `bench/run.py`; no build/CPU-heavy work during measurements; never mention
   upstream PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 01:20 IST — Phase-2/3 runtime audit done; Nanbeige/Inkling leads
+## Compaction block — 2026-12-19 10:14 IST — iter26 Nanbeige D128 attention probe approved; Phase-2/3 audit done
 
+- **iter26 plan approved:** `TUNING-PLAN-iter26.md` env-gated host-only
+  RDNA3.5 dispatch probe `GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3` over compiled
+  `<128,128,16,2>`/`<128,128,8,2>` MMA and dense tile fallback; default off /
+  identical codegen; strict control-floor KLD; Stage-0 ≥1.08×. Implementer →
+  reviewer → tester Stage-0 next; Q6_K forced-MMQ fallback.
 - **Phase 1 done:** `MODEL-ISA-AUDIT-2026-12-19.md` (static only): Groot D256
   GQA8 `<256,256,8,8>` 273/10 spills; Nanbeige q8_0/q5_1 lacks native FA
   template → F16 dequant+vec, D128 GQA6 prefill spills 70/18; Gemma4-26B Q4_0
@@ -135,11 +144,11 @@ Updated **2026-12-19 01:20 IST**.
   `TUNING-VERDICT-iter24.md`, `TUNING-EVIDENCE-iter24.md`;
   `TUNING-PLAN-iter25.md`, `TUNING-VERDICT-iter25.md`,
   `TUNING-EVIDENCE-iter25.md`; stale untracked `TUNING-PLAN-iter23.md`.
-- **Next:** owner/planner rerank after runtime data; likely Stage-0 Nanbeige
-  D128 GQA6 attention spill or direct Q6_K forced-MMQ threshold at ub512;
-  Inkling attention spill/NVFP4 needs prior-art plan; Groot D256 secondary;
-  Gemma26B global D512 closed. Multi-instance serving remains alternate. Suite
-  env `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
+- **Next:** iter26 implementer → reviewer → tester Stage-0 on Nanbeige D128
+  attention (`GGML_CUDA_FA_RDNA35_D128_CFG=0/1/2/3`); fallback Q6_K forced-MMQ
+  threshold at ub512; Inkling attention spill/NVFP4 after; Groot D256
+  secondary; Gemma26B global D512 closed; multi-instance serving alternate.
+  Suite env `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; `check_docs.py` OK.
 
 ## Trees
 
