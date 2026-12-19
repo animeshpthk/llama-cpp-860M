@@ -2744,3 +2744,13 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   draft fit measurement still broken; keep hand-sized393216 for DFlash+vision
   (measured714MiB headroom) or use larger fit target/validate sysfs for
   text-only. No config change.
+
+### 2026-12-19 22:05 — Muse compensated fit targets
+
+- Tested `--fit-target 1024` (base/vision) and `2309=512+DFlashfile` (draft/
+  both), np1 no user -c: all four loaded health200; fitted ctx/headroom:
+  base844544/912MiB; vision629248/932MiB; draft695040/109MiB; both480000/
+  127MiB. Logs `$BENCH_ROOT/results/runs/muse-fit-*-t*`, doc updated.
+- Target1024 works for base/vision (fit optimistic ~90-115MiB vs target).
+  Target2309 only covers draft file, not ~528MiB draft context/compute; use
+  fit-target~2837 (=512+total draft cost2325) for DFlash to target512.

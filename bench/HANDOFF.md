@@ -211,8 +211,12 @@ a llama-swap-routed catalogue:
   ctx903936 but OOM at compute allocation; vision-only fit picked ctx688896,
   loaded with actual headroom395.5MiB; DFlash arms ignored draft due
   `ctx_other` and OOM (draft-only at903936; both at688896). Keep 393216
-  hand-sized for vision+DFlash; raise target/validate sysfs. Role split:
-  Muse master/vision/long, Qwen
+  hand-sized for vision+DFlash; raise target/validate sysfs. **Follow-up
+  2026-12-19:** target1024 base→ctx844544 (actual headroom912MiB), vision→
+  ctx629248 (932MiB), both load; target2309 draft→ctx695040 (headroom109MiB)
+  and both→ctx480000 (127MiB) load but are far short of512 target because
+  DFlash total cost~2325MiB > file1797; use fit-target~2837 for DFlash to
+  target512. Role split: Muse master/vision/long, Qwen
   technical specialist, Gemma 4×128K parallel breadth workers. Cannot co-reside
   with Glimmer/Gemma. **Active Qwen profiles pruned 2026-12-19 to two:**
   `QwenChat` (text-only, CTX183552) and `QwenVision` (mmproj BF16,
