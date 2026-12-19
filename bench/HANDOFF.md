@@ -1,11 +1,11 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 10:20 IST**.
+Updated **2026-12-19 11:10 IST**.
 
 ## Live state
 
-- **Repo:** `main` pushed through `6ea26a4c8` (Phase-2/3 audit + iter26 plan);
-  revised iter26 re-batching-floor gate committed on top. Local `upstream/master` tracking is stale; fetched
+- **Repo:** `main` pushed through `6566a051c` (iter26 floor-selection contract);
+  reviewer verdict/plan erratum committed on top. Local `upstream/master` tracking is stale; fetched
   actual upstream master is `c000059b`. Untracked planner artifact: stale
   `bench/results/TUNING-PLAN-iter23.md` (q4, ignore unless revisiting q4).
 - **Current baseline build:** `build-igpu/bin` from
@@ -98,7 +98,11 @@ Updated **2026-12-19 10:20 IST**.
   full-vocab re-batching floor (mean KLD ≤0.0114, top-p ≥97.5 %, PPL relative
   drift ≤1.06 % with no systematic sign, full stats reported; strict control
   floor only for gate-off determinism). Next: iter26 implementer → reviewer →
-  tester Stage-0; Q6_K forced-MMQ probe is the independent fallback. Mixed-KV harness `run.py --ctk/--ctv`
+  tester Stage-0; Q6_K forced-MMQ probe is the independent fallback. Reviewer
+  verdict (2026-12-19) is **revise**: production diff conforms, but targeted
+  eval fixture nb=8 was ineligible (fixed to nb=32 in plan/worktree) and the
+  static exact-cmp script needs normalized rerun; implementer reworking, then
+  re-review before tester Stage-0. Mixed-KV harness `run.py --ctk/--ctv`
   and `--no-bins` committed `3e325e339`.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;

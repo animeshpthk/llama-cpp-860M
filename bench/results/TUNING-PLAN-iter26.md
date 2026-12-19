@@ -257,14 +257,19 @@ lose and the hypothesis is falsified.
     metadata (VGPR/SGPR/spills/private/LDS/instr/WMMA) to baseline; no
     always-on runtime branch inside a kernel. Verify gate=0 does not alter
     codegen by comparing the relevant `fattn-mma-f16-instance-*` and
-    `fattn-tile-instance-*` object metadata/hashes where practical, and check
-    that no new device functions/symbols were added.
+    `fattn-tile-instance-*` object metadata and normalized disassembly
+    (ignoring build-path/`__hip_cuid` symbol names and printed address lines):
+    require zero executable-instruction differences for all target kernels and
+    no added/removed device functions/symbols. Any raw-object hash difference
+    must be explained by path/`__hip_cuid` only, not codegen.
 - **Test-only Stage-0 fixture (explicitly removable):**
   `tests/test-backend-ops/attention.cpp`: add a unique D128 GQA-6 perf/eval
   registration if the baseline suite lacks one:
-  - eval siblings: `hsk=128, hsv=128, nh=8, nr23={6,1}, kv=512, nb=8, mask=1,
+  - eval siblings: `hsk=128, hsv=128, nh=8, nr23={6,1}, kv=512, nb=32, mask=1,
     sinks=0, max_bias=0, logit_softcap=0, prec=f32, type_K/type_V = f16/f16
-    and q8_0/q8_0` (view/mask/small-nb coverage);
+    and q8_0/q8_0` (view/mask/eligible-Q coverage; `Q->ne[1]=32 > 32/ncols2=16`
+    is required so arms 1/2/3 actually enter the gate; a `nb=8` sibling is
+    ineligible and must not be used as the targeted evidence);
   - perf cases: the same shape with `kv=33280, nb=512` for `f16/f16` and
     `q8_0/q8_0` (unique `kv=33280,nb=512` is a contiguous literal on the
     printed vars line; confirm the exact printed row in the probe binary
@@ -359,15 +364,17 @@ or tester only if a smoke is needed).**
   `NO_DEVICE_CODE` / fallback / new unsupported case. Baseline reference is
   4715/4715 on `98ab422e0` (current baseline; probe may include new fixture
   cases so record equal arm counts).
-- Targeted D128 GQA-6 eval cases (new `kv=512,nb=8` fixture plus existing
-  `hsk=128,hsv=128` cases): use
+- Targeted D128 GQA-6 eval cases (new eligible `kv=512,nb=32` fixture plus
+  existing `hsk=128,hsv=128` cases): use
   `bench/run.py op iter26-fa-test-<gate> "$B/test-backend-ops"
   FLASH_ATTN_EXT --test --dev ROCm0 --env
   GGML_CUDA_FA_RDNA35_D128_CFG=<g> --case
-  "hsk=128,hsv=128,nh=8,nr23=.6,1.,kv=512,nb=8"` (verify the exact unique
+  "hsk=128,hsv=128,nh=8,nr23=.6,1.,kv=512,nb=32"` (verify the exact unique
   filter against the printed case list; run each gate 0–3 and the f16/f16 and
-  q8_0/q8_0 eval siblings). Also confirm an ineligible shape (e.g. existing
-  D256 or softcap/indexed-bias case) is unchanged under gate=1/2/3.
+  q8_0/q8_0 eval siblings). The fixture must have `Q->ne[1] > 32/ncols2` (for
+  GQA6, `nb > 16`); `nb=8` is ineligible and does not exercise the gate. Also
+  confirm an ineligible shape (e.g. existing D256 or softcap/indexed-bias
+  case) is unchanged under gate=1/2/3.
 - If any arm fails correctness or falls back, stop that arm; do not measure it.
 
 **Tier 2 — decisive single-op perf (tester, same binary; stop gate).**
@@ -533,8 +540,8 @@ Per `bench/docs/TUNING-ROLES.md` §“What counts as an accept” and `AGENTS.md
 
 1. **Correctness (hard):** full `FLASH_ATTN_EXT --test --dev ROCm0` passes
    with identical counts on gate 0 and the winning gate (and all measured arms
-   where run); targeted D128 GQA6 eval cases (f16/f16 and q8_0/q8_0, view,
-   mask, small `nb`) pass; no trap/`NO_DEVICE_CODE`/fallback/new unsupported
+   where run); targeted eligible D128 GQA6 eval cases (`Q->ne[1] > 32/ncols2`,
+   f16/f16 and q8_0/q8_0, view, mask) pass; no trap/`NO_DEVICE_CODE`/fallback/new unsupported
    case; ineligible shapes unchanged.
 2. **Quality (hard; use the correct floor per change class):**
    - **Binary control floor — gate-off vs gate-off determinism and any

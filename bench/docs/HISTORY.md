@@ -2266,3 +2266,20 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   or changed math rejected regardless. Lighter floor is bounded by the
   measured `-ub` 128-vs-512 values (mean KLD ≤0.0114, top-p ≥97.5 %, PPL
   relative drift ≤1.06 %), not an arbitrary intermediate tolerance.
+
+## 2026-12-19 11:10 — iter26 implement + review: verdict revise, fixture/cmp rework
+
+- Implementer built the iter26 host-only gate in `llama-iter26` (fattn.cu +106,
+  test fixture +10): canonical build rc0, 172 objects same names, full
+  FLASH_ATTN_EXT --test 4717/4717 gates 0/1/2/3, static target metadata equal.
+- Reviewer verdict **revise** (`bench/results/TUNING-VERDICT-iter26.md`):
+  production dispatch conforms (no code defect), but (1) the new targeted
+  D128 GQA6 eval fixture used `nb=8`, below the gate's `Q > 32/ncols2 = 16`
+  threshold, so it did not exercise arms 1/2/3; (2) the exact-cmp static
+  script compared raw disassembly lines and unstripped `__hip_cuid` symbols,
+  producing unexplained `len-diff`/symbol-set mismatch despite metadata/counter
+  equality. Plan Tier 0/Tier 1 erratum: eligible `kv=512,nb=32` fixture and
+  normalized disassembly/symbol comparison requiring zero executable diffs.
+- Implementer follow-up launched to fix fixture and redo normalized static
+  comparison, rebuild, and rerun targeted gates 0-3 + full --test; no Stage-0
+  GPU timing until re-review accepts.
