@@ -2489,3 +2489,28 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   trees, and traps including Stage-0-not-sufficient and op case regex/literal
   constraints. Next moves: bounded Muse/Gemma bring-up when files available;
   no Nanbeige work; Cascade only when GGUF exists.
+
+## 2026-12-19 19:15 — model files/config clean-up: Muse+Gemma added, Nanbeige/Groot deleted
+
+- Owner supplied Muse Glimmer 1.5 files under `/var/home/fine/gitclones/llama.cpp/models/`:
+  `Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` (~15.69GB Unsloth INT4 QAT),
+  `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (~1.66GB QAT vision projector),
+  `dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (~1.88GB DFlash-2 drafter);
+  Gemma4-26B-A4B-Q4_K_XL/mmproj plus `mtp-gemma-4-26B-A4B-it.gguf` (~241MB).
+- Deleted `Nanbeige4.3-3B-Q6_K.gguf` and `Groot-19B-A3B-Q4_K_M.gguf`.
+- llama-swap config (`/home/fine/llama-swap/config/config.yaml`): removed
+  GrootChat (no Nanbeige entry existed); added MuseChat with Q4_K_XL + Q4
+  mmproj + draft-dflash2 Q4_K_M n_max7, CTX131072, batch2048/ub512, q8_0 KV,
+  cache_ram1024, checkpoints8, temp1.0/top_p0.95/top_k64, reasoning xhigh,
+  slot MuseChat.slot; GemmaChat gained MTP draft path + draft-mtp N_MAX4.
+  Wrapper OPTIMIZED_BIN updated to current baseline
+  `build-igpu/bin/llama-server` (98ab422e0); YAML/wrapper checked; llama-swap
+  restarted and `/v1/models` lists MuseChat without GrootChat/Nanbeige.
+- opencode global config `/home/fine/.config/opencode/opencode.json`: added
+  MuseChat (default local model, ctx131072/out32768, text+image, low/medium/
+  high/xhigh variants), removed GrootChat.
+- Checklist: Muse bringup ongoing; added gemma-26b-swarm-serving high;
+  removed native-q5-1-fa-vec and groot-bf16-decode items. Backups under
+  `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.before-20261219`.
+  Next: quick smoke pp2048@d0 and tg128@d16K for Muse/Gemma configs (base
+  llama-bench then server/draft/mmproj load smoke); no full matrix yet.

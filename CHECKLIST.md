@@ -6,6 +6,15 @@ Scratchpad of open work only. Durable facts live in `bench/docs/HISTORY.md`,
 `bench/HANDOFF.md`, `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 Delete items when done; edit via the `checklist_*` tools.
 
+## Active
+
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
+      area: model-experiments · id: muse-glimmer-15-bringup
+      Files now present in /var/home/fine/gitclones/llama.cpp/models: Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf (~15.69GB), mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf (~1.66GB), dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf (~1.88GB); Gemma4-26B-A4B-QAT-Q4_K_XL.gguf, Gemma4-26B-A4B-mmproj-BF16.gguf, mtp-gemma-4-26B-A4B-it.gguf (~241MB).
+      llama-swap config updated 2026-12-19 evening: MuseChat added (Q4_K_XL + Q4 mmproj + draft-dflash2 Q4_K_M n_max7, CTX131072, batch2048/ub512, q8_0 KV, temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot MuseChat.slot); GemmaChat MTP enabled (draft-mtp n_max4 + mtp-gemma-26B); GrootChat removed; wrapper OPTIMIZED_BIN now baseline build-igpu/bin/llama-server (98ab422e0). opencode global config adds MuseChat as default local model and removes GrootChat. Nanbeige/Groot model files deleted.
+      Next: quick smoke pp2048@d0 and tg128@16K for MuseChat and GemmaChat configs (base llama-bench first, then optionally server/draft/mmproj smoke); verify GTT, load, speed and draft acceptance; measure Gemma26B A4B swarm np scaling later. Watch 22.35GiB GTT: Muse Q4 weights14.61GiB + Q4 mmproj1.55 + dflash1.75 + q8 KV; 128K tight.
+      refs: `bench/HANDOFF.md`
+
 ## Waiting on external review
 
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Streaming perplexity upstream PR #34900 — open for review (no comments without owner approval)**
@@ -72,14 +81,6 @@ Delete items when done; edit via the `checklist_*` tools.
       area: upstreamables · id: decode-tile-followup
       Ask #32741 author and re-measure after #31234; do not open over #32741 (author's PR).
       refs: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Groot BF16 KV: trace decode conversion cost**
-      area: groot-decode · id: groot-bf16-kv-decode-trace
-      PARKED: owner catalogue likely deletes Groot; do not spend trace/plan work unless retained. Original model-specific diagnostic remains unrun.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/TUNING-EVIDENCE-iter27.md`, `bench/HANDOFF.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Native q5_1 FA vec/template pair (avoid whole-cache F16 fallback)**
-      area: nanbeige-decode · id: native-q5-1-fa-vec
-      PARKED after iter28: GQA6 vec probe failed e2e (d16K -1.16% paired; new kernel +5.39% slower in real trace despite Stage0 passing). Owner catalogue likely deletes Nanbeige; do not pursue q5_1 pair unless Nanbeige is retained. If retained, it is the only remaining Nanbeige decode lever (bench.results/TUNING-EVIDENCE-iter28.md).
-      refs: `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual override; keep experimental, gate default off**
       area: multimodal · id: bf16-native-encoder
       Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`, series, manifest, or upstream.
@@ -107,12 +108,10 @@ Delete items when done; edit via the `checklist_*` tools.
       Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace time; generic dequant fallback exists but is slower.
       Next action: prior-art check + canonical Stage-0 `MUL_MAT_ID` NVFP4 probe of current kernel vs alternative tile/config/unpack variants (exact same arithmetic, env gate default off); gate_up [2304,2304,128] and down [1152,2304,128]; do not assume a large win.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
-      area: model-experiments · id: muse-glimmer-15-bringup
-      Owner candidate for quality/master role: ~29.6B total incl 1.8B vision encoder, 52 layers [L,L,L,G] SWA2048/global, GQA32/2, gated attention, 1M context; AA Index 34 (vs Qwen4 25 / Inkling 20), strong agentic/vision/video, output tokens/task 66.2K vs Qwen4 205.1K/Inkling 151.8K; text+image+video input.
-      Baseline c000059b already supports LLM_ARCH_MUSE_GLIMMER (src/models/muse-glimmer.cpp, conversion/muse_glimmer.py); SWA cache only n_swa cells for 39 local layers, global13 full. Estimated Q4-class weights ~16-18GB + mmproj ~2-4GB; leaves little GTT, so llama-swap time-slicing with Gemma/Qwen rather than co-residency; 1M context likely >22GiB unless low KV/quant.
-      No Muse GGUF is present under /var/home/fine/gitclones/llama.cpp/models. Next action when actual Q4-class GGUF+mmproj is available: size/header/quant check, GTT base/peak at contexts, baseline b abs pp2048/tg128 d0/16K/64K/128K + trace verify ~5 t/s single-stream and Mamba? (Muse is dense); test multi-stream server np scaling. Do not optimize before measured.
-      Catalogue role: Glimmer master/planner/reviewer (slow, high quality/vision); Gemma26B A4B swarm; Qwen4 fast generalist; Nanbeige/Groot likely deleted; Mistral5 Nano streaming impractical; Cascade watchlist.
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
+      area: model-experiments · id: gemma-26b-swarm-serving
+      Config GemmaChat now uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
+      Next after Muse smoke: pp2048@d0 and tg128@16K base smoke; then llama-server np1/np4/np8 batch scaling + draft acceptance/MTP impact; verify GTT headroom and time-sliced llama-swap with Muse (no co-residency).
       refs: `bench/HANDOFF.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
