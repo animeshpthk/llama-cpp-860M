@@ -13,19 +13,21 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **Muse runtime profile: DFlash pipeline breakdown**
-  - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-dflash`
+- [ ] **Sweep Q4_0 mul_mat_q ubatch/grid-X**
+  - **Priority:** `medium` · **Area:** `gemma4-prefill` · **ID:** `q4-mulmat-ubatch`
 
-  <details><summary>2 notes · 3 refs</summary>
+  <details><summary>2 notes · 5 refs</summary>
 
   **Notes**
-  - Depth profile baseline (MUSE-PROFILE-2026-12-19.md): decode d0/d16K/d64K 5.34/5.25/5.00 t/s log; matvec 179.4 ms/tok flat (98.2→91.3%, ~83 GB/s on 14.92 GB/tok), flash tile 0.73→4.86→14.37 ms/tok (0.4→2.6→7.3%; global 13 layers 3.12→12.63 ms/tok, SWA 1.6 flat), quantize_q8_1 0.39 ms/tok (0.2%).
-  - Profile DFlash2 pipeline at shallow and 384K via tester/run.py: draft-block decode vs target verify vs feature injection vs DFlash2 lattice readback/host sync, plus cache/slot restore behavior; only pursue cache/pipeline change if material against Stage-0 + real trace/e2e + KLD.
+  - Test n_tokens 256/512/1024/2048 vs ~5.8 TF roof; only propose a generic exact config/scheduling fix.
+  - Next target after iter30 Muse DFlash profile no-go (MUSE-DFLASH-PIPELINE-2026-12-20.md): DFlash decode target verify dominates 84-87%, draft 11-14% no exact >=40% removal; shallow prefill Q4_K MMQ is 89.8% at d0 / 61.4% at d64K in MUSE-PROFILE.
 
   **Refs**
-  - `bench/results/MUSE-ISA-2026-12-19.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
   - `bench/results/MUSE-PROFILE-2026-12-19.md`
-  - `bench/HANDOFF.md`
+  - `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`
+  - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
+  - `bench/docs/ROOFLINE.md`
 
   </details>
 
@@ -240,21 +242,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   </details>
 
 ## Backlog
-
-- [ ] **Sweep Q4_0 mul_mat_q ubatch/grid-X**
-  - **Priority:** `medium` · **Area:** `gemma4-prefill` · **ID:** `q4-mulmat-ubatch`
-
-  <details><summary>1 note · 3 refs</summary>
-
-  **Notes**
-  - Test n_tokens 256/512/1024/2048 vs ~5.8 TF roof; only propose a generic exact config/scheduling fix.
-
-  **Refs**
-  - `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`
-  - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
-  - `bench/docs/ROOFLINE.md`
-
-  </details>
 
 - [ ] **Gate-on KLD table for current 6-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`

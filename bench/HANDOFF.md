@@ -1,13 +1,14 @@
 # HANDOFF — current state
 
-Updated **2026-12-20 00:50 IST** after iter29 Stage-0 reject (compaction-ready).
+Updated **2026-12-20 04:35 IST** after iter30 Muse DFlash pipeline/slot
+profile (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through `582694eb0`; iter29 probe docs commit on top
-  (pushed same session). Clean except untracked stale
-  `bench/results/TUNING-PLAN-iter23.md` and stray `master.pid`. Local
-  `upstream/master` is still **`075e6c75d9`** (2026-12-19).
+- **Repo:** `main` pushed through iter30 docs/harness commit (on top of
+  `7b39dfe8c`; iter30 plan/evidence/result and `bench/run.py`/
+  `server_profile.py`/README changes pushed same session). No stale untracked
+  files. Local `upstream/master` is still **`075e6c75d9`** (2026-12-19).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -48,9 +49,10 @@ Updated **2026-12-20 00:50 IST** after iter29 Stage-0 reject (compaction-ready).
       max **0.000038**, top-p 100%, PPL identical; base logits file sha
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
 - **No GPU job or code-tuning iteration is active.** No probe worktree has been
-  left behind (iter26/27/28/29 worktrees/branches deleted; raw runs retained).
-  Active checklist item is next planning work `muse-profile-dflash` (ongoing/
-  high; no GPU job started).
+  left behind (iter26/27/28/29/30 worktrees/branches deleted; raw runs retained).
+  Active checklist item is next planning work `q4-mulmat-ubatch` (ongoing/
+  medium; no GPU job started). `muse-profile-dflash` completed 2026-12-20
+  with no production cache/pipeline patch (see below).
   Active llama-swap models: `MuseChat`, `GemmaChat`, `GemmaE4BChat`,
   `QwenChat`, `QwenVision` (5). Model dir cleaned ~97GB→~78GB (Inkling,
   Qwen DFlash2, E4B dspark, stories15M deleted; GemmaE4BDspark profile
@@ -144,8 +146,47 @@ Updated **2026-12-20 00:50 IST** after iter29 Stage-0 reject (compaction-ready).
   pre-registered ≥1.08× faster Stage-0 bar (best 8.5% slower); stop before
   KLD/PPL/e2e. Worktree/branch deleted; baseline `d830ee1d3`/binaries
   unchanged. D128 GQA16 prefill attention width/tile/spill hypothesis is
-  falsified; do not reopen without a new mechanism. Next: `muse-profile-dflash`
-  high; shallow `q4-mulmat-ubatch` medium.
+  falsified; do not reopen without a new mechanism. Next: `q4-mulmat-ubatch`
+  medium; `muse-profile-dflash` completed 2026-12-20 below.
+- **Muse DFlash2 pipeline + slot profile COMPLETE — no cache/pipeline patch
+  (2026-12-20):** `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter30.md`, probe diff
+  `/tmp/opencode/iter30.diff`, raw runs `$BENCH_ROOT/results/runs/iter30-*`.
+  Temporary default-off host probe `LLAMA_DFLASH_PROFILE` in worktree
+  `llama-iter30`/branch `iter30-dflash-profile` at `d830ee1d3`; static
+  174/174 common, 164/164 device metadata/combined `.text` after path-map,
+  non-path disasm diffs0. Tier0 Gemma KLD floor (mean-0.000000/max0.000038/
+  top-p100%/PPL2409.2726), E4B ctx4096 ub1 PPL45.9449 both, greedy digest
+  identical, invalid-env warn once; harness added `--spec-profile`/
+  `--slot-cycle`/`--depth-prompt`/TCP-relay `--trace`. Shallow interleaved
+  DFlash15 **10.50/10.27 t/s**, D7 9.30/9.38, no-draft4.56/4.56. Steady probe
+  generation shares D15 target verify **84.2%**, draft **13.8%** (submit/sync
+  20.5/434.7 ms), residual1.8%; D7 85.3/13.0/1.6%. Shallow trace reconciles
+  composition: target prompt ~2.55 s vs injection ~29 ms (~1%; async probe
+  raw `prompt_feat`2478 ms absorbs pending target prefill); decode per round
+  target~312 ms, injection~3.6 ms, draft~49 ms (36 Q4_K incl shared lm-head
+  ~14.6 ms/30%); lattice425,984 B/round, walk~0.005 ms; draft sync bracket is
+  draft GPU compute wait. No-draft trace control 32×180.1 ms token windows.
+  Shallow D15/no-draft slots **55/55** each (replay cache_n257 vs live183,
+  total262, identical digest/counters, bad400 healthy, GTT growth0).
+  Deep d64K (`--depth-prompt 65504`, actual **65503** in ±131 band): fill
+  **804,957 ms =81.37 t/s** (13.4 min); corpus acceptance **39/321=12.15%**
+  (not comparable to shallow chat; no paired deep no-draft run); measured
+  decode predicted64/11.313 s; steady slot replay prompt5+cache65498=65503,
+  prompt_ms657 vs805 s no refill, digest/counters identical, validation26/26,
+  file **727.9 MB** (3 checkpoints+draft), save333.8/erase94.7/restore208.1 ms.
+  Deep steady generation shares target87.2%, draft10.9%, residual1.8%
+  (measured first request target82.9/draft14.7 incl ~563 ms one-time draft
+  setup). Deep GTT peak **22,845.4/22,888.2 MiB** (headroom **42.7 MiB**;
+  tail1,779.1 MiB) — capacity caution, no slot growth/OOM. **Verdict no
+  patch:** target dominates; draft only≥10% stage but no generic exact≥50%
+  removal (lm-head~30% needed by selector, 5 Q4_K layers~53%); injection/
+  readback sub-1%; slots fast/correct; #30196 sync not material, #33379
+  residual<5%, #34109 adaptive length separate untested policy follow-up
+  (deep corpus low acceptance), #33537 reserve not evidenced (draft shares
+  parent compute buffers; device feature #35226 active). 384K unmeasured.
+  Probe worktree/branch/dist deleted; baseline unchanged; next target
+  `q4-mulmat-ubatch` medium (no GPU job started).
 
 ## Model-catalogue direction (owner, 2026-12-19)
 
@@ -342,17 +383,16 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-profile-dflash` (high) — next work item, no GPU
-  job started yet; profile Muse DFlash2 draft decode / target verify / feature
-  injection / lattice readback + slot restore. `muse-prefill-attn-plan`
-  finished **rejected at Stage-0** on 2026-12-20 (all width/decomposition and
-  direct q8 tile arms 5–125% slower at q8_0 d64K; see result doc).
-- **Backlog high:** none beyond the active `muse-profile-dflash`.
-- **Backlog medium:** `q4-mulmat-ubatch` (next shallow prefill probe:
-  Q4_K MMQ scheduling/L2; not spills), `qwen-config-smoke`
-  (QwenChat183552/QwenVision98304), `muse-image-384k-smoke`,
-  `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (other D256 model
-  classes, not Muse D128), `gate-on-kld-table`, `next-igpu-release`
+- **Active/ongoing:** `q4-mulmat-ubatch` (medium) — next shallow prefill probe,
+  no GPU job started (Q4_K/Q4_0 MMQ scheduling/L2, generic exact config/
+  scheduling; Muse shallow prefill Q4_K MMQ 89.8% and flat18.1 s at d0-d64K;
+  not spills). `muse-profile-dflash` completed 2026-12-20 with **no patch**
+  (shallow+64K DFlash stages/slots; see result doc).
+- **Backlog high:** none.
+- **Backlog medium:** `qwen-config-smoke` (QwenChat183552/QwenVision98304),
+  `muse-image-384k-smoke` (also deep64K+vision+DFlash GTT peak headroom42.7
+  MiB caution), `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (other
+  D256 model classes, not Muse D128), `gate-on-kld-table`, `next-igpu-release`
   (baseline now upstream075e/6 patches), `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
@@ -367,6 +407,25 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Muse DFlash2 pipeline/slot profile — NO PATCH** (`MUSE-DFLASH-PIPELINE-
+  2026-12-20.md`, `TUNING-EVIDENCE-iter30.md`): shallow DFlash15 10.50/10.27,
+  D7 9.30/9.38, no-draft4.56/4.56 t/s. Steady generation shares D15 target
+  verify84.2%, draft13.8%, residual1.8% (D7 85.3/13.0/1.6); whole-request
+  draft~8%. Trace: target prompt~2.55 s vs injection~29 ms; async probe
+  raw prompt_feat2479 ms absorbs pending target prefill (not injection).
+  Decode per round target~312 ms, injection~3.6 ms, draft~49 ms (36 Q4_K
+  incl shared lm-head~14.6 ms/30%, 11 conv/selector, 5 attention); lattice
+  425,984 B/round, walk~0.005 ms; draft sync is GPU draft wait. Shallow D15
+  and no-draft slots 55/55 each (replay cache_n257 vs live183, total262,
+  identical digest/counters, bad400 healthy, GTT growth0). Deep d64K actual
+  prompt65503 (band±131), fill804.96 s=81.37 t/s, acceptance39/321=12.15%
+  corpus; measured decode11.313 s; steady replay prompt5+cache65498 no
+  refill657 ms vs805 s, counters/digest identical, 26/26 checks, file727.9
+  MB, save334/erase95/restore208 ms; steady generation target87.2%, draft
+  10.9%, residual1.8%. Deep GTT peak22,845.4 MiB headroom42.7 MiB (tail
+  1,779.1 MiB), no OOM/slot growth. No exact≥50% draft-block removal;
+  target dominates; slots correct/fast; no ≥100 MB capacity return shown;
+  do not reopen DFlash kernels/cache without new mechanism/measured share.
 - **Muse prefill attention probe — REJECTED at Stage-0** (`MUSE-PREFILL-ATTN-
   2026-12-20.md`, `TUNING-EVIDENCE-iter29.md`): host-gated existing D128
   kernels, D128 GQA16 Q=512 (nb512, `nh=2,nr23=[16,1]`), q8_0/q8_0
@@ -457,7 +516,8 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-1. **No active GPU job or tuning iteration; baseline is ready.** Rebased
+1. **No active GPU job or tuning iteration; baseline is ready; next active
+   target is `q4-mulmat-ubatch` (medium).** Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
@@ -496,15 +556,41 @@ a llama-swap-routed catalogue:
    150,864 us → 16×4 163,620 (+8.5%), 32×2 186,353 (+23.5%), q8 tile 339,669
    (+125.1%), 8×4 216,040 (+43.2%); F16 consistent. Stop before KLD/e2e; no
    patch. **Spills/width not the D128 GQA16 prefill lever; do not reopen
-   without new mechanism.** Next high `muse-profile-dflash`; next shallow
-   `q4-mulmat-ubatch`. Candidate worktree/branch deleted; baseline unchanged.
-5. **Pending ops smokes (small, after/alongside focus):** QwenChat new
+   without new mechanism.** Candidate worktree/branch deleted; baseline
+   unchanged.
+5. **Muse DFlash2 pipeline/slot profile DONE — NO PATCH (2026-12-20):**
+   `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
+   `TUNING-EVIDENCE-iter30.md`, `TUNING-PLAN-iter30.md`,
+   `TUNING-VERDICT-iter30.md`, diff `/tmp/opencode/iter30.diff`, raw runs
+   `$BENCH_ROOT/results/runs/iter30-*`. Host-only default-off
+   `LLAMA_DFLASH_PROFILE` probe at `d830ee1d3`, static 164/164 device proof;
+   Tier0 KLD floor/PPL/greedy identity/invalid env passed. Shallow
+   interleaved DFlash15 10.50/10.27 t/s, D7 9.30/9.38, no-draft4.56/4.56.
+   Steady generation shares D15 target verify84.2%, draft13.8%, residual1.8%
+   (D7 85.3/13.0/1.6); trace target prompt~2.55 s vs injection~29 ms, decode
+   per round target~312 ms/injection~3.6 ms/draft~49 ms (shared lm-head~30%,
+   5 draft Q4_K layers~53%); lattice425,984 B/round, walk~0.005 ms, draft
+   sync is draft GPU wait. Async caveat: raw probe prompt_feat2479 ms absorbs
+   pending target prefill. Shallow D15 and no-draft slots 55/55 each (replay
+   cache_n257 vs live183, total262, identical digest/counters, bad400, GTT
+   growth0). Deep d64K actual prompt65503 (band±131) fill804.96 s=81.37 t/s,
+   acceptance39/321=12.15% corpus (not comparable shallow); steady slot
+   replay prompt5+cache65498 no refill657 ms vs805 s, digest/counters
+   identical,26/26 checks, file727.9 MB, save334/erase95/restore208 ms;
+   steady generation target87.2%/draft10.9%/residual1.8%; GTT peak22,845.4
+   MiB headroom42.7 MiB (tail1,779.1 MiB), no slot growth. No exact≥50%
+   draft-block removal; target dominates; slots correct/fast; no ≥100 MB
+   capacity return shown; prior art #30196/#33379 not material, #34109
+   adaptive length separate untested policy, #33537 not evidenced. No
+   production patch; 384K unmeasured; probe worktree/branch deleted; next
+   active `q4-mulmat-ubatch` medium (no GPU job started).
+6. **Pending ops smokes (small, after/alongside focus):** QwenChat new
    `CTX=183552` sysfs load smoke; QwenVision `CTX=98304`/UB256 smoke; Muse
    image request at `CTX=393216` (Q4 mmproj + DFlash15 +
    IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap orchestration/time-slicing via
    disk KV slots; optional audio E4B longer take; Qwen MTP remains
    untested/not enabled (fit with mmproj+MTP only ~79K and tight).
-6. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
+7. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
    Q4 mmproj, DFlash15, CTX393216, roundtrip; DFlash 2.32× real-chat,
    vision smoke pass); Qwen technical/programming specialist (IQ4_XS + Q8_0
    engram; active profiles only `QwenChat` CTX183552 text and `QwenVision`
@@ -516,9 +602,11 @@ a llama-swap-routed catalogue:
    31.68 vs23.89, np4 51.11 vs44.53, np8 66.44 vs51.11 t/s); E4B only
    audio/lightweight (GemmaE4BChat, audio pass; dspark removed). Backups
    `/tmp/opencode/{config.yaml,opencode.json}.before-{qwen-shrink,qwen-chat-fitctx,model-cleanup}-20261219`.
-7. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
+8. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
    1.20GiB), no context warning; Muse 384K vision+DFlash peak22174MiB
-   headroom714MiB (833MiB tail). Muse fit target512 over-optimistic: base
+   headroom714MiB (833MiB tail); deep d64K + vision+DFlash actual prompt
+   peak22,845.4/22,888.2MiB (headroom42.7MiB peak, tail1,779.1MiB) — caution
+   for long-prompt serving. Muse fit target512 over-optimistic: base
    903936 OOMs compute, vision-only 688896 loads headroom395MiB, DFlash arms
    ignore draft (ctx_other) and OOM. Compensated: target1024 base844544
    headroom912MiB, vision629248 headroom932MiB; DFlash target2309 (512+file
@@ -526,19 +614,20 @@ a llama-swap-routed catalogue:
    (512+total draft cost2325) to aim512. Qwen main fit ctx183552 target512;
    mmproj+MTP fit auto np4 picks78848 headroom289MiB; use larger target/verify
    sysfs. Qwen/Gemma model refs see docs under `bench/results/`.
-8. **Release/upstream:** `next-igpu-release` still open; published tag stale
+9. **Release/upstream:** `next-igpu-release` still open; published tag stale
    9-patch `igpu-20261217`; PR #34900 open (no mutations without owner);
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-9. **Key artifacts:** `bench/results/MUSE-PREFILL-ATTN-2026-12-20.md`,
-   `bench/results/{MUSE-PROFILE,MUSE-ISA,CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,
-   DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
-   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter29.md`,
+10. **Key artifacts:** `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
+   `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
+   CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,
+   GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
+   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30}.md`,
    `bench/server_prompts.json`, raw runs
-   `$BENCH_ROOT/results/runs/{iter29-*,muse-prof-*,smoke-*,baseline075e-*,
-   gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
-   `/tmp/opencode/{iter29*,draft-benefit,fit-probe,muse-fit,smoke,
+   `$BENCH_ROOT/results/runs/{iter30-*,iter29-*,muse-prof-*,smoke-*,
+   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
+   `/tmp/opencode/{iter30*,iter29*,draft-benefit,fit-probe,muse-fit,smoke,
    muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
@@ -576,6 +665,14 @@ a llama-swap-routed catalogue:
   selection. Off-path existing device object metadata/disassembly must be
   compared with controlled path remap; path/no_device_code string differences
   are not codegen.
+- DFlash host probe raw `srv_prompt_feat_ms`/`srv_decode_feat_ms` are async
+  brackets: prompt batches with no output are not synchronized, so a following
+  draft-context call can absorb pending target prefill/sync wait (iter30:
+  raw feat2479 ms vs trace injection~29 ms and target prompt~2.55 s). Reconcile
+  raw stage timers with `--trace`/source before calling feat injection cost.
+  Trace reports also include startup/warmup kernels at trace start; exclude
+  them when attributing request windows, and treat traced timings only as
+  kernel-identity/composition evidence.
 - `_fq` + `LLAMA_IDX_K_RAW=1` are the current shipped HIP suite env (old
   published `cfg1215r5`/`igpu-20261217` record had the since-dropped sparse-quant
   gate; do not reuse it as gate-on evidence).

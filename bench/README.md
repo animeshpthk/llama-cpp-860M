@@ -41,6 +41,10 @@ bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shar
                                     # --prompts-file F --chat --chat-template-file P (real prompts via chat template)
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
+                                    # --spec-profile: parse lv4 spec stats + DFLASH_PROFILE probe lines
+                                    # --slot-dir DIR / --slot-cycle NAME: slot save/erase/restore cycle test
+                                    # --depth-prompt N [--prompt-source F]: deterministic prompt sized to N tokens
+                                    # --trace [--allow-deep-trace]: rocprofv3 server kernel trace (shallow only)
 ```
 
 `server` runs a private `llama-server` on a free loopback port (`-np N`,
@@ -61,7 +65,122 @@ By default prompts are deterministic rotated `SERVER_WORDS` prose on raw
 as a user message to `/v1/chat/completions` with `--jinja` (add
 `--chat-template-file P` when a model needs an external template, e.g. Gemma).
 Those flags alter timing/acceptance conditions, so compare only runs with the
-same prompt mode.
+same prompt mode. `--chat` still requires `--prompts-file` (or
+`--depth-prompt`); synthetic raw `/completion` is the unchanged default for
+existing callers.
+
+Server profiling extensions (all optional; existing `summary.tsv` columns are
+unchanged, new artifacts are named in the note; each request row in
+`server-<shape>-<stamp>.jsonl` also records `content_sha256`/`content_len` and
+`message_sha256` for chat or `tokens_sha256` when token ids are returned):
+
+- `--spec-profile` parses `-lv 4` `common_speculative_print_stats` lines,
+  per-request `draft acceptance` lines and the default-off probe's
+  `DFLASH_PROFILE ... key=value ...` lines from the server log into
+  `spec-profile-<shape>-<stamp>.json` (plus request timings from the JSONL).
+  A baseline log with no probe lines records `dflash_profile.present=false`
+  rather than failing (only actual emitted `DFLASH_PROFILE req=...` lines count;
+  warning lines such as `invalid LLAMA_DFLASH_PROFILE=...` are ignored);
+  unprefixed legacy probe lines are also accepted but marked unavailable for
+  stage reconciliation. The final schema uses `srv_*`
+  (server-context timings/counts) and `spec_*` (common/speculative profile)
+  fields; duplicate keys in a line are recorded as a schema-drift warning.
+  Each probe request gets a `stages` block:
+  `prompt_target_ms` (`srv_prompt_target_ms`), `prompt_feat_ms`
+  (`srv_prompt_feat_ms`), `prompt_phase_ms`, `decode_target_ms`,
+  `decode_feat_ms`, `decode_phase_ms`, `draft_ms` (`spec_draft_build_ms +
+  spec_draft_submit_ms + spec_draft_sync_ms + spec_draft_walk_ms`),
+  `accept_ms`, `begin_ms`, `state_ms` (`spec_get_state_ms +
+  spec_set_state_ms`), and
+  `residual_ms = srv_total_ms - (prompt_phase_ms + decode_phase_ms + draft_ms +
+  accept_ms + state_ms + begin_ms)` with `residual_fraction` and a warning when
+  residual is negative or exceeds ±5 % of `srv_total_ms` (also surfaced in
+  `residual_warnings`/`notes`). Overlap/sync notes are included in each stage
+  and as `spec_inject_overlap_note`: `srv_prompt_feat_ms`/`srv_decode_feat_ms`
+  already include `common_speculative_process` (the same region as
+  `spec_process_prep_ms + spec_process_submit_ms`), so `spec_process_*` is
+  never added again; `spec_draft_submit_ms` is async host submission only;
+  `spec_draft_sync_ms` is the `ctx_dft` synchronize/readback bracket (pending
+  draft/injection GPU work + lattice copy, not pure readback); `spec_accept_ms`
+  is a noop for DFlash2 so host acceptance/sampling stays in the residual.
+  Target layer-input extraction bytes are reported as
+  `target_extract_proxy_bytes` from `spec_extract_proxy_bytes`, falling back to
+  `spec_inject_tokens * spec_extract_feature_bpt`, with the source recorded.
+  **Async attribution caveat:** `srv_prompt_feat_ms` / `srv_decode_feat_ms`
+  wrap async `common_speculative_process()` calls; prompt batches without
+  output are not synchronized in `decode()`, so a later draft-context call can
+  absorb pending target work/wait. Iter30's shallow trace found raw prompt
+  `feat` 2479 ms vs actual DFlash injection kernels ~29 ms and target prefill
+  kernels ~2.55 s. Reconcile raw `prompt_target_ms`/`prompt_feat_ms` (and
+  decode) with `--trace`/source timers before treating them as injection cost.
+- `--slot-dir DIR` creates DIR and forwards `--slot-save-path DIR`; with
+  `--slot-cycle NAME` and no `--slot-dir`, the slot directory defaults to
+  `<run dir>/slots` (never a shared llama-swap cache unless you pass that path
+  explicitly). Both modes use `POST /slots/0?action=save|restore|erase`
+  (`{"filename": ...}` body; erase ignores its body), record exact slot
+  requests/responses, latency ms, file bytes/sha and GTT snapshots under
+  `--gtt-trace` in `slot-<NAME>.json`, reject missing/truncated/wrong-header
+  slot files while keeping `/health` ok, and exit nonzero on validation
+  failure.
+  - Shallow (no `--depth-prompt`): pre-erase slot 0, send a seed prompt and a
+    live continuation control, then run two save/erase/restore cycles and
+    replay the continuation after each restore (`id_slot=0`,
+    `cache_prompt=true`), requiring digest/counter equality and total prompt
+    tokens equal.
+  - Deep (`--depth-prompt` + `--slot-cycle`, `--np 1`, and no
+    `--cache-prompt`): no pre-erase, seed or live continuation and **no second
+    prompt fill**; after the measured reps save the already-populated slot 0
+    state, erase, restore, and replay the SAME measured request once with
+    `cache_prompt=true` and `id_slot=0`. Hard checks compare the replay
+    digest/predicted/draft counters to the last measured JSONL row, require
+    equal `prompt_n + cache_n`, `cache_n > 0`, and require replay
+    `prompt_ms < 50 %` of the slowest/full-fill max measured `prompt_ms` so a
+    full refill is rejected; `replay_prompt_ms`/ratio and
+    `cache_n_fraction`/`cache_n_ge_total_minus_one` are recorded (the latter
+    as diagnostics/findings for SWA checkpoint reuse). Bad-file rejection runs
+    after the restore/replay cycle. `--cache-prompt` with
+    `--depth-prompt --slot-cycle` is rejected because it would turn the
+    measured control into a cache-hit request.
+- `--depth-prompt N [--prompt-source FILE]` sizes a deterministic prompt to
+  about N tokens after health using the server's
+  `/v1/chat/completions/input_tokens` (with `--chat`, includes the chat
+  template) or `/tokenize` (raw completion), requiring the actual input tokens
+  (`prompt_n + cache_n`, i.e. `prompt_n` with cache off) inside a declared
+  ±max(16, 0.2 % of N) token band and `prompt_n + cache_n + --tg + 64 <= --ctx`;
+  it refuses an invalid target before launching, records the actual `prompt_n`
+  (and total) in the JSONL and `summary.tsv` note, and writes
+  `depth-prompt-<shape>-<stamp>.json` (source/target/counted/actual/band).
+  Default source is `bench/results/corpus-large.txt` (a JSON array source is
+  joined with blank lines). With `--slot-cycle` deep mode replays the measured
+  request as above; shallow chat continuation uses prompt 1 from
+  `--prompts-file` or `Continue.` for depth prompts.
+- `--trace` wraps the private server in `rocprofv3 --kernel-trace -f csv -o
+  server-trace-<shape>` inside the container runtime. Because the container
+  network namespace is isolated, trace mode makes `llama-server` listen on a
+  unique shared-filesystem Unix socket under `$BENCH_ROOT/results/runs/`
+  named `.i30-<pid>-<stamp>.sock` (path kept <100 bytes; passed as
+  `--host <socket>`, `--port` is ignored for `.sock` by the server) and starts
+  a stdlib host TCP relay on `127.0.0.1:<free port>` that proxies bytes
+  bidirectionally to the Unix socket, so `wait_health`, `http_json`, requests,
+  `--gtt-trace`, `--spec-profile` and `--slot-cycle` use the same `base_url`.
+  The inner server is stopped by its unique `--host <socket>` (never by port)
+  with SIGTERM so `rocprofv3` flushes and exits; the relay is closed and the
+  socket unlinked before/after launch.
+  It then calls `tools/server_profile.py trace` to write
+  `server-trace-<shape>*.csv` and `server-trace-<shape>.txt` (kernel inventory,
+  by-class totals, and `softcap_f32`-delimited marker windows with ordered
+  kernel tables). The report calls out `set_rows` kernels as the target
+  feature-buffer extraction path, but target-vs-draft/injection attribution
+  remains **manual** reconciliation with the `srv_*`/`spec_*` source timers
+  (documented plan deviation) rather than invented from overlapping kernel
+  names. The report includes startup/warmup kernels before the request at
+  trace start and traced timings are perturbed: exclude startup windows when
+  attributing request stages, and never use traced throughput as e2e evidence.
+  It refuses estimated prompt+tg > 16384 tokens (plus template margin)
+  unless `--allow-deep-trace`, and enforces the traced-arm deadline guard
+  `--reps 1` and `--tg <= 32` unless `--allow-deep-trace`; traced throughput is
+  never e2e evidence. `--trace-marker NAME` / `--trace-marker-count N` tune the
+  window marker.
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
@@ -172,6 +291,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
+| `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |

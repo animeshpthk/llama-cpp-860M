@@ -13,7 +13,9 @@
   run.py k      TAG BASE TEST  [--env-base K=V --env-test K=V --ctx N --chunks N]
   run.py ppl    TAG PERPLEXITY [--ctx N --chunks N --ub N --env K=V]  # plain PPL, decode check
   run.py server TAG BIN [--np N --kvu --cache-reuse N --ctx N --pp N --tg N --reps N
-                         --prefix distinct|shared --cache-prompt --env K=V]  # multi-stream
+                         --prefix distinct|shared --cache-prompt --env K=V
+                         --spec-profile --slot-dir DIR --slot-cycle NAME
+                         --depth-prompt N --prompt-source FILE --trace]  # multi-stream
   run.py bundle OUT [BIN_DIR]  [--arch gfx1152]              # self-contained ROCm runtime
 
 Why Python and not shell: the two harness failures we had were shell argument
@@ -40,6 +42,7 @@ import argparse
 import concurrent.futures
 import contextlib
 import glob
+import hashlib
 import json
 import os
 import re
@@ -50,6 +53,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -1180,6 +1184,12 @@ def cmd_ppl(args) -> None:
 
 SERVER_HEALTH_TIMEOUT = 600
 SERVER_CPT = 4.5  # chars/token estimate (same calibration as prefill_ab.py)
+SERVER_CTX_MARGIN = 64  # tokens kept below --ctx beyond --tg for --depth-prompt
+DEPTH_PROMPT_BAND_FRAC = 0.002  # declared near-target band: max(16 tok, 0.2% of target)
+DEPTH_PROMPT_BAND_MIN = 16
+SERVER_TRACE_MARGIN = 128  # template/tokenization margin on the --trace size estimate
+SERVER_TRACE_TG_MAX = 32  # plan deadline guard for the traced arm
+DEFAULT_PROMPT_SOURCE = str(Path(__file__).resolve().parent / "results/corpus-large.txt")
 SHARED_TEXT = "The quick brown fox jumps over the lazy dog. "
 SERVER_WORDS = [
     "the",
@@ -1316,32 +1326,1240 @@ def stop_server(proc: subprocess.Popen) -> None:
         os.killpg(pgid, signal.SIGKILL)
 
 
-def kill_leftover_server(port: int, binary: str) -> list[int]:
-    """Fallback: any llama-server still holding our private port gets killed."""
-    names = {os.path.basename(binary), "llama-server"}
-    killed: list[int] = []
+def _proc_argv(entry: Path) -> list[str]:
+    try:
+        return [
+            a for a in (entry / "cmdline").read_bytes().decode(errors="ignore").split("\0") if a
+        ]
+    except OSError:
+        return []
+
+
+def _proc_pids(predicate) -> list[int]:
+    pids: list[int] = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == os.getpid():
             continue
-        try:
-            argv = (entry / "cmdline").read_bytes().decode(errors="ignore").split("\0")
-        except OSError:
-            continue
-        argv = [a for a in argv if a]
-        if not argv or os.path.basename(argv[0]) not in names:
-            continue
-        has_port = any(
+        argv = _proc_argv(entry)
+        if argv and predicate(argv):
+            pids.append(int(entry.name))
+    return pids
+
+
+def server_pids_on_port(port: int, binary: str) -> list[int]:
+    names = {os.path.basename(binary), "llama-server"}
+
+    def match(argv: list[str]) -> bool:
+        if os.path.basename(argv[0]) not in names:
+            return False
+        return any(
             argv[i] == "--port" and i + 1 < len(argv) and argv[i + 1] == str(port)
             for i in range(len(argv))
         )
-        if not has_port:
-            continue
+
+    return _proc_pids(match)
+
+
+def server_pids_on_socket(socket_path: str, binary: str) -> list[int]:
+    names = {os.path.basename(binary), "llama-server"}
+
+    def match(argv: list[str]) -> bool:
+        if os.path.basename(argv[0]) not in names:
+            return False
+        return any(
+            argv[i] == "--host" and i + 1 < len(argv) and argv[i + 1] == socket_path
+            for i in range(len(argv))
+        )
+
+    return _proc_pids(match)
+
+
+def rocprof_pids_for_trace(trace_pref: str | None) -> list[int]:
+    if not trace_pref:
+        return []
+
+    def match(argv: list[str]) -> bool:
+        if trace_pref not in argv:
+            return False
+        return any(os.path.basename(arg).startswith("rocprofv3") for arg in argv)
+
+    return _proc_pids(match)
+
+
+def kill_leftover_server(port: int, binary: str) -> list[int]:
+    """Fallback: any llama-server still holding our private port gets killed."""
+    killed: list[int] = []
+    for pid in server_pids_on_port(port, binary):
         try:
-            os.kill(int(entry.name), signal.SIGKILL)
-            killed.append(int(entry.name))
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
         except ProcessLookupError:
             pass
     return killed
+
+
+def kill_leftover_traced(socket_path: str, binary: str, trace_pref: str | None) -> list[int]:
+    """Kill any leftover container llama-server (by --host socket) / rocprofv3."""
+    pids = list(
+        dict.fromkeys(
+            server_pids_on_socket(socket_path, binary) + rocprof_pids_for_trace(trace_pref)
+        )
+    )
+    killed: list[int] = []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+        except ProcessLookupError:
+            pass
+    return killed
+
+
+def stop_traced_server(
+    proc: subprocess.Popen, socket_path: str, binary: str, trace_pref: str | None
+) -> None:
+    """Stop the inner llama-server (matched by --host socket) so rocprofv3 flushes."""
+    pids = server_pids_on_socket(socket_path, binary)
+    if pids:
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGTERM)
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        proc.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        stop_server(proc)
+    deadline = time.time() + 10
+    while time.time() < deadline and server_pids_on_socket(socket_path, binary):
+        time.sleep(0.2)
+    leftovers = kill_leftover_traced(socket_path, binary, trace_pref)
+    if leftovers:
+        print(f"killed leftover traced pids: {leftovers}", file=sys.stderr)
+
+
+class UnixSocketRelay:
+    """Host TCP 127.0.0.1:<port> byte relay to a Unix-domain socket.
+
+    The trace server binds a Unix socket inside the container's isolated
+    network namespace; the host-side HTTP code keeps using base_url over this
+    relay. Handles sequential/parallel HTTP connections with daemon threads
+    and stops without hanging on idle sockets.
+    """
+
+    def __init__(self, unix_path: str) -> None:
+        self.unix_path = unix_path
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._sockets: set[socket.socket] = set()
+        self._threads: list[threading.Thread] = []
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(64)
+            listener.settimeout(0.5)
+        except OSError:
+            listener.close()
+            raise
+        self._listener = listener
+        self.port = int(listener.getsockname()[1])
+        self._accept_thread = threading.Thread(
+            target=self._accept_loop, name="unix-relay-accept", daemon=True
+        )
+
+    def start(self) -> None:
+        self._accept_thread.start()
+
+    def _track(self, sock: socket.socket) -> None:
+        with self._lock:
+            self._sockets.add(sock)
+
+    def _untrack(self, sock: socket.socket) -> None:
+        with self._lock:
+            self._sockets.discard(sock)
+
+    def _accept_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                client, _ = self._listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            client.settimeout(0.5)
+            self._track(client)
+            thread = threading.Thread(
+                target=self._handle_client,
+                args=(client,),
+                name="unix-relay-client",
+                daemon=True,
+            )
+            with self._lock:
+                self._threads.append(thread)
+            thread.start()
+
+    def _pump(self, src: socket.socket, dst: socket.socket) -> None:
+        while not self._stop.is_set():
+            try:
+                data = src.recv(65536)
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            if not data:
+                with contextlib.suppress(OSError):
+                    dst.shutdown(socket.SHUT_WR)
+                return
+            try:
+                dst.sendall(data)
+            except OSError:
+                return
+
+    def _handle_client(self, client: socket.socket) -> None:
+        upstream: socket.socket | None = None
+        pumps: list[threading.Thread] = []
+        try:
+            upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            upstream.settimeout(0.5)
+            upstream.connect(self.unix_path)
+            self._track(upstream)
+            for src, dst in ((client, upstream), (upstream, client)):
+                pump = threading.Thread(
+                    target=self._pump,
+                    args=(src, dst),
+                    name="unix-relay-pump",
+                    daemon=True,
+                )
+                pumps.append(pump)
+                pump.start()
+            while not self._stop.is_set() and any(t.is_alive() for t in pumps):
+                for pump in pumps:
+                    pump.join(timeout=0.2)
+        except OSError:
+            pass
+        finally:
+            if self._stop.is_set():
+                for sock in (client, upstream):
+                    if sock is not None:
+                        with contextlib.suppress(OSError):
+                            sock.shutdown(socket.SHUT_RDWR)
+            for sock in (client, upstream):
+                if sock is not None:
+                    self._untrack(sock)
+                    with contextlib.suppress(OSError):
+                        sock.close()
+            for pump in pumps:
+                if pump.is_alive():
+                    pump.join(timeout=1.0)
+
+    def stop(self) -> None:
+        self._stop.set()
+        with contextlib.suppress(OSError):
+            self._listener.close()
+        with self._lock:
+            socks = list(self._sockets)
+            threads = list(self._threads)
+        for sock in socks:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
+                sock.close()
+        if self._accept_thread.is_alive():
+            self._accept_thread.join(timeout=2.0)
+        for thread in threads:
+            if thread.is_alive():
+                thread.join(timeout=2.0)
+
+
+def http_json(
+    method: str, url: str, payload: dict | None = None, timeout: int = 120
+) -> tuple[int, dict, float]:
+    """JSON HTTP helper (stdlib): returns status, parsed body and client wall ms."""
+    data = None
+    headers = {}
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+            status = int(r.status)
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        status = int(e.code)
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    try:
+        body = json.loads(raw.decode("utf-8", errors="replace")) if raw else {}
+    except json.JSONDecodeError:
+        body = {"raw": raw.decode("utf-8", errors="replace")[:2000]}
+    if not isinstance(body, dict):
+        body = {"value": body}
+    return status, body, wall_ms
+
+
+def gtt_used_bytes() -> int | None:
+    try:
+        return int(Path(GTT_USED_F).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def load_prompt_source(path: str) -> str:
+    txt = Path(path).read_text()
+    if txt.lstrip().startswith("["):
+        try:
+            data = json.loads(txt)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, list) and data and all(isinstance(x, str) for x in data):
+            txt = "\n\n".join(data)
+    if not txt.strip():
+        die(f"--prompt-source {path} is empty")
+    return txt
+
+
+def source_text(source: str, n_chars: int) -> str:
+    """Deterministic text of exactly n_chars characters from a fixed source."""
+    if n_chars <= 0:
+        return ""
+    unit = source.rstrip() or source
+    if len(unit) >= n_chars:
+        return unit[:n_chars]
+    sep = "\n\n"
+    reps = n_chars // (len(unit) + len(sep)) + 1
+    return sep.join([unit] * reps)[:n_chars]
+
+
+def count_prompt_tokens(base_url: str, text: str, chat: bool) -> tuple[int, str]:
+    if chat:
+        status, body, _ = http_json(
+            "POST",
+            base_url + "/v1/chat/completions/input_tokens",
+            {"messages": [{"role": "user", "content": text}]},
+            timeout=600,
+        )
+        n = body.get("input_tokens")
+        if status != 200 or not isinstance(n, int):
+            die(f"chat prompt token count failed (status {status}): {body}")
+        return n, "chat_input_tokens"
+    status, body, _ = http_json(
+        "POST",
+        base_url + "/tokenize",
+        {"content": text, "add_special": True, "parse_special": True},
+        timeout=600,
+    )
+    tokens = body.get("tokens")
+    if status != 200 or not isinstance(tokens, list):
+        die(f"raw prompt token count failed (status {status}): {body}")
+    return len(tokens), "tokenize"
+
+
+def size_depth_prompt(
+    base_url: str, target: int, source_path: str, chat: bool
+) -> tuple[str, int, dict]:
+    source = load_prompt_source(source_path)
+    band = max(DEPTH_PROMPT_BAND_MIN, round(DEPTH_PROMPT_BAND_FRAC * target))
+    goal = max(1, min(8, band))
+    chars = max(1, int(target * SERVER_CPT))
+    best: tuple[int, str, int, int] | None = None
+    calls = 0
+    mode = ""
+    for _ in range(24):
+        text = source_text(source, chars)
+        count, mode = count_prompt_tokens(base_url, text, chat)
+        calls += 1
+        diff = abs(count - target)
+        if best is None or diff < best[0]:
+            best = (diff, text, count, chars)
+        if diff <= goal:
+            break
+        if count <= 0:
+            new_chars = chars + max(1, int(target * SERVER_CPT))
+        else:
+            new_chars = round(chars * target / count)
+            if new_chars == chars:
+                new_chars = chars + max(1, (target - count) * 2)
+        chars = max(1, new_chars)
+    assert best is not None
+    diff, text, count, chars = best
+    if diff > band:
+        die(
+            f"depth prompt sizing missed: target={target} counted={count} "
+            f"band=±{band} chars={chars} source={source_path}"
+        )
+    meta = {
+        "target_tokens": target,
+        "counted_tokens": count,
+        "band_tokens": band,
+        "mode": mode,
+        "count_calls": calls,
+        "chars": len(text),
+        "source": source_path,
+        "source_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "prompt_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "chat": chat,
+    }
+    return text, count, meta
+
+
+def _digest_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _digest_json(obj) -> str:
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _slot_action(
+    base_url: str, slot: int, action: str, filename: str | None, gtt_trace: bool
+) -> dict:
+    body = {} if filename is None else {"filename": filename}
+    path = f"/slots/{slot}?action={action}"
+    gtt_before = gtt_used_bytes() if gtt_trace else None
+    err = None
+    try:
+        status, resp, wall_ms = http_json("POST", base_url + path, body, timeout=7200)
+    except Exception as e:  # record transport failure as evidence
+        status, resp, wall_ms, err = None, {}, None, repr(e)
+    gtt_after = gtt_used_bytes() if gtt_trace else None
+    rec: dict = {
+        "method": "POST",
+        "path": path,
+        "body": body,
+        "status": status,
+        "response": resp,
+        "wall_ms": round(wall_ms, 3) if wall_ms is not None else None,
+    }
+    if err is not None:
+        rec["exception"] = err
+    if gtt_trace:
+        rec["gtt_before_bytes"] = gtt_before
+        rec["gtt_after_bytes"] = gtt_after
+    return rec
+
+
+def _generation_digest_fields(body: dict, chat: bool) -> dict:
+    """Digest/content-length fields available from one generation response."""
+    if not isinstance(body, dict):
+        return {}
+    if chat:
+        choices = body.get("choices")
+        msg: dict = {}
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            m = choices[0].get("message")
+            if isinstance(m, dict):
+                msg = m
+        content = msg.get("content") or ""
+        if not isinstance(content, str):
+            content = json.dumps(content)
+        return {
+            "content_sha256": _digest_text(content),
+            "content_len": len(content),
+            "message_sha256": _digest_json(msg),
+        }
+    content = body.get("content", "")
+    if not isinstance(content, str):
+        content = json.dumps(content)
+    out: dict = {
+        "content_sha256": _digest_text(content),
+        "content_len": len(content),
+    }
+    tokens = body.get("tokens")
+    if isinstance(tokens, list):
+        out["tokens_sha256"] = _digest_json(tokens)
+        out["tokens_n"] = len(tokens)
+    return out
+
+
+def _server_payload(
+    args,
+    chat: bool,
+    prompt_text: str,
+    cache_prompt: bool | None = None,
+    id_slot: int | None = None,
+) -> dict:
+    """The deterministic greedy request payload used by measured reps and replays."""
+    cp = args.cache_prompt if cache_prompt is None else cache_prompt
+    if chat:
+        payload = {
+            "messages": [{"role": "user", "content": prompt_text}],
+            "max_tokens": args.tg,
+            "temperature": 0,
+            "top_k": 1,
+            "seed": 1,
+            "cache_prompt": cp,
+            "ignore_eos": args.ignore_eos,
+        }
+    else:
+        payload = {
+            "prompt": prompt_text,
+            "n_predict": args.tg,
+            "temperature": 0,
+            "top_k": 1,
+            "seed": 1,
+            "cache_prompt": cp,
+            "ignore_eos": args.ignore_eos,
+        }
+    if id_slot is not None:
+        payload["id_slot"] = id_slot
+    return payload
+
+
+def _server_gen_record(
+    base_url: str, chat: bool, payload: dict, gtt_trace: bool
+) -> tuple[dict, dict]:
+    endpoint = "/v1/chat/completions" if chat else "/completion"
+    gtt_before = gtt_used_bytes() if gtt_trace else None
+    err = None
+    try:
+        status, body, wall_ms = http_json("POST", base_url + endpoint, payload, timeout=7200)
+    except Exception as e:
+        status, body, wall_ms, err = None, {}, None, repr(e)
+    gtt_after = gtt_used_bytes() if gtt_trace else None
+    req_json = json.dumps(payload, sort_keys=True)
+    req_rec: dict = {
+        "method": "POST",
+        "endpoint": endpoint,
+        "id_slot": payload.get("id_slot"),
+        "cache_prompt": payload.get("cache_prompt"),
+        "request_sha256": _digest_json(payload),
+        "request_chars": len(req_json),
+    }
+    if len(req_json) <= 65536:
+        req_rec["request"] = payload
+    else:
+        req_rec["request_omitted"] = "payload >64 KiB; see request_sha256 and server log"
+    rec: dict = {
+        "request": req_rec,
+        "status": status,
+        "wall_ms": round(wall_ms, 3) if wall_ms is not None else None,
+    }
+    if err is not None:
+        rec["exception"] = err
+    if status == 200 and isinstance(body, dict):
+        timings = body.get("timings") if isinstance(body.get("timings"), dict) else {}
+        if chat:
+            choices = body.get("choices")
+            msg: dict = {}
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                m = choices[0].get("message")
+                if isinstance(m, dict):
+                    msg = m
+            content = msg.get("content") or ""
+            if not isinstance(content, str):
+                content = json.dumps(content)
+            rec["response"] = {
+                "content": content,
+                "content_sha256": _digest_text(content),
+                "message": msg,
+                "message_sha256": _digest_json(msg),
+                "timings": timings,
+            }
+        else:
+            content = body.get("content", "")
+            if not isinstance(content, str):
+                content = json.dumps(content)
+            resp: dict = {
+                "content": content,
+                "content_sha256": _digest_text(content),
+                "timings": timings,
+            }
+            tokens = body.get("tokens")
+            if isinstance(tokens, list):
+                resp["tokens"] = tokens
+                resp["tokens_n"] = len(tokens)
+                resp["tokens_sha256"] = _digest_json(tokens)
+            else:
+                resp["tokens"] = None
+            rec["response"] = resp
+    else:
+        rec["response"] = body
+    for key in (
+        "prompt_n",
+        "prompt_ms",
+        "predicted_n",
+        "predicted_ms",
+        "cache_n",
+        "draft_n",
+        "draft_n_accepted",
+    ):
+        t = rec.get("response", {}).get("timings", {}) if status == 200 else {}
+        if key in t:
+            rec[key] = t[key]
+    if gtt_trace:
+        rec["gtt_before_bytes"] = gtt_before
+        rec["gtt_after_bytes"] = gtt_after
+    return req_rec, rec
+
+
+def _file_sha256_limited(path: str, limit: int = 64 * 1024 * 1024) -> str | None:
+    size = os.path.getsize(path)
+    if size > limit:
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _rec_response(rec: dict) -> dict:
+    resp = rec.get("response")
+    return resp if isinstance(resp, dict) else rec
+
+
+def _rec_value(rec: dict, key: str):
+    if key in rec and rec[key] is not None:
+        return rec[key]
+    resp = _rec_response(rec)
+    timings = resp.get("timings") if isinstance(resp.get("timings"), dict) else rec.get("timings")
+    if isinstance(timings, dict) and key in timings:
+        return timings[key]
+    return resp.get(key)
+
+
+def _compare_rollout(check, phase: str, live: dict, other: dict, shared: bool = False) -> None:
+    lr = _rec_response(live)
+    orr = _rec_response(other)
+    if not isinstance(lr, dict) or not isinstance(orr, dict):
+        return
+    for key in ("content_sha256", "tokens_sha256", "message_sha256"):
+        if key in lr or key in orr:
+            check(phase, key, lr.get(key) == orr.get(key), f"{lr.get(key)} != {orr.get(key)}")
+    for key in ("predicted_n", "draft_n", "draft_n_accepted"):
+        lv = _rec_value(live, key)
+        ov = _rec_value(other, key)
+        check(phase, key, lv == ov, f"{lv} != {ov}")
+    lp = _rec_value(live, "prompt_n")
+    lc = _rec_value(live, "cache_n")
+    op = _rec_value(other, "prompt_n")
+    oc = _rec_value(other, "cache_n")
+    if all(isinstance(v, int) for v in (lp, lc, op, oc)):
+        check(
+            phase,
+            "prompt_plus_cache_n",
+            lp + lc == op + oc,
+            f"live={lp}+{lc} replay={op}+{oc}",
+        )
+    if shared and isinstance(lp, int) and isinstance(op, int):
+        check(phase, "prompt_n", lp == op, f"{lp} != {op}")
+        check(phase, "cache_n", lc == oc, f"{lc} != {oc}")
+
+
+def _slot_bad_file_tests(
+    base_url: str,
+    slot_id: int,
+    name: str,
+    slot_dir: str,
+    src_path: str | None,
+    gtt_trace: bool,
+    check,
+) -> tuple[list[dict], bool]:
+    """Missing/truncated/wrong-header slot restores must fail cleanly."""
+    bad_tests: list[dict] = []
+
+    def health_ok() -> bool:
+        status, _, _ = http_json("GET", base_url + "/health", timeout=30)
+        return status == 200
+
+    def rejected(rec: dict) -> bool:
+        resp = rec.get("response")
+        return rec.get("status") != 200 or (isinstance(resp, dict) and "error" in resp)
+
+    missing_name = f"{name}-missing.bin"
+    missing_path = os.path.join(slot_dir, missing_name)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(missing_path)
+    rec = _slot_action(base_url, slot_id, "restore", missing_name, gtt_trace)
+    healthy = health_ok()
+    check("bad_missing", "rejected", rejected(rec), rec.get("status"))
+    check("bad_missing", "server_healthy", healthy)
+    bad_tests.append(
+        {
+            "kind": "missing",
+            "filename": missing_name,
+            "restore": rec,
+            "rejected": rejected(rec),
+            "server_healthy_after": healthy,
+        }
+    )
+
+    saved_size = os.path.getsize(src_path) if src_path else 0
+    hdr_prefix = b""
+    if src_path:
+        with open(src_path, "rb") as fh:
+            hdr_prefix = fh.read(12)
+    trunc_name = f"{name}-truncated.bin"
+    trunc_path = os.path.join(slot_dir, trunc_name)
+    if saved_size:
+        cut = min(saved_size, 16)
+        if cut >= saved_size:
+            cut = max(1, saved_size // 2)
+        with open(src_path, "rb") as fh:
+            trunc_bytes = fh.read(cut)
+        Path(trunc_path).write_bytes(trunc_bytes)
+    else:
+        Path(trunc_path).write_bytes(b"GGUF")
+    rec = _slot_action(base_url, slot_id, "restore", trunc_name, gtt_trace)
+    healthy = health_ok()
+    check("bad_truncated", "rejected", rejected(rec), rec.get("status"))
+    check("bad_truncated", "server_healthy", healthy)
+    bad_tests.append(
+        {
+            "kind": "truncated",
+            "filename": trunc_name,
+            "source_file": src_path,
+            "written_bytes": os.path.getsize(trunc_path),
+            "restore": rec,
+            "rejected": rejected(rec),
+            "server_healthy_after": healthy,
+        }
+    )
+
+    wrong_name = f"{name}-wrong-config.bin"
+    wrong_path = os.path.join(slot_dir, wrong_name)
+    hdr = bytearray(hdr_prefix) if hdr_prefix else bytearray(12)
+    if len(hdr) >= 8:
+        hdr[4:8] = (0xDEADBEEF).to_bytes(4, "little")  # header version mismatch
+    else:
+        hdr = bytearray(b"\xde\xad\xbe\xef" * 3)
+    Path(wrong_path).write_bytes(bytes(hdr))
+    rec = _slot_action(base_url, slot_id, "restore", wrong_name, gtt_trace)
+    healthy = health_ok()
+    check("bad_wrong_config", "rejected", rejected(rec), rec.get("status"))
+    check("bad_wrong_config", "server_healthy", healthy)
+    bad_tests.append(
+        {
+            "kind": "wrong_config",
+            "filename": wrong_name,
+            "source_file": src_path,
+            "mutation": "header version bytes 4..8 set to 0xDEADBEEF",
+            "written_bytes": len(hdr),
+            "restore": rec,
+            "rejected": rejected(rec),
+            "server_healthy_after": healthy,
+        }
+    )
+
+    final_healthy = health_ok()
+    check("final", "server_healthy_after_bad", final_healthy)
+    return bad_tests, final_healthy
+
+
+def _gtt_growth(cycles: list[dict], gtt_trace: bool) -> tuple[int | None, bool]:
+    if not gtt_trace or not cycles:
+        return None, False
+    vals = []
+    for cyc in cycles:
+        for key in ("save", "erase", "restore", "replay"):
+            rec_ = cyc.get(key, {})
+            for k in ("gtt_before_bytes", "gtt_after_bytes"):
+                if isinstance(rec_.get(k), int):
+                    vals.append(rec_[k])
+    if not vals:
+        return None, False
+    growth = max(vals) - min(vals)
+    return growth, growth > 100 * 1024 * 1024
+
+
+def run_deep_slot_cycle(
+    args,
+    base_url: str,
+    shape: str,
+    log_path: str,
+    jsonl_path: str,
+    prompt_text: str,
+    chat: bool,
+    slot_dir: str,
+    gtt_trace: bool,
+    deep: dict,
+) -> dict:
+    """Deep/post-measured slot cycle: no pre-erase, seed or second prompt fill.
+
+    After the measured request reps populated slot 0, save that state, erase,
+    restore and replay the SAME measured request once with cache_prompt=true
+    and id_slot=0. Digest/counters/total prompt tokens must match the measured
+    row, replay cache_n must be > 0, and replay prompt_ms must be < 50% of the
+    best measured prompt_ms (no full refill); the exact cache_n fraction is
+    recorded as a diagnostic because restored SWA checkpoints may reuse less
+    than total-1 tokens while still avoiding a refill.
+    """
+    name = args.slot_cycle
+    slot_id = 0
+    checks: list[dict] = []
+    failures: list[str] = []
+    diagnostics: list[dict] = []
+
+    def check(phase: str, label: str, ok: bool, detail: object = None) -> None:
+        item: dict = {"phase": phase, "check": label, "ok": bool(ok)}
+        if detail is not None:
+            item["detail"] = detail
+        checks.append(item)
+        if not ok:
+            failures.append(f"{phase}:{label}" + (f" ({detail})" if detail is not None else ""))
+
+    measured = deep["measured"]
+    measured_prompt_ms = deep.get("measured_prompt_ms")
+    replay_payload = deep["payload"]
+    phase = "deep_cycle"
+    filename = f"{name}-deep.bin"
+    filepath = os.path.join(slot_dir, filename)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(filepath)
+    save = _slot_action(base_url, slot_id, "save", filename, gtt_trace)
+    file_bytes = os.path.getsize(filepath) if os.path.exists(filepath) else None
+    file_sha = _file_sha256_limited(filepath) if file_bytes else None
+    save_resp = save.get("response", {})
+    check(phase, "save_status_200", save.get("status") == 200, save.get("status"))
+    check(phase, "save_written_present", isinstance(save_resp.get("n_written"), int), save_resp)
+    check(phase, "save_file_present", bool(file_bytes), file_bytes)
+    check(
+        phase,
+        "save_n_written_eq_file_bytes",
+        save_resp.get("n_written") == file_bytes,
+        f"n_written={save_resp.get('n_written')} file={file_bytes}",
+    )
+
+    erase = _slot_action(base_url, slot_id, "erase", None, gtt_trace)
+    erase_resp = erase.get("response", {})
+    check(phase, "erase_status_200", erase.get("status") == 200, erase.get("status"))
+    check(
+        phase,
+        "erase_n_erased_eq_saved",
+        erase_resp.get("n_erased") == save_resp.get("n_saved"),
+        f"n_erased={erase_resp.get('n_erased')} n_saved={save_resp.get('n_saved')}",
+    )
+
+    restore = _slot_action(base_url, slot_id, "restore", filename, gtt_trace)
+    restore_resp = restore.get("response", {})
+    check(phase, "restore_status_200", restore.get("status") == 200, restore.get("status"))
+    check(
+        phase,
+        "restore_n_read_eq_file_bytes",
+        restore_resp.get("n_read") == file_bytes,
+        f"n_read={restore_resp.get('n_read')} file={file_bytes}",
+    )
+    check(
+        phase,
+        "restore_n_restored_eq_saved",
+        restore_resp.get("n_restored") == save_resp.get("n_saved"),
+        f"n_restored={restore_resp.get('n_restored')} n_saved={save_resp.get('n_saved')}",
+    )
+
+    replay_req, replay = _server_gen_record(base_url, chat, replay_payload, gtt_trace)
+    check(phase, "replay_status_200", replay.get("status") == 200, replay.get("status"))
+    _compare_rollout(check, f"{phase}/vs_measured", measured, replay)
+
+    measured_pn = _rec_value(measured, "prompt_n")
+    measured_cn = _rec_value(measured, "cache_n")
+    replay_pn = _rec_value(replay, "prompt_n")
+    replay_cn = _rec_value(replay, "cache_n")
+    replay_prompt_ms = _rec_value(replay, "prompt_ms")
+    if all(isinstance(v, int) for v in (measured_pn, measured_cn, replay_pn, replay_cn)):
+        measured_total = measured_pn + measured_cn
+        replay_total = replay_pn + replay_cn
+        check(
+            phase,
+            "prompt_plus_cache_n_matches_measured",
+            measured_total == replay_total,
+            f"measured={measured_pn}+{measured_cn} replay={replay_pn}+{replay_cn}",
+        )
+        check(phase, "replay_cache_n_nonzero", replay_cn > 0, replay_cn)
+        expected_min_cache = max(1, measured_total - 1)
+        cache_fraction = replay_cn / measured_total if measured_total else None
+        diag = {
+            "measured_prompt_n": measured_pn,
+            "measured_cache_n": measured_cn,
+            "measured_prompt_total": measured_total,
+            "replay_prompt_n": replay_pn,
+            "replay_cache_n": replay_cn,
+            "expected_min_cache_n": expected_min_cache,
+            "cache_n_ge_total_minus_one": replay_cn >= expected_min_cache,
+            "cache_n_fraction": cache_fraction,
+        }
+        diagnostics.append(diag)
+    else:
+        check(
+            phase,
+            "measured_and_replay_prompt_timings",
+            False,
+            f"measured={measured_pn},{measured_cn} replay={replay_pn},{replay_cn}",
+        )
+    if (
+        isinstance(measured_prompt_ms, (int, float))
+        and measured_prompt_ms > 0
+        and isinstance(replay_prompt_ms, (int, float))
+    ):
+        ratio = replay_prompt_ms / measured_prompt_ms
+        check(
+            phase,
+            "replay_prompt_ms_lt_half_measured",
+            ratio < 0.5,
+            f"replay={replay_prompt_ms} measured_max={measured_prompt_ms} ratio={ratio:.4f}",
+        )
+    else:
+        ratio = None
+        check(
+            phase,
+            "replay_prompt_ms_lt_half_measured",
+            False,
+            f"replay_prompt_ms={replay_prompt_ms} measured_prompt_ms={measured_prompt_ms}",
+        )
+    if diagnostics:
+        diagnostics[0].update(
+            {
+                "measured_prompt_ms_max": measured_prompt_ms,
+                "replay_prompt_ms": replay_prompt_ms,
+                "replay_prompt_ms_ratio": ratio,
+                "no_full_refill_prompt_ms_lt_half": bool(
+                    isinstance(ratio, (int, float)) and ratio < 0.5
+                ),
+            }
+        )
+    cycles = [
+        {
+            "cycle": 1,
+            "mode": "deep_after_measured",
+            "filename": filename,
+            "filepath": filepath,
+            "file_bytes": file_bytes,
+            "file_sha256": file_sha,
+            "save": save,
+            "erase": erase,
+            "restore": restore,
+            "replay": replay,
+            "replay_request": replay_req,
+            "diagnostics": diagnostics,
+        }
+    ]
+
+    src_path = filepath if os.path.exists(filepath) else None
+    bad_tests, final_healthy = _slot_bad_file_tests(
+        base_url, slot_id, name, slot_dir, src_path, gtt_trace, check
+    )
+    gtt_growth, gtt_finding = _gtt_growth(cycles, gtt_trace)
+    findings: list[str] = []
+    if gtt_finding and gtt_growth is not None:
+        findings.append(f"GTT grew {gtt_growth} bytes (>100 MiB) across slot cycle")
+    if diagnostics and not diagnostics[0].get("cache_n_ge_total_minus_one"):
+        findings.append(
+            "partial restored cache reuse: replay cache_n="
+            f"{diagnostics[0]['replay_cache_n']} < expected {diagnostics[0]['expected_min_cache_n']} "
+            "(diagnostic; hard gate is cache_n>0 + total match + prompt_ms ratio)"
+        )
+    return {
+        "tag": args.tag,
+        "shape": shape,
+        "name": name,
+        "mode": "deep_after_measured",
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "log": log_path,
+        "jsonl": jsonl_path,
+        "slot_dir": slot_dir,
+        "slot_id": slot_id,
+        "chat": chat,
+        "tg": args.tg,
+        "ctx": args.ctx,
+        "slot_endpoint": {
+            "save": "POST /slots/0?action=save body={'filename': NAME}",
+            "restore": "POST /slots/0?action=restore body={'filename': NAME}",
+            "erase": "POST /slots/0?action=erase body={}",
+        },
+        "pre_erase": None,
+        "seed_request": None,
+        "seed": None,
+        "continuation": None,
+        "live_control": None,
+        "live_control_request": None,
+        "measured_jsonl_row": measured,
+        "measured_prompt_ms_max": measured_prompt_ms,
+        "replay_request": replay_req,
+        "cycles": cycles,
+        "bad_slot_tests": bad_tests,
+        "server_healthy_after_bad": final_healthy,
+        "gtt_enabled": gtt_trace,
+        "gtt_run": None,
+        "gtt_growth_bytes": gtt_growth,
+        "gtt_growth_over_100mib": gtt_finding,
+        "diagnostics": diagnostics,
+        "findings": findings,
+        "validation": {"ok": not failures, "failures": failures, "checks": checks},
+    }
+
+
+def run_slot_cycle(
+    args,
+    base_url: str,
+    shape: str,
+    log_path: str,
+    jsonl_path: str,
+    prompts: list[str],
+    chat: bool,
+    slot_dir: str,
+    gtt_trace: bool,
+    deep: dict | None = None,
+) -> dict:
+    """Save/erase/restore replay protocol against /slots/{id}?action=... .
+
+    Matches d830ee1d3 server-context: POST /slots/0?action=save|restore|erase;
+    save/restore body {"filename": "..."}; erase ignores the body and clears
+    the slot prompt cache. Shallow mode pins greedy continuation requests to
+    id_slot 0 with cache_prompt=true and runs two save/erase/restore cycles
+    after a live continuation control. Deep mode (`deep` provided, used by
+    --depth-prompt --slot-cycle) instead saves the already-populated slot 0
+    after the measured reps, erases, restores and replays the SAME measured
+    request once (no pre_erase/seed/second prompt fill). Missing/truncated/
+    wrong-header slot files must be rejected cleanly in both modes.
+    """
+    if deep is not None:
+        return run_deep_slot_cycle(
+            args,
+            base_url,
+            shape,
+            log_path,
+            jsonl_path,
+            prompts[0] if prompts else "",
+            chat,
+            slot_dir,
+            gtt_trace,
+            deep,
+        )
+    name = args.slot_cycle
+    slot_id = 0
+    tg = args.tg
+    checks: list[dict] = []
+    failures: list[str] = []
+
+    def check(phase: str, label: str, ok: bool, detail: object = None) -> None:
+        item: dict = {"phase": phase, "check": label, "ok": bool(ok)}
+        if detail is not None:
+            item["detail"] = detail
+        checks.append(item)
+        if not ok:
+            failures.append(f"{phase}:{label}" + (f" ({detail})" if detail is not None else ""))
+
+    p0 = prompts[0] if prompts else ""
+    p1 = prompts[1] if len(prompts) > 1 else "Continue."
+    if not p0.strip():
+        p0 = "Respond with a short deterministic sentence."
+
+    gen_params = {
+        "temperature": 0,
+        "top_k": 1,
+        "seed": 1,
+        "cache_prompt": True,
+        "ignore_eos": bool(args.ignore_eos),
+        "id_slot": slot_id,
+    }
+    if chat:
+        gen_params["max_tokens"] = tg
+    else:
+        gen_params["n_predict"] = tg
+        gen_params["return_tokens"] = True
+
+    def make_payload(prompt_text: str | None = None, messages: list | None = None):
+        payload = dict(gen_params)
+        if chat:
+            payload["messages"] = messages
+        else:
+            payload["prompt"] = prompt_text
+        return payload
+
+    def compare_rollout(phase: str, live: dict, other: dict, shared: bool = False) -> None:
+        _compare_rollout(check, phase, live, other, shared)
+
+    pre_erase = _slot_action(base_url, slot_id, "erase", None, gtt_trace)
+    check(
+        "pre_erase",
+        "status_200",
+        pre_erase.get("status") == 200,
+        pre_erase.get("status"),
+    )
+    seed_payload = make_payload(prompt_text=p0, messages=[{"role": "user", "content": p0}])
+    seed_req, seed = _server_gen_record(base_url, chat, seed_payload, gtt_trace)
+    check("seed", "status_200", seed.get("status") == 200, seed.get("status"))
+    if isinstance(seed.get("cache_n"), int):
+        check("seed", "cache_n_zero_after_erase", seed["cache_n"] == 0, seed["cache_n"])
+    seed_content = ""
+    if seed.get("status") == 200 and isinstance(seed.get("response"), dict):
+        seed_content = seed["response"].get("content", "")
+    assistant_msg: dict = {"role": "assistant", "content": seed_content}
+    if chat:
+        smsg = (
+            seed.get("response", {}).get("message")
+            if isinstance(seed.get("response"), dict)
+            else None
+        )
+        if isinstance(smsg, dict) and smsg.get("reasoning_content"):
+            assistant_msg["reasoning_content"] = smsg["reasoning_content"]
+        continuation_messages = [
+            {"role": "user", "content": p0},
+            assistant_msg,
+            {"role": "user", "content": p1},
+        ]
+        live_payload = make_payload(messages=continuation_messages)
+    else:
+        continuation_prompt = f"{p0}{seed_content}\n{p1}"
+        live_payload = make_payload(prompt_text=continuation_prompt)
+    live_req, live = _server_gen_record(base_url, chat, live_payload, gtt_trace)
+    check("live_control", "status_200", live.get("status") == 200, live.get("status"))
+
+    cycles: list[dict] = []
+    saved_paths: list[str] = []
+    prev_replay: dict | None = None
+    for cycle in (1, 2):
+        phase = f"cycle{cycle}"
+        filename = f"{name}-cycle{cycle}.bin"
+        filepath = os.path.join(slot_dir, filename)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(filepath)
+        save = _slot_action(base_url, slot_id, "save", filename, gtt_trace)
+        file_bytes = os.path.getsize(filepath) if os.path.exists(filepath) else None
+        file_sha = _file_sha256_limited(filepath) if file_bytes else None
+        save_resp = save.get("response", {})
+        check(phase, "save_status_200", save.get("status") == 200, save.get("status"))
+        check(phase, "save_written_present", isinstance(save_resp.get("n_written"), int), save_resp)
+        check(phase, "save_file_present", bool(file_bytes), file_bytes)
+        check(
+            phase,
+            "save_n_written_eq_file_bytes",
+            save_resp.get("n_written") == file_bytes,
+            f"n_written={save_resp.get('n_written')} file={file_bytes}",
+        )
+        if filepath not in saved_paths:
+            saved_paths.append(filepath)
+
+        erase = _slot_action(base_url, slot_id, "erase", None, gtt_trace)
+        erase_resp = erase.get("response", {})
+        check(phase, "erase_status_200", erase.get("status") == 200, erase.get("status"))
+        check(
+            phase,
+            "erase_n_erased_eq_saved",
+            erase_resp.get("n_erased") == save_resp.get("n_saved"),
+            f"n_erased={erase_resp.get('n_erased')} n_saved={save_resp.get('n_saved')}",
+        )
+
+        restore = _slot_action(base_url, slot_id, "restore", filename, gtt_trace)
+        restore_resp = restore.get("response", {})
+        check(phase, "restore_status_200", restore.get("status") == 200, restore.get("status"))
+        check(
+            phase,
+            "restore_n_read_eq_file_bytes",
+            restore_resp.get("n_read") == file_bytes,
+            f"n_read={restore_resp.get('n_read')} file={file_bytes}",
+        )
+        check(
+            phase,
+            "restore_n_restored_eq_saved",
+            restore_resp.get("n_restored") == save_resp.get("n_saved"),
+            f"n_restored={restore_resp.get('n_restored')} n_saved={save_resp.get('n_saved')}",
+        )
+
+        replay_req, replay = _server_gen_record(base_url, chat, live_payload, gtt_trace)
+        check(phase, "replay_status_200", replay.get("status") == 200, replay.get("status"))
+        live_cache = live.get("cache_n", live.get("response", {}).get("timings", {}).get("cache_n"))
+        replay_cache = replay.get(
+            "cache_n", replay.get("response", {}).get("timings", {}).get("cache_n")
+        )
+        if isinstance(replay_cache, int):
+            check(
+                phase,
+                "restored_cache_n_nonzero",
+                replay_cache > 0,
+                replay_cache,
+            )
+            if isinstance(live_cache, int):
+                check(
+                    phase,
+                    "restored_cache_ge_live_cache",
+                    replay_cache >= live_cache,
+                    f"replay={replay_cache} live={live_cache}",
+                )
+        compare_rollout(f"{phase}/vs_live", live, replay)
+        if prev_replay is not None:
+            compare_rollout(f"{phase}/vs_prev_replay", prev_replay, replay, shared=True)
+        prev_replay = replay
+        cycles.append(
+            {
+                "cycle": cycle,
+                "filename": filename,
+                "filepath": filepath,
+                "file_bytes": file_bytes,
+                "file_sha256": file_sha,
+                "save": save,
+                "erase": erase,
+                "restore": restore,
+                "replay": replay,
+                "replay_request": replay_req,
+            }
+        )
+
+    src_path = saved_paths[-1] if saved_paths and os.path.exists(saved_paths[-1]) else None
+    bad_tests, final_healthy = _slot_bad_file_tests(
+        base_url, slot_id, name, slot_dir, src_path, gtt_trace, check
+    )
+    gtt_growth, gtt_finding = _gtt_growth(cycles, gtt_trace)
+
+    cont_msgs_json = json.dumps(continuation_messages) if chat else ""
+    cont_msgs_omitted = bool(chat and len(cont_msgs_json) > 65536)
+    result = {
+        "tag": args.tag,
+        "shape": shape,
+        "name": name,
+        "mode": "shallow_seed_live_two_cycles",
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "log": log_path,
+        "jsonl": jsonl_path,
+        "slot_dir": slot_dir,
+        "slot_id": slot_id,
+        "chat": chat,
+        "tg": tg,
+        "ctx": args.ctx,
+        "slot_endpoint": {
+            "save": "POST /slots/0?action=save body={'filename': NAME}",
+            "restore": "POST /slots/0?action=restore body={'filename': NAME}",
+            "erase": "POST /slots/0?action=erase body={}",
+        },
+        "pre_erase": pre_erase,
+        "seed_request": seed_req,
+        "seed": seed,
+        "continuation": {
+            "prompts_file_index": [0, 1],
+            "chat_messages": (continuation_messages if chat and not cont_msgs_omitted else None),
+            "chat_messages_omitted": cont_msgs_omitted,
+            "chat_messages_sha256": (_digest_text(cont_msgs_json) if cont_msgs_omitted else None),
+            "raw_prefix_chars": len(p0),
+            "raw_continuation_sha256": (
+                _digest_text(live_payload.get("prompt", "")) if not chat else None
+            ),
+        },
+        "live_control": live,
+        "live_control_request": live_req,
+        "cycles": cycles,
+        "bad_slot_tests": bad_tests,
+        "server_healthy_after_bad": final_healthy,
+        "gtt_enabled": gtt_trace,
+        "gtt_run": None,
+        "gtt_growth_bytes": gtt_growth,
+        "gtt_growth_over_100mib": gtt_finding,
+        "findings": (
+            [f"GTT grew {gtt_growth} bytes (>100 MiB) across slot cycles"]
+            if gtt_finding and gtt_growth is not None
+            else []
+        ),
+        "validation": {
+            "ok": not failures,
+            "failures": failures,
+            "checks": checks,
+        },
+    }
+    return result
 
 
 def cmd_server(args) -> None:
@@ -1368,6 +2586,37 @@ def cmd_server(args) -> None:
     prompt_per_second, predicted_n, predicted_ms, predicted_per_second, cache_n)
     and the client wall time into `server-<shape>-<stamp>.jsonl` in the run dir.
 
+    Profiling extensions (all optional; existing server output unchanged):
+      --spec-profile  parse lv4 `common_speculative_print_stats`, per-request
+                      draft acceptance and probe `DFLASH_PROFILE key=value`
+                      lines into `spec-profile-<shape>-<stamp>.json` (absent
+                      probe lines recorded as `probe: absent`; final `srv_*`/
+                      `spec_*` schema adds per-request reconciled stages).
+      --slot-dir DIR / --slot-cycle NAME
+                      create DIR and forward `--slot-save-path` (default
+                      `<run>/slots`, never a shared cache); drive POST
+                      `/slots/0?action=save|erase|restore` with `{"filename": ...}`
+                      body. Shallow mode runs two cycles after a seed/live
+                      continuation control; with `--depth-prompt` it instead
+                      saves the populated slot after the measured reps, erases,
+                      restores, and replays the SAME measured request once
+                      (`cache_prompt=true`, `id_slot=0`, `--np 1`) with no
+                      second fill. Both reject missing/truncated/wrong-config
+                      restore files, write `slot-<NAME>.json`, and exit nonzero
+                      on validation failure.
+      --depth-prompt N / --prompt-source FILE
+                      size a deterministic prompt via `/v1/chat/completions/input_tokens`
+                      (with --chat) or `/tokenize` after health; require the
+                      actual input tokens (`prompt_n + cache_n`) in a declared
+                      near-target band and `input + tg + margin <= ctx`, write
+                      `depth-prompt-*.json`.
+      --trace         wrap the private server in `rocprofv3 --kernel-trace` in
+                      the container, refuse estimated prompt+tg >16384 tokens
+                      unless `--allow-deep-trace`, stop gracefully so the trace
+                      flushes, write `server-trace-<shape>*.csv` + `.txt` from
+                      `tools/server_profile.py` (inventory/marker windows; no
+                      invented target/draft attribution).
+
     Per rep (wall = client wall for the concurrent round):
       aggregate decode t/s = sum(predicted_n) / wall
       aggregate prompt t/s = sum(prompt_n) / wall
@@ -1389,23 +2638,130 @@ def cmd_server(args) -> None:
         die("--np must be >= 1")
     if args.reps < 1:
         die("--reps must be >= 1")
+    if args.depth_prompt is not None and args.prompts_file:
+        die("--depth-prompt and --prompts-file are mutually exclusive")
+    if args.prompt_source and args.depth_prompt is None:
+        die("--prompt-source requires --depth-prompt")
+    if args.chat and not args.prompts_file and args.depth_prompt is None:
+        die("--chat requires --prompts-file (use --prompts-file real-prompts.json)")
+    if args.depth_prompt is not None:
+        if args.depth_prompt <= 0:
+            die("--depth-prompt must be > 0")
+        if args.depth_prompt + args.tg + SERVER_CTX_MARGIN > args.ctx:
+            die(
+                f"--depth-prompt {args.depth_prompt} + --tg {args.tg} + margin "
+                f"{SERVER_CTX_MARGIN} exceeds --ctx {args.ctx}"
+            )
+    if args.slot_cycle:
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", args.slot_cycle):
+            die("--slot-cycle NAME must match [A-Za-z0-9._-]+ (used in filenames)")
+        if args.tg < 1:
+            die("--slot-cycle requires --tg >= 1")
+        if args.depth_prompt is not None and args.np != 1:
+            die("--slot-cycle with --depth-prompt requires --np 1 (replays slot 0)")
+        if args.depth_prompt is not None and args.cache_prompt:
+            die(
+                "--cache-prompt is not supported with --depth-prompt --slot-cycle "
+                "(replay must measure the full-fill prompt before the slot restore)"
+            )
     check_busy()
     d = run_dir(args.tag)
-    if args.chat and not args.prompts_file:
-        die("--chat requires --prompts-file (use --prompts-file real-prompts.json)")
-    pp_label = "file" if args.prompts_file else str(args.pp)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    pp_label = (
+        "file"
+        if args.prompts_file
+        else (f"dp{args.depth_prompt}" if args.depth_prompt is not None else str(args.pp))
+    )
     shape = (
         f"np{args.np}-kvu{int(args.kvu)}-cr{args.cache_reuse}-{args.prefix}"
         f"-ctx{args.ctx}-pp{pp_label}-tg{args.tg}"
         + ("-pf" if args.prompts_file else "")
         + ("-chat" if args.chat else "")
     )
-    stamp = time.strftime("%Y%m%d-%H%M%S")
     log_path = os.path.join(d, f"server-{shape}-{stamp}.log")
     jsonl_path = os.path.join(d, f"server-{shape}-{stamp}.jsonl")
-    port = free_port()
-    base_url = f"http://127.0.0.1:{port}"
+
+    raw_prompts: list[str] | None = None
+    if args.prompts_file:
+        raw_prompts = json.loads(Path(args.prompts_file).read_text())
+        if (
+            not isinstance(raw_prompts, list)
+            or not raw_prompts
+            or not all(isinstance(p, str) and p.strip() for p in raw_prompts)
+        ):
+            die("--prompts-file must be a non-empty JSON array of non-empty strings")
+    slot_dir_abs: str | None = None
+    if args.slot_cycle or args.slot_dir:
+        slot_dir_abs = os.path.abspath(args.slot_dir if args.slot_dir else os.path.join(d, "slots"))
+        try:
+            os.makedirs(slot_dir_abs, exist_ok=True)
+        except OSError as e:
+            die(f"cannot create --slot-dir {slot_dir_abs}: {e}")
+
+    trace = bool(getattr(args, "trace", False))
+    trace_pref: str | None = None
+    trace_socket: str | None = None
+    relay: UnixSocketRelay | None = None
     runtime = runtime_of(args)
+    if trace:
+        if args.host:
+            die("--trace requires rocprofv3 in the container; --host is not supported")
+        if args.reps != 1:
+            die("--trace requires --reps 1 (deadline guard; traced throughput is not e2e evidence)")
+        if args.tg > SERVER_TRACE_TG_MAX and not args.allow_deep_trace:
+            die(
+                f"--trace deadline guard: --tg <= {SERVER_TRACE_TG_MAX} for the traced arm "
+                "(pass --allow-deep-trace only for a deliberate longer trace)"
+            )
+        if args.depth_prompt is not None:
+            est_tokens = float(args.depth_prompt + args.tg)
+        elif raw_prompts is not None:
+            est_tokens = max(len(p) for p in raw_prompts) / SERVER_CPT + args.tg
+        else:
+            est_tokens = float(args.pp + args.tg)
+        est_tokens += SERVER_TRACE_MARGIN
+        if est_tokens > TRACE_MAX_DEPTH:
+            if not args.allow_deep_trace:
+                die(
+                    f"refusing server trace: estimated prompt+tg ~{est_tokens:.0f} tokens "
+                    f"> {TRACE_MAX_DEPTH}; --trace is shallow kernel attribution only "
+                    "(a 64K trace hard-crashed this host on 2026-12-12; pass "
+                    "--allow-deep-trace only after verifying the context fits)"
+                )
+            print(
+                f"warning: --allow-deep-trace: estimated prompt+tg ~{est_tokens:.0f} "
+                f"tokens > {TRACE_MAX_DEPTH}",
+                file=sys.stderr,
+            )
+        runtime = RUNTIME_CONTAINER
+        trace_pref = os.path.join(d, f"server-trace-{shape}")
+        for f in os.listdir(d):
+            if f.startswith(os.path.basename(trace_pref)) and f.endswith((".csv", ".txt")):
+                os.remove(os.path.join(d, f))
+        trace_socket = os.path.join(RUNS, f".i30-{os.getpid()}-{stamp}.sock")
+        if len(os.fsencode(trace_socket)) > 100:
+            die(f"trace unix socket path too long (>100 bytes): {trace_socket}")
+        try:
+            if os.path.lexists(trace_socket):
+                os.unlink(trace_socket)
+        except OSError as e:
+            die(f"cannot remove stale trace socket {trace_socket}: {e}")
+        try:
+            relay = UnixSocketRelay(trace_socket)
+        except OSError as e:
+            die(f"cannot create trace TCP relay: {e}")
+
+    if args.depth_prompt is None:
+        if raw_prompts is not None:
+            prompts = [raw_prompts[i % len(raw_prompts)] for i in range(args.np)]
+        else:
+            n_chars = max(64, int(args.pp * SERVER_CPT))
+            prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
+    else:
+        prompts = [""] * args.np  # sized after health via /tokenize or input_tokens
+
+    port = relay.port if relay is not None else free_port()
+    base_url = f"http://127.0.0.1:{port}"
     extra_env = list(args.env or [])
     ctk, ctv = kv_types(args)
     argv = [
@@ -1453,20 +2809,17 @@ def cmd_server(args) -> None:
         argv.append("--jinja")
     if getattr(args, "chat_template_file", None):
         argv += ["--chat-template-file", args.chat_template_file]
-    argv += ["--host", "127.0.0.1", "--port", str(port)]
-
-    if args.prompts_file:
-        raw_prompts = json.loads(Path(args.prompts_file).read_text())
-        if (
-            not isinstance(raw_prompts, list)
-            or not raw_prompts
-            or not all(isinstance(p, str) and p.strip() for p in raw_prompts)
-        ):
-            die("--prompts-file must be a non-empty JSON array of non-empty strings")
-        prompts = [raw_prompts[i % len(raw_prompts)] for i in range(args.np)]
+    if slot_dir_abs:
+        argv += ["--slot-save-path", slot_dir_abs]
+    if trace:
+        argv += ["--host", trace_socket or "", "--port", str(port)]
     else:
-        n_chars = max(64, int(args.pp * SERVER_CPT))
-        prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
+        argv += ["--host", "127.0.0.1", "--port", str(port)]
+    launch_argv = (
+        ["rocprofv3", "--kernel-trace", "-f", "csv", "-o", trace_pref, "--", *argv]
+        if trace
+        else argv
+    )
 
     sampler = ClockSampler()
     sampler.start()
@@ -1477,11 +2830,16 @@ def cmd_server(args) -> None:
     round_dec: list[float] = []
     round_prompt: list[float] = []
     round_lat: list[float] = []
+    all_rows: list[dict] = []
+    depth_meta: dict | None = None
+    slot_result: dict | None = None
     try:
+        if relay is not None:
+            relay.start()
         os.makedirs(d, exist_ok=True)
         with open(log_path, "w") as logf:
             proc = subprocess.Popen(
-                wrap_argv(argv, runtime, extra_env),
+                wrap_argv(launch_argv, runtime, extra_env),
                 stdout=logf,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -1492,34 +2850,32 @@ def cmd_server(args) -> None:
             print("--- server failed to become healthy; log tail:", file=sys.stderr)
             print("\n".join(tail), file=sys.stderr)
             die(f"llama-server health timeout/exit (rc={rc}), see {log_path}")
+        if args.depth_prompt is not None:
+            source_path = args.prompt_source or DEFAULT_PROMPT_SOURCE
+            if not os.path.exists(source_path):
+                die(f"--prompt-source {source_path} does not exist")
+            depth_text, counted, depth_meta = size_depth_prompt(
+                base_url, args.depth_prompt, source_path, args.chat
+            )
+            if counted + args.tg + SERVER_CTX_MARGIN > args.ctx:
+                die(
+                    f"sized depth prompt {counted} + tg {args.tg} + margin "
+                    f"{SERVER_CTX_MARGIN} exceeds ctx {args.ctx}"
+                )
+            prompts = [depth_text] * args.np
+            print(
+                f"{args.tag} depth prompt target={args.depth_prompt} counted={counted} "
+                f"chars={len(depth_text)} source={source_path}",
+                flush=True,
+            )
         if getattr(args, "hold_s", 0.0) > 0:
             time.sleep(args.hold_s)
 
         def one(stream: int, barrier: threading.Barrier) -> dict:
             barrier.wait(timeout=120)
             t0 = time.perf_counter()
-            if args.chat:
-                endpoint = "/v1/chat/completions"
-                payload = {
-                    "messages": [{"role": "user", "content": prompts[stream]}],
-                    "max_tokens": args.tg,
-                    "temperature": 0,
-                    "top_k": 1,
-                    "seed": 1,
-                    "cache_prompt": args.cache_prompt,
-                    "ignore_eos": args.ignore_eos,
-                }
-            else:
-                endpoint = "/completion"
-                payload = {
-                    "prompt": prompts[stream],
-                    "n_predict": args.tg,
-                    "temperature": 0,
-                    "top_k": 1,
-                    "seed": 1,
-                    "cache_prompt": args.cache_prompt,
-                    "ignore_eos": args.ignore_eos,
-                }
+            endpoint = "/v1/chat/completions" if args.chat else "/completion"
+            payload = _server_payload(args, args.chat, prompts[stream])
             req = urllib.request.Request(
                 base_url + endpoint,
                 data=json.dumps(payload).encode(),
@@ -1545,6 +2901,28 @@ def cmd_server(args) -> None:
             if "draft_n" in t:
                 row["draft_n"] = t.get("draft_n")
                 row["draft_n_accepted"] = t.get("draft_n_accepted")
+            row.update(_generation_digest_fields(body, args.chat))
+            if args.depth_prompt is not None:
+                pn = t.get("prompt_n")
+                cn = t.get("cache_n")
+                band = max(
+                    DEPTH_PROMPT_BAND_MIN,
+                    round(DEPTH_PROMPT_BAND_FRAC * args.depth_prompt),
+                )
+                if not isinstance(pn, int):
+                    raise ValueError("depth prompt response has no prompt_n timing")
+                total_in = pn + cn if isinstance(cn, int) else pn
+                if total_in + args.tg + SERVER_CTX_MARGIN > args.ctx:
+                    raise ValueError(
+                        f"depth prompt overflow: prompt_n={pn} cache_n={cn} "
+                        f"total_in={total_in} + tg={args.tg} + margin "
+                        f"{SERVER_CTX_MARGIN} > ctx={args.ctx}"
+                    )
+                if abs(total_in - args.depth_prompt) > band:
+                    raise ValueError(
+                        f"depth prompt miss: prompt_n={pn} cache_n={cn} "
+                        f"total_in={total_in} target={args.depth_prompt} band=+/-{band}"
+                    )
             return row
 
         with open(jsonl_path, "w") as jf:
@@ -1590,15 +2968,67 @@ def cmd_server(args) -> None:
                     r["round_latency_mean_s"] = round(lat_mean, 4)
                     r["round_latency_max_s"] = round(lat_max, 4)
                     jf.write(json.dumps(r) + "\n")
+                all_rows.extend(results)
                 jf.flush()
+        if args.slot_cycle:
+            if args.depth_prompt is not None:
+                measured_row = all_rows[-1] if all_rows else {}
+                prompt_ms_vals = [
+                    r["prompt_ms"] for r in all_rows if isinstance(r.get("prompt_ms"), (int, float))
+                ]
+                measured_prompt_ms = max(prompt_ms_vals) if prompt_ms_vals else None
+                deep_replay_payload = _server_payload(
+                    args,
+                    args.chat,
+                    prompts[0],
+                    cache_prompt=True,
+                    id_slot=0,
+                )
+                slot_result = run_slot_cycle(
+                    args,
+                    base_url,
+                    shape,
+                    log_path,
+                    jsonl_path,
+                    [prompts[0]],
+                    args.chat,
+                    slot_dir_abs or "",
+                    gtt is not None,
+                    deep={
+                        "measured": measured_row,
+                        "measured_prompt_ms": measured_prompt_ms,
+                        "payload": deep_replay_payload,
+                    },
+                )
+            else:
+                slot_prompts = raw_prompts if raw_prompts is not None else list(prompts)
+                slot_result = run_slot_cycle(
+                    args,
+                    base_url,
+                    shape,
+                    log_path,
+                    jsonl_path,
+                    slot_prompts,
+                    args.chat,
+                    slot_dir_abs or "",
+                    gtt is not None,
+                )
         if getattr(args, "hold_s", 0.0) > 0:
             time.sleep(args.hold_s)
     finally:
         if proc is not None:
-            stop_server(proc)
-            leftovers = kill_leftover_server(port, args.bin)
-            if leftovers:
-                print(f"killed leftover llama-server pids: {leftovers}", file=sys.stderr)
+            if trace:
+                stop_traced_server(proc, trace_socket or "", args.bin, trace_pref)
+            else:
+                stop_server(proc)
+                leftovers = kill_leftover_server(port, args.bin)
+                if leftovers:
+                    print(f"killed leftover llama-server pids: {leftovers}", file=sys.stderr)
+        if relay is not None:
+            relay.stop()
+        if trace_socket:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(trace_socket)
         sampler.stop_flag.set()
         sampler.join(timeout=2)
         if gtt is not None:
@@ -1610,6 +3040,146 @@ def cmd_server(args) -> None:
                 shape,
                 {"hold_s": getattr(args, "hold_s", 0.0), "log": log_path},
             )
+
+    slot_json_path = None
+    if slot_result is not None:
+        if gtt is not None:
+            slot_result["gtt_run"] = gtt.summary()
+        slot_json_path = os.path.join(d, f"slot-{args.slot_cycle}.json")
+        Path(slot_json_path).write_text(json.dumps(slot_result, indent=1) + "\n")
+        print(
+            f"{args.tag} slot cycle {args.slot_cycle} "
+            f"ok={slot_result['validation']['ok']} -> {slot_json_path}"
+        )
+
+    trace_txt_path = None
+    trace_csv_path = None
+    if trace:
+        csvs = sorted(
+            f
+            for f in os.listdir(d)
+            if f.startswith(os.path.basename(trace_pref)) and f.endswith(".csv")
+        )
+        csvs = [f for f in csvs if "kernel_trace" in f] or csvs
+        if not csvs:
+            die(f"no trace csv produced for {trace_pref} (see {log_path})")
+        trace_csv_path = os.path.join(d, csvs[0])
+        trace_txt_path = trace_pref + ".txt"
+        p = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools/server_profile.py"),
+                "trace",
+                trace_csv_path,
+                "--marker",
+                getattr(args, "trace_marker", "softcap_f32"),
+                "--marker-count",
+                str(getattr(args, "trace_marker_count", 1)),
+                "--log",
+                log_path,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if p.returncode != 0:
+            detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
+            die(
+                f"server_profile trace failed "
+                f"({detail[-1] if detail else f'rc={p.returncode}'}); CSV kept at {trace_csv_path}"
+            )
+        header = (
+            f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
+            f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} shape={shape} "
+            f"reps={args.reps} tg={args.tg} marker={getattr(args, 'trace_marker', 'softcap_f32')!r} "
+            f"marker_count={getattr(args, 'trace_marker_count', 1)} log={log_path}\n"
+        )
+        Path(trace_txt_path).write_text(header + p.stdout)
+        print(Path(trace_txt_path).read_text())
+
+    spec_path = None
+    spec_info = None
+    if getattr(args, "spec_profile", False):
+        spec_path = os.path.join(d, f"spec-profile-{shape}-{stamp}.json")
+        cmd = [
+            sys.executable,
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools/server_profile.py"),
+            "profile",
+            "--log",
+            log_path,
+            "--jsonl",
+            jsonl_path,
+            "--out",
+            spec_path,
+            "--tag",
+            args.tag,
+            "--shape",
+            shape,
+        ]
+        if args.depth_prompt is not None:
+            cmd += ["--meta", f"depth_prompt_target={args.depth_prompt}"]
+        if slot_json_path:
+            cmd += ["--meta", f"slot={slot_json_path}"]
+        if trace_txt_path:
+            cmd += ["--meta", f"trace={trace_txt_path}"]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if p.returncode != 0:
+            detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
+            die(
+                f"server_profile profile failed "
+                f"({detail[-1] if detail else f'rc={p.returncode}'}); log kept at {log_path}"
+            )
+        spec_info = json.loads(Path(spec_path).read_text())
+        print(f"{args.tag} spec profile -> {spec_path} {p.stdout.strip()}")
+
+    depth_path = None
+    depth_note = ""
+    if args.depth_prompt is not None and depth_meta is not None:
+        actual = [r["prompt_n"] for r in all_rows if isinstance(r.get("prompt_n"), int)]
+        totals = [
+            r["prompt_n"] + r.get("cache_n", 0)
+            for r in all_rows
+            if isinstance(r.get("prompt_n"), int)
+        ]
+        depth_meta["actual_prompt_n"] = actual
+        depth_meta["actual_prompt_total"] = totals
+        if actual:
+            depth_meta["actual_prompt_n_min"] = min(actual)
+            depth_meta["actual_prompt_n_max"] = max(actual)
+        if totals:
+            depth_meta["actual_prompt_total_min"] = min(totals)
+            depth_meta["actual_prompt_total_max"] = max(totals)
+        depth_path = os.path.join(d, f"depth-prompt-{shape}-{stamp}.json")
+        Path(depth_path).write_text(json.dumps(depth_meta, indent=1) + "\n")
+        actual_s = f"{min(actual)}..{max(actual)}" if actual else "-"
+        total_s = f"{min(totals)}..{max(totals)}" if totals else "-"
+        depth_note = (
+            f" depth_prompt={args.depth_prompt} actual_prompt_n={actual_s} "
+            f"actual_prompt_total={total_s} prompt_source={depth_meta.get('source')} "
+            f"depth_meta={depth_path}"
+        )
+
+    spec_note = ""
+    if spec_info is not None:
+        dflash_profile = spec_info.get("dflash_profile", {})
+        spec_note = (
+            f" spec_profile={spec_path} lv4_stats={len(spec_info.get('spec_stats', []))} "
+            f"dflash_lines={dflash_profile.get('n_lines', 0)} "
+            f"probe={'present' if dflash_profile.get('present') else 'absent'}"
+        )
+    slot_note = ""
+    if slot_result is not None and slot_json_path:
+        slot_note = (
+            f" slot={slot_json_path} slot_ok={int(slot_result['validation']['ok'])} "
+            f"slot_mode={slot_result.get('mode', '?')} slot_dir={slot_dir_abs}"
+        )
+    trace_note = f" trace={trace_txt_path} trace_csv={trace_csv_path}" if trace_txt_path else ""
+
+    if slot_result is not None and not slot_result["validation"]["ok"]:
+        fails = slot_result["validation"]["failures"]
+        print(f"--- slot cycle validation failed ({len(fails)}):", file=sys.stderr)
+        for item in fails:
+            print(f"  {item}", file=sys.stderr)
+        die(f"slot cycle {args.slot_cycle} validation failed; see {slot_json_path}")
 
     mean_dec = statistics.mean(round_dec)
     sd_dec = statistics.stdev(round_dec) if len(round_dec) > 1 else 0.0
@@ -1633,6 +3203,11 @@ def cmd_server(args) -> None:
         + f"kv={kv_label(args)} env={','.join(extra_env) if extra_env else 'none'} log={log_path}"
         + (f" {gtt.note()}" if gtt is not None else "")
         + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
+        + (f" slot_dir={slot_dir_abs}" if slot_dir_abs and not args.slot_cycle else "")
+        + spec_note
+        + slot_note
+        + trace_note
+        + depth_note
     )
     append_summary(
         d,
@@ -1975,6 +3550,51 @@ def main() -> None:
         "--ignore-eos",
         action="store_true",
         help="send ignore_eos=true so every stream generates --tg tokens",
+    )
+    sv.add_argument(
+        "--spec-profile",
+        action="store_true",
+        help="parse lv4 spec stats + DFLASH_PROFILE probe lines into spec-profile JSON",
+    )
+    sv.add_argument(
+        "--slot-dir",
+        help="forward --slot-save-path DIR (created); default <run>/slots for --slot-cycle",
+    )
+    sv.add_argument(
+        "--slot-cycle",
+        metavar="NAME",
+        help="save/erase/restore replay cycle + bad-slot tests; writes slot-<NAME>.json",
+    )
+    sv.add_argument(
+        "--depth-prompt",
+        type=int,
+        default=None,
+        help="size a deterministic prompt to N tokens (chat input_tokens or /tokenize)",
+    )
+    sv.add_argument(
+        "--prompt-source",
+        help="source text for --depth-prompt (default bench/results/corpus-large.txt)",
+    )
+    sv.add_argument(
+        "--trace",
+        action="store_true",
+        help="rocprofv3 kernel trace of this server run (container; shallow only)",
+    )
+    sv.add_argument(
+        "--trace-marker",
+        default="softcap_f32",
+        help="kernel-name substring cutting server trace window boundaries",
+    )
+    sv.add_argument(
+        "--trace-marker-count",
+        type=int,
+        default=1,
+        help="marker occurrences per server trace window (default 1)",
+    )
+    sv.add_argument(
+        "--allow-deep-trace",
+        action="store_true",
+        help="bypass the 16K server trace depth guard and traced-arm tg cap",
     )
     sv.add_argument("--host", action="store_true", help="no ROCm: run the binary directly")
     sv.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")

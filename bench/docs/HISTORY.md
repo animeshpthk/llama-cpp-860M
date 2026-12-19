@@ -2920,3 +2920,74 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `muse-prefill-attn-plan`, promoted next high `muse-profile-dflash` to
   ongoing (no GPU job started); next shallow `q4-mulmat-ubatch`;
   HANDOFF/CHECKLIST updated.
+
+## 2026-12-20 04:25 — iter30 Muse DFlash2 pipeline/slot profile: no patch; shallow+64K measured
+
+- Planner/reviewer approved host-only default-off `LLAMA_DFLASH_PROFILE` probe
+  in worktree `llama-iter30` branch `iter30-dflash-profile` at `d830ee1d3`
+  (host timers only; diff `/tmp/opencode/iter30.diff`) plus harness extensions
+  in `bench/run.py`, `bench/tools/server_profile.py`, `bench/README.md`
+  (`server --spec-profile`, `--slot-dir/--slot-cycle` shallow/deep,
+  `--depth-prompt/--prompt-source`, `--trace` Unix-socket TCP relay with
+  shallow guard). Static proof: 174/174 common objects; 164/164 device
+  metadata/symbols; 82 raw + 82 controlled prefix-map-match device `.text`
+  =164/164 combined; 174/174 outer `.text`; `non_path_disasm_diffs=0`.
+  Candidate `llama-server 3baf8b80...`, impl `19d8797c...`,
+  `libggml-hip ff78ab66...`. Tier0: Gemma KLD controls baseline/off/on and
+  same-bin off/on all mean -0.000000, max0.000038, 99.9%0.000038, top-p100%,
+  PPL2409.2726; E4B safe ctx4096 ub1 PPL both45.9449±3.84970 (12K stock PPL
+  remains unsafe/OOM); greedy Muse digest identical and probe overhead ~-0.35%
+  within noise; invalid env warn once /0 probe lines; trace dry run rc0.
+- Tier1 shallow real-chat interleaved (`tg64 r3 np1`): no-draft
+  **4.56±0.07/4.56±0.09**, DFlash7 **9.30±0.77/9.38±0.76**, DFlash15
+  **10.50±1.19/10.27±1.57** t/s. Steady probe stage shares of generation wall
+  (probe wall): D15 target verify **84.2%**, draft **13.8%** (submit20.5 +
+  sync434.7 ms per 9 rounds; build/walk~0.1 ms), residual **1.8%**; D7 target
+  **85.3%**, draft **13.0%**, residual1.6%. Trace (`iter30-s1-trace-d15`,
+  tg32; 15,750 events, 6 softcap windows + startup windows): target prompt
+  kernels ~2.55 s vs DFlash injection ~29 ms; async probe raw
+  `prompt_feat=2478.6 ms` absorbs pending target prefill because unsynced
+  prompt batches block the following draft-context call. Decode per round:
+  target graph ~312.5 ms (417 Q4_K MMQ +52 attention + output lm-head14.6 ms),
+  injection ~3.6 ms (11 Q4_K calls), draft block ~49 ms (36 Q4_K calls incl
+  shared lm-head14.6 ms + 11 conv/selector +5 attention); lattice
+  **425,984 B/round**, host walk ~0.005 ms/round; draft sync bracket is draft
+  GPU compute wait, not readback. No-draft trace control: 32 per-token windows
+ 1,266 kernels/~180.1 ms; reconcile1.056 warning from startup/host gaps.
+- Slots: shallow DFlash15 **55/55** checks (2 cycles, files55.7/66.4 MB,
+  save16/18 ms, erase6/8 ms, restore22/25 ms, replay cache_n257 vs live183,
+  total262, digest/counters identical, bad400 healthy, GTT growth0); shallow
+  no-draft control **55/55** (files29.4/34.8 MB, replay257/live183).
+- Tier2 deep d64K (`iter30-s2-deep-d15`, `--depth-prompt 65504
+  --prompt-source corpus-large.txt`, actual prompt_n **65503** in ±131 band,
+  fill **804,957 ms / 65503 =81.37 t/s**, 13.4 min; context check
+  65503+64=65567<=393216). Measured decode predicted64/11.313 s, draft321/39
+  accepted (**12.15%**, mean2.70) on corpus; steady slot replay prompt
+  5+cache65498=65503, prompt_ms657.071 (0.000816×; no refill), predicted
+  10.700 s, identical digest/counters. Probe generation wall measured
+  11.501 s: target verify9.531/82.9%, draft1.694/14.7%, residual.252/2.2%;
+  steady replay 10.832 s: target9.444/87.2%, draft1.176/10.9%, residual
+  .192/1.8% (first request includes ~563 ms one-time draft graph setup).
+  Raw prompt target592.7 s/feat212.1 s has same async caveat; injection volume
+  65848 tokens source/trace-calibrated ~10 s (~1%), target prefill dominates.
+  Slot **26/26** checks: file **727,942,416 B** (3 checkpoints168.781 MiB +
+  draft40.774 MiB), save333.8/erase94.7/restore208.1 ms, partial reused cache
+  65498 vs total-1=65502 diagnostic only; bad400 healthy; GTT growth0.
+  GTT base73.5, peak **22,845.4 MiB / total22,888.2** (headroom **42.7 MiB**
+  peak; tail21,109.1, headroom1,779.1 MiB); no OOM. 384K unmeasured.
+- Verdict: **no production cache/pipeline patch**; target verify dominates
+  (84-87% gen) and draft block is the only ≥10% stage (11-14% steady) with no
+  source-identified generic exact change removing ≥50% (shared lm-head ~30%
+  needed by selector; 5 draft Q4_K layers ~53%); injection/readback/walk
+  sub-1%; residual≤2.2%; slots correct/fast; no ≥100 MB capacity return shown.
+  Prior art #30196 sync not material, #33379 residual <5%, #34109 adaptive
+  draft length is a separate possible deep-policy follow-up (not tested),
+  #33537 reserve not evidenced here (draft shares parent compute buffers;
+  device feature path #35226 active). Deep 64K+vision+DFlash peak headroom
+  42.7 MiB recorded as serving-capacity caution. Result doc
+  `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
+  `TUNING-EVIDENCE-iter30.md`, plan/verdict iter30. Cleanup: probe
+  worktree/branch deleted, candidate/dist removed; baseline `d830ee1d3` and
+  binaries unchanged; raw runs `$BENCH_ROOT/results/runs/iter30-*` retained.
+  Checklist `muse-profile-dflash` removed; next target `q4-mulmat-ubatch`
+  (medium, shallow Q4_K MMQ scheduling/L2); keep pending small ops smokes.
