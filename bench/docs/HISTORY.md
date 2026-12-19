@@ -2352,3 +2352,19 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   (`bench/results/TUNING-PLAN-iter27.md`), with prior art first, generic
   host-only default-off env gate, Stage-0 MUL_MAT shapes, and explicit numeric
   floor classification (MMQ q8_1 vs dequant+hipBLAS is not merely re-association).
+
+
+## 2026-12-19 12:55 — iter27 plan ready: Nanbeige Q6_K forced-MMQ at ub512
+
+- Planner wrote `bench/results/TUNING-PLAN-iter27.md`: one host-only default-off
+  RDNA3.5 dense Q6_K env gate `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE` in `mmq.cu`
+  extending the `ne11 <= 256` threshold to ub512, with no new kernels/templates
+  or model constants. Prior art checked (upstream #18666/#18537/#32224/#28195
+  and strix `bb030af`); no existing dense Q6_K forced-MMQ-at-ub512 gate.
+- Stage-0 op gate requires both Q6_K MUL_MAT shapes (gate/up 10752x512x3072,
+  down 3072x512x10752) >=1.08x with Q8_0 drift control <=1%. Numeric floor
+  classified as the same-binary control floor (not the re-batching floor)
+  because F16 dequant+hipBLAS vs q8_1 MMQ is a different activation-precision/
+  compute path; pre-registered binary control + KLD/null/decode guard and
+  gate0-vs-gate1 checks at ub512 shapes. Next: implementer worktree
+  `$BENCH_SRC/llama-iter27` from `98ab422e0`.

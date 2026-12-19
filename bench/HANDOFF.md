@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 12:30 IST**.
+Updated **2026-12-19 12:55 IST**.
 
 ## Live state
 
@@ -98,35 +98,47 @@ Updated **2026-12-19 12:30 IST**.
   `tester` subagent touches the GPU via `bench/run.py`; never mention upstream
   PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 12:30 IST — iter26 rejected; next task Q6_K forced-MMQ at ub512
+## Compaction block — 2026-12-19 12:55 IST — iter27 plan done; implement Q6_K forced-MMQ
 
 - **Current truth:** baseline `98ab422e0`; iter26 rejected/cleaned; checklist
   atomized with only `nanbeige-q6k-mmq-ub512` active; multi-model audit complete
-  and outcome split into atomic items.
-- **Next task (iter27): Nanbeige Q6_K forced-MMQ threshold probe at ub512.**
-  Planner should write `bench/results/TUNING-PLAN-iter27.md`:
-  - Prior art first (upstream PRs/issues, strix, merged history); verify any
-    "already present" claim in worktree `98ab422e0`.
-  - Generic host-only RDNA3.5 env gate default off; target the Q6_K MMQ
-    threshold/forced-MMQ at `ggml_cuda_should_use_mmq`/`mmq.cu:502` (`ne11<=256`
-    -> ub512 takes dequant+hipBLAS; Q6_K MMQ static 211 VGPR/0 spills). No model
-    constants; off-path identical kernel/launch/codegen; fallback unchanged.
-  - Stage-0 decisive `MUL_MAT` Q6_K ub512 shapes: gate/up m=10752, n=512, k=3072
-    and down m=3072, n=512, k=10752 (plus Q8_0 sibling/control); current path
-    is `dequantize_block_q6_K<__half>` + `Cijk` hipBLAS (~7.3 s per pp2048
-    prefill batch), forced MMQ must beat it; ub256/128 were slower so directly
-    probe forced MMQ at ub512; stop gate pre-registered (e.g. ≥1.08× op).
-  - Numeric gate: Q6_K dequant+hipBLAS F16 vs MMQ q8_1 activations is **not**
-    merely a reduction re-association; planner must explicitly classify the
-    correct floor (binary control vs measured re-batching floor) and justify
-    from AGENTS/METHOD before any GPU work; exact `llama-perplexity --kl-divergence`
-    at exercised prefill shapes; decode guard; reject if above chosen floor.
-  - If Stage-0 passes: e2e pp2048 d0/16K/64K/128K order-reversed same-binary
-    gate off/on, KLD/PPL, trace mechanism; expected value is shallow/mid
-    (Q6_K path ~77% d0, ~33% timed 16K, ~12% projected 64K, ~6.5% 128K); it
-    does not raise context/memory ceiling. Also generic dispatch touches Groot
-    Q6_K ~10%.
-  - Split if needed: do not bundle NVFP4/attention into iter27.
+  and outcome split into atomic items. **iter27 plan complete**:
+  `bench/results/TUNING-PLAN-iter27.md` (committed).
+- **Active task (iter27): implement and test Nanbeige Q6_K forced-MMQ probe.**
+  Plan contract:
+  - One mechanism: host-only default-off RDNA3.5 env gate
+    `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE=0/1` in `ggml/src/ggml-cuda/mmq.cu`
+    `ggml_cuda_should_use_mmq()`; dense `n_experts == 0` Q6_K only, extends
+    RDNA3.5 `ne11 <= 256` threshold to true at ub512; no new kernels/templates,
+    no model constants, `MUL_MAT_ID`/MoE unchanged, earlier guards/fallbacks
+    preserved, off-path zero device codegen/symbol diffs.
+  - Prior art checked: upstream #18666/#18537/#32224/#28195 + strix `bb030af`;
+    no dense Q6_K forced-MMQ-at-ub512 implementation; Tier 0 must run ancestry
+    checks in `98ab422e0` worktree and verify compiled `mul_mat_q<Q6_K,128>` /
+    `quantize_mmq_q8_1` and `J=128` selection.
+  - Stage-0: canonical `run.py op` `MUL_MAT` Q6_K gate/up
+    `m=10752,n=512,k=3072` and down `m=3072,n=512,k=10752`, Q8_0 siblings as
+    control, interleaved `0,1,1,0,0,1,1,0`; require **both Q6_K >=1.08× faster**
+    (both directions or paired mean with CI <0.5× effect), Q8_0 drift <=1%;
+    otherwise stop, no KLD/e2e/patch.
+  - Numeric gate: Q6_K dequant-to-F16 + `Cijk` (F16 activations) vs MMQ
+    (int8×scales + q8_1 activations) is a **different activation-precision/
+    compute path**, not re-association -> required floor is the **same-binary
+    control floor** (mean KLD ~0, max <=~4.3e-5, top-p 100%, identical PPL),
+    **not** the 0.0114/2.5% re-batching floor. Run gate0-vs-gate0 null and
+    gate0-vs-gate1 at `-c512 --chunks4 --ub512` and `-c4096 --chunks1 --ub512`
+    with fixed `q8_0/q5_1` KV, shipped env fixed; decode PPL guard
+    (`--ctx 12288 --ub 1`). Any drift above control is a hard numeric reject.
+  - If Stage-0 + numeric pass: e2e pp2048 d0/16K/64K/128K order-reversed
+    same-binary (`-r 5`), accept paired mean >=+2% d0/16K and >=-1% 64K/128K;
+    tg128 guard >=-1%; Groot pp2048 generic guard if shared-env shipping;
+    `--no-bins` mechanism trace at 16K; remove Stage-0 fixtures for production;
+    patch at series 8 + manifest/STACK/HISTORY/BENCHMARKS/README per plan.
+  - Worktree: fresh `$BENCH_SRC/llama-iter27`
+    (`/var/home/fine/llama-swap/bench/direct/src/llama-iter27`, branch
+    `iter27-q6k-mmq-ub512`) from `98ab422e0`; never touch `igpu-build` or
+    `build-igpu/bin`. Next step: launch implementer per plan; then reviewer,
+    then tester (Tier 1-2 first). Do not bundle NVFP4/attention.
 - **After iter27 (ranked):**
   1. Long-context floor diagnostics: decode traces Nanbeige q8_0/q5_1
      (`nanbeige-q5-1-kv-decode`, currently low -> likely promote) and Groot
@@ -140,10 +152,11 @@ Updated **2026-12-19 12:30 IST**.
   4. Groot/Qwen/Gemma SWA D256 WMMA spill mechanism (`wmma-d256-spill-probe`).
   5. Ceiling matmul items: `q4-mulmat-ubatch` (Gemma Q4_0), Gemma SWA D256
      attention; serving/ISA/upstream backlog.
-- **Artifacts:** `TUNING-PLAN-iter26.md`, `TUNING-VERDICT-iter26.md`,
-  `TUNING-EVIDENCE-iter26.md`; `MODEL-ISA-AUDIT-2026-12-19.md`;
-  `TUNING-PLAN/VERDICT/EVIDENCE-iter25.md` etc.; raw `phase2-*`, `iter26-*`.
-  `run.py` supports `--ctk/--ctv` and `trace_bins.py --no-bins`.
+- **Artifacts:** `TUNING-PLAN-iter27.md`; `TUNING-PLAN-iter26.md`,
+  `TUNING-VERDICT-iter26.md`, `TUNING-EVIDENCE-iter26.md`;
+  `MODEL-ISA-AUDIT-2026-12-19.md`; `TUNING-PLAN/VERDICT/EVIDENCE-iter25.md`
+  etc.; raw `phase2-*`, `iter26-*`. `run.py` supports `--ctk/--ctv` and
+  `trace_bins.py --no-bins`.
 
 ## Trees
 

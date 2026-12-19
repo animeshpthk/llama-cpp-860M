@@ -331,7 +331,7 @@
       "title": "Nanbeige Q6_K forced-MMQ threshold probe at ub512",
       "notes": [
         "Evidence (Phase 2/3 audit 2026-12-19): Q6_K prefill is dequant-to-F16 + hipBLAS (`Cijk` 62.9% d0 / 34.3% d16k + Q6_K dequant 10.7%/5.8% + convert 3.8%/2.1%); `ggml_cuda_should_use_mmq` on RDNA3.5 returns `ne11 <= 256` for Q6_K (`mmq.cu:502`), so ub512 takes dequant+Cijk. Q6_K MMQ static is clean (211 VGPR, 0 spills). Interleaved ub sweep d0 q8_0/q5_1: ub512 406.62/393.42 t/s, ub256 377.50/372.19, ub128 312.17/309.79 — smaller ubatch slower, not an easy threshold win.",
-        "Next action: planner prior-art + generic env-gated forced-MMQ/threshold probe at ub512; exact MUL_MAT/Stage-0 decisive op first, then KLD/e2e only if it passes; do not assume MMQ wins. Generic Q6_K dispatch also touches Groot's ~10% Q6_K BLAS share."
+        "iter27 plan written: `bench/results/TUNING-PLAN-iter27.md` — host-only default-off RDNA3.5 dense Q6_K env gate `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE` in `mmq.cu` (no new kernels), Stage-0 `MUL_MAT` gate/up and down shapes requiring both >=1.08x, binary-control numeric floor (not re-batching floor) plus KLD/null/decode-guard, e2e d0/16K/64K/128K and Groot generic guard. Next: implementer in fresh worktree `$BENCH_SRC/llama-iter27` from `98ab422e0`."
       ],
       "refs": [
         "bench/results/MODEL-ISA-AUDIT-2026-12-19.md",
