@@ -1,7 +1,12 @@
 # Model ISA/objdump audit — Groot, Nanbeige, Inkling-2, Gemma4-26B (2026-12-19)
 
-Status: **Phase 1 CPU-only static audit + Phase 2 trace inventory
-(2026-12-19); Phase 3 candidates ranked.** Phase 1 made no GPU run,
+Status: **Phase 1 CPU-only static audit + Phase 2 trace inventory + Phase 3
+candidate ranking COMPLETE (2026-12-19).** Audit outcomes are tracked as atomic
+checklist items (`nanbeige-q6k-mmq-ub512` active; `inkling-attn-indexed-spill`,
+`inkling-nvfp4-moe`, `wmma-d256-spill-probe`, `nanbeige-q5-1-kv-decode`
+backlog); the previous broad audit checklist item was retired 2026-12-19.
+Candidate 1 (Nanbeige D128 attention width) was subsequently tested in iter26
+and rejected at Stage-0 (`TUNING-EVIDENCE-iter26.md`). Phase 1 made no GPU run,
 benchmark, build, source edit, patch edit or checklist edit. Phase 2 ran
 `run.py p` traces through the tester on the baseline build (`build-igpu/bin`);
 raw runs under `$BENCH_ROOT/results/runs/phase2-*` and `phase3-nanbeige-ub*`.
@@ -526,37 +531,45 @@ timed-bin shares use the marker class table.
   `<128,128,32,2>`; smaller ncols variants `<128,128,16,2>` (13 spills) and
   `<128,128,8,2>` (0 spills) exist, plus spill-free tile sibling.
 
-## Phase 3 candidate ranking after runtime shares (2026-12-19)
+## Phase 3 candidate ranking after runtime shares (2026-12-19; outcome 2026-12-19)
 
-1. **Nanbeige D128 GQA6 prefill attention spill — highest deep single-stream
-   target.** `flash_attn_ext_f16<128,128,32,2>` is 51.2% at d16k and spills
-   70 VGPR/18 SGPR; test existing spill-free `<128,128,8,2>` / low-spill
-   `<128,128,16,2>` or tile `<128,128,32,2,F16,F16>` dispatch via a Stage-0
-   single-op probe. Also confirm whether `<128,128,8,2>` could remove spills
-   without losing throughput.
-2. **Nanbeige Q6_K dequant+hipBLAS vs forced MMQ at ub512 — high share, quick
-   probe.** 62.9% of d0 and ~40% of d16k (Cijk+dequant+convert); ub256/128
-   slower is not decisive with smaller ubatch. A generic env-gated threshold
-   probe (`ne11=512` on RDNA3.5 Q6_K, keep current default off) + exact
-   `MUL_MAT`/e2e check; if MMQ wins, treat as generic Q6_K dispatch for
-   RDNA3.5 (also touches Groot's ~10% Q6_K BLAS share). If it loses, close.
-3. **Inkling indexed-bias D128 attention spill + NVFP4 MoE MMQ.** Attention
-   spill is 10.9% d0/30.2% d16k (actual kernel `<128,128,64,1,false,true>`,
-   90 spills, 224 B private, 33.6k instr); test compiled `<128,128,32,1>` /
-   `<128,128,16,1>` variants first. Separately NVFP4 MoE MMQ is 51.9% d0 /
-   44.0% d16k (0 spills, 2,180 instr, 96 `v_perm`, 6 WMMA); generic NVFP4
-   unpack/MMQ optimization is high leverage but requires prior art and a real
-   kernel plan; do not assume a simple config change from static counts.
-4. **Groot D256 GQA8 dense attention spill — medium.** 20.7% of whole d16k
-   trace, kernel `<256,256,8,8>` 273/10 spills; existing
-   `wmma-d256-spill-probe` now has a confirmed deep share. All compiled D256
-   WMMA variants spill (149-480), so smaller ncols alone is unlikely to fix.
-   BF16 conversion hypothesis is falsified (0.07%/0.46%); Groot Q6_K BLAS path
-   rides along with candidate 2.
+1. **CLOSED — Nanbeige D128 GQA6 prefill attention width (iter26).**
+   `flash_attn_ext_f16<128,128,32,2>` was 51.2% d16k with 70/18 spills; the
+   exact Stage-0 probe of already-compiled `<128,128,16,2>` / `<128,128,8,2>`
+   MMA and dense tile was rejected: gate1 **1.249x slower**, gate2 **2.243x**,
+   gate3 **1.872x** on D128 GQA6 q8_0 (F16 consistent). Spill removal on
+   narrower widths does not pay; evidence `TUNING-EVIDENCE-iter26.md`. Do not
+   reopen without a materially different mechanism.
+2. **NEXT — Nanbeige Q6_K dequant+hipBLAS vs forced MMQ at ub512**
+   (checklist `nanbeige-q6k-mmq-ub512`). 62.9% of d0 and ~40% of d16k
+   (Cijk+dequant+convert); ub256/128 slower is not decisive with smaller
+   ubatch. A generic env-gated threshold probe (`ne11=512` on RDNA3.5 Q6_K,
+   default off) + exact `MUL_MAT`/e2e check; if MMQ wins, generic Q6_K dispatch
+   also touches Groot's ~10% Q6_K BLAS share. If it loses, close.
+3. **Inkling — two independent high-priority items.**
+   - `inkling-attn-indexed-spill`: indexed-bias D128 attention spill is 10.9%
+     d0 / 30.2% d16k (actual kernel `<128,128,64,1,false,true>`, 90 spills,
+     224 B private, 33.6k instr); test compiled `<128,128,32,1>` (29 spills) /
+     `<128,128,16,1>` (4 spills) via generic dispatch probe.
+   - `inkling-nvfp4-moe`: NVFP4 MoE MMQ is 51.9% d0 / 44.0% d16k (0 spills,
+     2,180 instr, 96 `v_perm`, 6 WMMA); active kernel already fuses E2M1->int8
+     LUT decode + int8 WMMA. Separate F16 dequant+hipBLAS ruled out on memory/
+     traffic (full F16 ~40.8 GB > 22.35 GiB GTT; hundreds of GB per pp2048);
+     requires prior-art/Stage-0 kernel probe, do not assume a large win.
+4. **Groot/D256 — `wmma-d256-spill-probe`.** Groot D256 GQA8 is 20.7% of
+   whole d16k trace, kernel `<256,256,8,8>` 273/10 spills; existing item now
+   covers Groot/Qwen dense/Gemma SWA. All compiled D256 WMMA variants spill
+   (149-480), so smaller ncols alone is unlikely to fix. Groot BF16 conversion
+   falsified (0.07%/0.46%); Groot Q6_K path rides with item 2.
 5. **Gemma4-26B lower priority.** SWA D256 `flash_attn_ext_f16<256,256,32,2>`
-   (270 spills) is ~8.7% d0 / ~7.4% whole d16k; global D512 tile dominates
-   deep prefill (52.3% timed d16k) and is the already-closed D512 scalar tile
-   route. Q4_0 MMQ is clean (66% d0, 37% d16k).
+   (270 spills) is ~8.7% d0 / ~7.4% whole d16k (covered by
+   `wmma-d256-spill-probe`); global D512 tile dominates deep prefill (52.3%
+   timed d16k) and is the closed D512 scalar tile route
+   (`gemma-d512-tile`). Q4_0 MMQ is clean (66% d0, 37% d16k).
+6. **Other open atomic items:** `nanbeige-q5-1-kv-decode` (decode trace for
+   mixed q8_0/q5_1 whole-cache F16 fallback; prefill only 0.3%/1.2%),
+   `q4-mulmat-ubatch` (Gemma shallow prefill Q4_0 efficiency), and the
+   serving/ISA/upstream backlog.
 
 ## Blocked / skipped items
 

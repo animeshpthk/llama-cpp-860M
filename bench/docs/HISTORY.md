@@ -2324,3 +2324,19 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   the measured ~6.5 s NVFP4 time. Plausible direction is optimizing the fused
   decode/unpack in MMQ after prior-art/Stage-0 probe, not adding a dequant
   stage; no claim of large headroom yet.
+
+## 2026-12-19 12:35 — checklist atomized; multi-model audit outcome split
+
+- Retired the broad `multi-model-isa-audit` checklist item after Phase 1-3
+  completion; outcome now lives in `MODEL-ISA-AUDIT-2026-12-19.md` Phase 3 and
+  atomic checklist items: `nanbeige-q6k-mmq-ub512` (active/high; next),
+  `inkling-attn-indexed-spill` and `inkling-nvfp4-moe` (backlog/high),
+  `wmma-d256-spill-probe` (Groot/Qwen/Gemma SWA), `nanbeige-q5-1-kv-decode`
+  (backlog/low). D128 GQA6 width probe recorded closed/rejected from iter26.
+- Cleaned stale/completed items: removed `current-base-rebuild` (folded
+  verification into `next-igpu-release`), trimmed `gemma-d512-tile` to closed
+  state, split `upstream-followups-dsv4-gdn` into three parked follow-ups
+  (`dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`), moved
+  `q4-mulmat-ubatch` to medium backlog, tightened notes/actions on serving,
+  cache-policy, release, and gate-on KLD items. Active list is now one task:
+  Nanbeige Q6_K forced-MMQ threshold probe at ub512.
