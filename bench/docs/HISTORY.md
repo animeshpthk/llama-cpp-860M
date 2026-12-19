@@ -2754,3 +2754,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Target1024 works for base/vision (fit optimistic ~90-115MiB vs target).
   Target2309 only covers draft file, not ~528MiB draft context/compute; use
   fit-target~2837 (=512+total draft cost2325) for DFlash to target512.
+
+## 2026-12-19 21:42 — next focus: Muse ISA decompile then runtime profiling; compaction prep
+
+- Added high-priority sequence to checklist: `muse-isa-decompile` (CPU-only
+  gfx1152 ISA/objdump pass on Muse Q4_K/Q6_K mats, 13 global D128 GQA16 full
+  attention, 39 SWA-2048 layers, DFlash as needed) followed by
+  `muse-runtime-profile` (depth profile 0/64K/256K/384K, global-vs-SWA vs
+  matmul/KV read + DFlash pipeline breakdown via tester/run.py).
+- Compaction state refreshed in HANDOFF: baseline d830ee1d3/6 patches verified,
+  active llama-swap models 5 (MuseChat, GemmaChat, GemmaE4BChat, QwenChat,
+  QwenVision), Qwen profiles consolidated + Unsloth sampling, model cleanup
+  (~20.7GB freed), capacity/fit facts, pending small smokes (QwenChat183552,
+  Muse image@384K, orchestration).
+- Parked Inkling optimization checklist items as low after weights deleted.
+- DFlash caching review: draft SWA KV (50MiB) already injected incrementally;
+  prompt cache/slot checkpoints save+restore draft/spec state; target features
+  use device buffer. Extra 714MiB headroom likely won't beat draft weight-read
+  cost; DFlash pipeline breakdown added to muse-runtime-profile.

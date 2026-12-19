@@ -1,13 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 21:13 IST** for compaction.
+Updated **2026-12-19 21:42 IST** for compaction.
 
 ## Live state
 
-- **Repo:** `main` pushed through `0e447c3ec` (draft-benefit harness),
-  results/docs commit on top; clean except untracked stale
-  `bench/results/TUNING-PLAN-iter23.md`. Local `upstream/master` is
-  **`075e6c75d9`** (fetched 2026-12-19; 48 commits after prior `c000059b`).
+- **Repo:** `main` pushed through `5908a06ae` (Muse fit compensation probes);
+  compaction commit on top. Clean except untracked stale
+  `bench/results/TUNING-PLAN-iter23.md` and stray `master.pid`. Local
+  `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -49,8 +49,11 @@ Updated **2026-12-19 21:13 IST** for compaction.
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
 - **No GPU job or code-tuning iteration is active.** No probe worktree has been
   left behind (iter26/27/28 worktrees/branches deleted; raw runs retained).
-  Muse vision smoke and baseline revalidation ran on this build; config has
-  Muse mmproj + `IMAGE_MAX_TOKENS=4096` enabled.
+  Active llama-swap models: `MuseChat`, `GemmaChat`, `GemmaE4BChat`,
+  `QwenChat`, `QwenVision` (5). Model dir cleaned ~97GB→~78GB (Inkling,
+  Qwen DFlash2, E4B dspark, stories15M deleted; GemmaE4BDspark profile
+  removed). Muse vision smoke and baseline revalidation ran on this build;
+  config has Muse mmproj + `IMAGE_MAX_TOKENS=4096` enabled.
 - **Multi-model ISA audit COMPLETE (Phase 1–3):**
   `bench/results/MODEL-ISA-AUDIT-2026-12-19.md` (172 objects, 162 device,
   10,340 kernels / 7,595 non-stub; scan `/tmp/opencode/model-isa-audit/`).
@@ -239,8 +242,10 @@ a llama-swap-routed catalogue:
 - **Mistral 5 Nano Preview 95B-A7B**: ~47–51 GB MXFP4 > 22.35 GiB GTT and
   30 GiB host RAM; active 6.7B ≈3.5GB/token streamed from NVMe gives <1–2 t/s
   best case; mmap/readahead/prefetch cannot overcome working set; drop.
-- **Inkling-2-Mini** (16.4 GiB) squeezed by Glimmer/Gemma/Qwen; can prune if
-  not serving a distinct niche.
+- **Inkling-2-Mini DELETED (2026-12-19):** `Inkling-2-Mini-UD-Q4_K_XL.gguf`
+  (17GB) removed in model cleanup; it was optional/prune and has no active
+  config. Its ISA/audit findings remain only in `MODEL-ISA-AUDIT-2026-12-19.md`;
+  parked checklist items refer to re-obtaining weights if ever revisited.
 - **Nanbeige/Groot DELETED (2026-12-19):** model files
   `Nanbeige4.3-3B-Q6_K.gguf` and `Groot-19B-A3B-Q4_K_M.gguf` removed;
   `GrootChat` removed from llama-swap config; no Nanbeige entry existed.
@@ -250,23 +255,26 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft and vision
-  smoke passed on rebased baseline; draft n_max/no-draft tuning remains.
-- **Backlog high:** `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
-  `inkling-nvfp4-moe`.
+- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — vision/text/draft
+  smokes and config done; orchestration/image-at-384K smoke remaining;
+  `gemma-26b-swarm-serving` (high) — 4×128K + MTP config/speed done;
+  orchestration/time-slicing smoke remaining.
+- **Backlog high / current focus:** **`muse-isa-decompile`** → **`muse-runtime-profile`**
+  (set 2026-12-19; decompile first, then depth profiling 0/64K/256K/384K).
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
 - **Backlog medium:** `wmma-d256-spill-probe` (Groot/Qwen dense/Gemma SWA),
   `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release` (baseline now
-  upstream075e/6 patches), `isa-kernel-audit`.
-- **Low:** `gemma4-draft-cost-benefit`, `gemma-serving-uncached`,
-  `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
-  `video-audio-mmproj`.
+  upstream075e/6 patches), `isa-kernel-audit`, `gemma-e4b-audio-role`
+  (audio/lightweight keep-vs-prune decision).
+- **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
+  `gemma-serving-uncached`, `isa-cache-policy-probe`, `engram-page-faults`,
+  `shallow-nonmatmul-overhead`, `video-audio-mmproj`.
 - **Parked/blocked:** `gemma-d512-tile`, `gemma-swa-mask-bounds`, upstream
   follow-ups (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`,
   `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
   `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`,
-  `vllm-sglang`.
+  `vllm-sglang`, Inkling follow-ups (weights deleted).
 
 ## Key measured truth (do not relitigate)
 
@@ -316,68 +324,68 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-1. **No active code-tuning iteration; no GPU job running.** Do not resume
-   Nanbeige/Groot (files deleted, configs removed); iter28 closed. PR #34900 no
-   mutations without owner approval.
-2. **Smoke completed (see live-state bullet):** Muse base prefill/dec 102.91/
-   91.75/5.23 t/s and Gemma 453.61/258.48/25.09 t/s (pp d0 / pp d16K / tg d16K);
-   Muse text+DFlash2 server pass (8.09 t/s, acceptance35%, GTT18.2GB); Gemma
-   mmproj+MTP pass (18.56 t/s, acceptance21.2%, GTT16.3GB).
-3. **Rebase completed 2026-12-19:** baseline to upstream master `075e6c75d9`
-   + 6 patches (HEAD `d830ee1d3`, build13526, dual build rc0). PR #32741 merged
-   upstream at `9eb67f8fe` and patch retired (UPSTREAMED/STACK/README updated;
-   `hip-fa` and `get-rows` patch contexts refreshed). New baseline includes
-   #35153 `b4db4eb` Glimmer1.5 vision; MuseChat MMPROJ_FILE/opencode image
-   re-enabled; llama-swap restarted. Baseline revalidation completed (item 5).
-4. **Muse vision+DFlash done (2026-12-19):** ctx32K/128K server loaded
-   `muse-glimmer-1.5` Q4 mmproj; image CLI path passed with `--jinja`;
-   `IMAGE_MAX_TOKENS=4096` added. Real-chat A/B: no-draft4.52 t/s vs DFlash
-   n_max7 9.14 (2.02×) vs n_max15 **10.49 t/s (2.32×)**, acceptance0.435,
-   GTT peak20079MiB; MuseChat moved to `SPEC_DRAFT_N_MAX=15`. Next: measure
-   orchestration/time-slicing and optional open PR #35154 hybrid KV only if
-   pursuing deeper context; re-check GTT headroom (~2.8GiB) before adding
-   workload.
-5. **Baseline revalidation DONE 2026-12-19** (see live-state bullet):
-   FLASH_ATTN_EXT 4715/4715 off and gates-on; Gemma KLD control and
-   gates-off-vs-on both mean -0.000000/max0.000038/top-p100%, identical PPL.
-   Next GPU work: Muse/Gemma llama-swap time-slicing + disk KV slot restore
-   smoke, Gemma vision image-path check if needed, and any accepted code
-   candidates before refreshing release matrix. `igpu` origin branch not
-   pushed/tagged; release tag remains stale pending fresh matrix.
-6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
-   (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
-   files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points
-   `build-igpu/bin/llama-server`; opencode global config MuseChat default +
-   text+image input. KV-slot disk save/restore makes time-slicing viable despite
-   no model co-residency.
-7. **Gemma swarm (`gemma-26b-swarm-serving` high):** real-chat MTP helps at
-   all widths (np1 +32.6 %, np4 +14.8 %, np8 +30.0 % vs no-draft; see live
-   state and `DRAFT-BENEFIT-2026-12-19.md`); keep MTP `n_max4` in GemmaChat.
-   Capacity: np2×256K main slots loaded at 21,764 MiB peak/1,124 MiB headroom
-   (MTP draft metadata caps at 131K; use np2 ctx262144 for in-metadata draft).
-   **E4B role decision:** audio smoke passed (only local audio encoder);
-   keep one E4B config if audio needed, else prune. Next: set GemmaChat
-   PARALLEL/CTX after decision, measure Muse/Gemma orchestration via llama-swap
-   disk KV slots.
-8. **Cascade-3** only after official GGUF appears; bounded bring-up
-   (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
-   Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);
-   drop. Inkling optional/prune.
-9. **Release/upstream:** `next-igpu-release` open; published tag still stale
-   9-patch `igpu-20261217`; baseline now upstream075e/6 patches; PR #34900
-   open. Docs via `check_docs.py` and gated `commit`; no upstream PR/issue
-   numbers in commit messages.
-10. **Artifacts:** `bench/results/DRAFT-BENEFIT-2026-12-19.md` (real-chat
-    draft verdict); `bench/server_prompts.json` (8 chat/code prompts); key
-    docs in `bench/results/`; raw runs under
-    `$BENCH_ROOT/results/runs/{smoke-*,baseline075e-*,gemma-*,muse-real-*,
-    phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
-    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke,draft-benefit,fit-probe}`;
-    diffs `/tmp/opencode/iter2{6,7,8}.diff`, rebase log
-    `/tmp/opencode/upstream-rebase-build3.log`; backups
-    `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.*`,
-    `/tmp/opencode/config.yaml.before-muse-nmax15-20261219`.
-    New models under `/var/home/fine/gitclones/llama.cpp/models/`.
+1. **No active GPU job or tuning iteration; baseline is ready.** Rebased
+   source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
+   build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
+   q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
+   0.000038, top-p100%, identical PPL). Nanbeige/Groot/Inkling/Qwen-DFlash2/
+   E4B-dspark/stories15M model files deleted; active catalogue models:
+   `MuseChat`, `GemmaChat`, `GemmaE4BChat`, `QwenChat`, `QwenVision`.
+2. **Next focus (owner 2026-12-19) — `muse-isa-decompile` (high, CPU-only):**
+   before any more GPU time, disassemble Muse Glimmer 1.5 hot kernels on
+   gfx1152 using the completed method (`RDNA35-ISA-ROOFLINE-2026-12-18.md`,
+   `MODEL-ISA-AUDIT-2026-12-19.md`): Q4_K/Q6_K dense matvec/matmul, 13 global
+   D128 GQA16 full-attn kernels (dominant at depth), 39 SWA-2048 local layers,
+   DFlash only if needed; VGPR/SGPR/LDS/spills/instruction mix/cache flags/
+   occupancy vs practical roofs; record candidate generic mechanisms or a
+   no-lever finding in `bench/results/MUSE-ISA-*`. No model-specific hacks;
+   Stage-0 synthetic passes are not enough for decode attention.
+3. **Then `muse-runtime-profile` (high, GPU via tester/run.py only):** profile
+   Muse by depth (0/64K/256K/384K, shallow/deep, global-vs-SWA attention vs
+   matmul/DFlash/KV read) on current Q4_K_XL baseline; confirm where the
+   O(context) full-attention term dominates and whether any generic exact
+   lever clears Stage-0 + real trace/e2e + KLD; if structural, stop kernel
+   spend and keep Muse at 128–256K typical / 384K for long tasks with KV-slot
+   restore + Qwen routing. Do not use scratch one-off benchmark scripts.
+4. **Pending ops smokes (small, after/alongside focus):** QwenChat new
+   `CTX=183552` sysfs load smoke; Muse image request at `CTX=393216` (Q4
+   mmproj + DFlash15 + IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap
+   orchestration/time-slicing via disk KV slots; optional audio E4B longer
+   take; measure Qwen MTP? (not planned: fit with mmproj+MTP only ~79K;
+   embedded MTP+vision initializes but memory-tight).
+5. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
+   Q4 mmproj, DFlash15, CTX393216, roundtrip; DFlash 2.32× real-chat,
+   vision smoke pass); Qwen technical/programming specialist (IQ4_XS + Q8_0
+   engram; active profiles only `QwenChat` CTX183552 text and `QwenVision`
+   CTX98304 mmproj UB256; Unsloth sampling thinking temp1.0/top_p.95/top_k20/
+   min_p0/presence0/repeat1 and non-thinking via `off` variant temp0.7/
+   top_p0.8/top_k20/min_p0/presence1.5/repeat1; opencode agents.chat is
+   QwenChat#off example; Qwen fit target2309/file notes); Gemma 26B parallel
+   breadth worker (MTP n_max4, PARALLEL=4 CTX524288 =4×131072, real-chat np1
+   31.68 vs23.89, np4 51.11 vs44.53, np8 66.44 vs51.11 t/s); E4B only
+   audio/lightweight (GemmaE4BChat, audio pass; dspark removed). Backups
+   `/tmp/opencode/{config.yaml,opencode.json}.before-{qwen-shrink,qwen-chat-fitctx,model-cleanup}-20261219`.
+6. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
+   1.20GiB), no context warning; Muse 384K vision+DFlash peak22174MiB
+   headroom714MiB (833MiB tail). Muse fit target512 over-optimistic: base
+   903936 OOMs compute, vision-only 688896 loads headroom395MiB, DFlash arms
+   ignore draft (ctx_other) and OOM. Compensated: target1024 base844544
+   headroom912MiB, vision629248 headroom932MiB; DFlash target2309 (512+file
+   1797) draft695040 headroom109MiB/both480000 headroom127MiB; use ~2837
+   (512+total draft cost2325) to aim512. Qwen main fit ctx183552 target512;
+   mmproj+MTP fit auto np4 picks78848 headroom289MiB; use larger target/verify
+   sysfs. Qwen/Gemma model refs see docs under `bench/results/`.
+7. **Release/upstream:** `next-igpu-release` still open; published tag stale
+   9-patch `igpu-20261217`; PR #34900 open (no mutations without owner);
+   Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
+   `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
+   messages); commit/push changes before compaction end.
+8. **Key artifacts:** `bench/results/{DRAFT-BENEFIT,CAPACITY-ROLES,FIT-QWEN,
+   FIT-MUSE,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
+   `bench/server_prompts.json`, raw runs `$BENCH_ROOT/results/runs/{smoke-*,
+   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
+   `/tmp/opencode/{draft-benefit,fit-probe,muse-fit,smoke}`; backups under
+   `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
 

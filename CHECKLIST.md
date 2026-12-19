@@ -91,6 +91,18 @@ Delete items when done; edit via the `checklist_*` tools.
       area: upstreamables · id: decode-tile-followup
       Ask #32741 author and re-measure after #31234; do not open over #32741 (author's PR).
       refs: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Inkling indexed-bias D128 attention spill (prefill)**
+      area: inkling-prefill · id: inkling-attn-indexed-spill
+      Evidence (Phase 2/3 audit 2026-12-19): actual Inkling prefill attention flash_attn_ext_f16<128,128,64,1,false,true,...> — 90 VGPR spills, 224 B private, 33,621 static instr, 384 WMMA; 10.9% d0 / 30.2% d16k. GQA3 + indexed relative bias forces non-GQA MMA path.
+      Existing compiled smaller indexed-bias variants: <128,128,32,1> 29 spills/20,763 instr; <128,128,16,1> 4 spills/14,365 instr. Next action if model returns: planner prior-art + generic env-gated dispatch probe on exact indexed-bias FLASH_ATTN_EXT Stage-0 shape (D128 GQA3, rel bias K=16, Q=512; F16 or Q8_0 KV); exact KLD/PPL + e2e only if Stage-0 >=1.08x; no model constants.
+      Parked 2026-12-19: Inkling-2-Mini model file deleted in cleanup; re-download if ever revisited. Findings remain in MODEL-ISA-AUDIT-2026-12-19.md.
+      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Inkling NVFP4 MoE MMQ software-unpack optimization (prefill)**
+      area: inkling-moe · id: inkling-nvfp4-moe
+      Evidence (Phase 2/3 audit 2026-12-19): Inkling NVFP4 expert weights (20 layers, 128 experts used 8) run mul_mat_q<(ggml_type)40,32> for 51.9% d0 / 44.0% d16k; 0 spills, 104 VGPR, 2,180 static instr, 96 v_perm, 6 WMMA. gfx1152 has no FP4 hardware; active kernel already fuses E2M1->int8 LUT decode + int8 WMMA, ~1.76 TF effective.
+      Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace; generic dequant fallback slower.
+      Next action if model returns: prior-art + canonical Stage-0 MUL_MAT_ID NVFP4 probe of current kernel vs alternative tile/config/unpack variants; gate_up [2304,2304,128] and down [1152,2304,128]; no large win assumed. Parked 2026-12-19 after Inkling weights deleted.
+      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual override; keep experimental, gate default off**
       area: multimodal · id: bf16-native-encoder
       Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`, series, manifest, or upstream.
@@ -107,17 +119,20 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Backlog
 
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Inkling indexed-bias D128 attention spill (prefill)**
-      area: inkling-prefill · id: inkling-attn-indexed-spill
-      Evidence (Phase 2/3 audit 2026-12-19): actual Inkling prefill attention is `flash_attn_ext_f16<128,128,64,1,false,true,...>` — 90 VGPR spills, 224 B private, 33,621 static instr, 384 WMMA; 10.9% d0 / 30.2% d16k. GQA3 + indexed relative bias forces the non-GQA MMA path (not tile as statically hypothesized).
-      Existing compiled smaller indexed-bias variants: `<128,128,32,1>` 29 spills/20,763 instr; `<128,128,16,1>` 4 spills/14,365 instr. Next action: planner prior-art + generic env-gated dispatch probe on an exact indexed-bias FLASH_ATTN_EXT Stage-0 shape (D128 GQA3, rel bias K=16, Q=512; F16 or Q8_0 KV); exact KLD/PPL + e2e only if Stage-0 >=1.08x; no model constants.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Inkling NVFP4 MoE MMQ software-unpack optimization (prefill)**
-      area: inkling-moe · id: inkling-nvfp4-moe
-      Evidence (Phase 2/3 audit 2026-12-19): Inkling NVFP4 expert weights (20 layers, 128 experts used 8) run `mul_mat_q<(ggml_type)40,32>` for 51.9% d0 / 44.0% d16k; 0 spills, 104 VGPR, 2,180 static instr, 96 v_perm, 6 WMMA. gfx1152 has no FP4 hardware; active kernel already fuses E2M1->int8 LUT decode + int8 WMMA, ~1.76 TF effective in trace.
-      Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace time; generic dequant fallback exists but is slower.
-      Next action: prior-art check + canonical Stage-0 `MUL_MAT_ID` NVFP4 probe of current kernel vs alternative tile/config/unpack variants (exact same arithmetic, env gate default off); gate_up [2304,2304,128] and down [1152,2304,128]; do not assume a large win.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 ISA decompile (hot kernels on gfx1152)**
+      area: muse-isa · id: muse-isa-decompile
+      First step of the Muse optimization cycle; baseline source d830ee1d3 / build-igpu, model Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf (52 layers: 39 SWA-2048 local + 13 global full attention, GQA32/2, head_dim128, Q4_K/Q6_K dense mats, 1M native ctx).
+      Reuse the completed ISA method in bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md and MODEL-ISA-AUDIT-2026-12-19.md: llvm-objdump/readelf on gfx1152 device objects, cite RDNA3.5 ISA sections only by number/paraphrase; record VGPR/SGPR/LDS/spills, instruction mix (dot2/int8/WMMA vs FMA/convert), scheduling/waitcnt/clause, cache flags, occupancy.
+      Targets: Muse Q4_K/Q6_K matvec/matmul kernels, 13 global attention layers (GQA16 full attention DOMINATES at 128K-384K), 39 SWA-2048 local attention layers, DFlash draft kernels only if needed; compare against measured roof (DRAM ~102GB/s, FP16/INT8 practical peaks) and check for spills/bad path selection/codegen regressions.
+      No GPU work; CPU-only decompile first. Output: records in bench/results/MUSE-ISA-* with concrete generic/env-gated candidate mechanisms or an explicit no-lever finding. Do not start runtime work before this audit; Stage-0 synthetic wins are not sufficient for decode attention (iter28 lesson).
+      refs: `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/CAPACITY-ROLES-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 runtime profiling by depth (0/64K/256K/384K)**
+      area: muse-profile · id: muse-runtime-profile
+      Follows muse-isa-decompile; use the ISA findings to choose what to measure. Baseline d830ee1d3/build-igpu, current MuseChat: Q4_K_XL + Q4 mmproj + DFlash2 n_max15, q8_0/q8_0 KV, ctx393216 (384K); also text-only/no-draft arms to isolate.
+      Measure shallow/mid/deep: attention (13 global full-attn layers vs 39 SWA-2048), matvec/matmul, KV read share, GTT headroom; quantify full-attention dominance at 128K/256K/384K and confirm where the linear KV term takes over.
+      Include DFlash pipeline breakdown: draft-block decode (5-layer 2.8B Q4 weights ~1.78GB/step, SWA 50MiB KV) vs target verification vs target-feature injection (device-buffer path) vs DFlash2 lattice CPU readback/host sync; shallow vs 384K. Existing DFlash caches: draft SWA KV injected incrementally, prompt-cache/slot checkpoints save+restore draft state (`save_slot_draft`/`load_slot_draft`, `common_speculative_get/set_state`). 714MiB headroom could cache more state, but likely no gain vs drafting weight-read cost; only pursue measured pipeline/cache optimization if profile shows a real share (e.g. host readback/sync or reused draft state).
+      All GPU work via tester/run.py only (bounded; no build/CPU-heavy jobs during); use run.py p/server appropriately; no throwaway benchmark scripts. Only proceed to candidate patches if a generic exact lever clears Stage-0 + real-model trace/e2e + KLD gate; else report structural full-attention limit and stop. Capacity facts: vision+DFlash 384K peak22174MiB (714MiB headroom); text-only fit target1024→844544 (~912MiB actual); DFlash fit needs ~2837 target.
+      refs: `bench/results/CAPACITY-ROLES-2026-12-19.md`, `bench/results/FIT-MUSE-2026-12-19.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
