@@ -2604,3 +2604,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Removed completed `baseline-revalidate-upstream-075e` checklist item;
   HANDOFF updated. No GPU job running. Next: Gemma MTP vs no-draft and
   np1/np4/np8 scaling, Muse draft n_max tuning, then orchestration/release.
+
+## 2026-12-19 20:25 — Gemma MTP/np matrix: no-draft faster; synthetic prompt caveat
+
+- Tester ran clean matrix via `run.py server`: Gemma Q4_K_XL + BF16 mmproj,
+  ctx32768, pp512/tg64, reps3, `--ignore-eos`, q8_0 KV, gates on, np1/4/8,
+  MTP draft-mtp N_MAX4 vs no-draft (tags `gemma-{mtp,nodraft}-np{1,4,8}-ie`).
+  All streams predicted_n=64; all exit0.
+- Wall decode t/s: np1 MTP 15.80±1.74 vs no-draft 18.49±1.99; np4 MTP
+  28.70±0.38 vs 30.10±1.49; np8 MTP 29.43±4.20 vs 31.66±0.75. Prompt
+  t/s lower with MTP at all np. GTT peak MTP 16273/16761/17377MiB vs
+  no-draft 16049/16517/17153MiB. MTP slower at every np on this prompt.
+- MTP acceptance np1 0.309 (34/110, mean len2.21); np4/np8 per-stream varied
+  widely (0.26–0.92; np8 some streams 0/242 accepted). Noted caveat:
+  `run.py server` uses raw `/completion` on rotated synthetic `SERVER_WORDS`
+  prose (no chat template), so draft acceptance/benefit is prompt-dependent.
+  GemmaChat still has MTP configured pending representative chat/code check;
+  if it still loses, remove draft. HANDOFF/checklist updated; no GPU job
+  running.

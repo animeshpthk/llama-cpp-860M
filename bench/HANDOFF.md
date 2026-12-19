@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:11 IST** for compaction.
+Updated **2026-12-19 20:25 IST** for compaction.
 
 ## Live state
 
@@ -136,11 +136,31 @@ a llama-swap-routed catalogue:
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
-  `GemmaChat` updated with `SPEC_TYPE=draft-mtp`, draft path, N_MAX4; existing
-  mmproj/template, CTX32768/q8 KV/batch2048/ub512. Strong worker scores MMLU
-  Pro82.6/AIME88.3/GPQA82.3; 25 SWA+5 global layers small KV; batched
-  subagents via continuous batching np4–8; time-slice with Muse via llama-swap
-  + disk KV slot restore (no co-residency). Swarm width not yet measured.
+  `GemmaChat` currently configured with `SPEC_TYPE=draft-mtp`, draft path,
+  N_MAX4; existing mmproj/template, CTX32768/q8 KV/batch2048/ub512. Strong
+  worker scores MMLU Pro82.6/AIME88.3/GPQA82.3; 25 SWA+5 global layers small
+  KV; batched subagents via continuous batching np4–8; time-slice with Muse
+  via llama-swap + disk KV slot restore (no co-residency). Swarm width
+  measured 2026-12-19 (clean `--ignore-eos`, reps3, pp512/tg64, q8_0, BF16
+  mmproj, gates on; tags `gemma-{mtp,nodraft}-np{1,4,8}-ie`):
+  - np1: MTP **15.80±1.74** vs no-draft **18.49±1.99 t/s** wall decode
+    (prompt103.20 vs120.79; GTT peak16273 vs16049MiB); MTP acceptance 0.309
+    (34/110, mean len2.21).
+  - np4: MTP **28.70±0.38** vs no-draft **30.10±1.49 t/s** (prompt187.64 vs
+    196.84; GTT16761 vs16517MiB); per-stream acceptance 0.26–0.92.
+  - np8: MTP **29.43±4.20** vs no-draft **31.66±0.75 t/s** (prompt192.30 vs
+    206.93; GTT17377 vs17153MiB); per-stream acceptance 0–0.92 (some streams
+    0/242).
+  MTP is slower at every np on `run.py server`'s synthetic raw prose prompt
+  (prompt is a rotated fixed word list, not chat/code; see caveat below).
+  Verify on representative chat/code prompts before disabling draft or
+  declaring MTP dead; GTT with MTP adds ~0.2–0.4GiB.
+- **Prompt caveat for draft acceptance:** `run.py server` sends raw
+  `/completion` on rotated synthetic word-list text (`SERVER_WORDS`,
+  pp*4.5 chars), no chat template. MTP acceptance varies strongly with the
+  prompt rotation (0 to 0.92 per stream). Treat draft acceptance/benefit as
+  provisional until measured on representative chat/code prompts with the
+  actual template; throughput scaling of no-draft arms is still valid.
 - **Fast generalist — Qwen4-35B-A3B IQ4_XS** (~19.1 GiB, 3B active): already
   measured 23.7→20.4 t/s decode at d0→128K and 405.8→249.1 t/s prefill
   (q8_0/q8_0, published baseline rows). Used for quick chats, long-context
@@ -257,19 +277,23 @@ a llama-swap-routed catalogue:
 5. **Baseline revalidation DONE 2026-12-19** (see live-state bullet):
    FLASH_ATTN_EXT 4715/4715 off and gates-on; Gemma KLD control and
    gates-off-vs-on both mean -0.000000/max0.000038/top-p100%, identical PPL.
-   Next GPU work: Gemma MTP vs no-draft + np1/np4/np8 with `GEMMA swarm`
-   flags, then Muse draft n_max7 vs15/no-draft and orchestration. `igpu`
-   origin branch not pushed/tagged; release tag remains stale pending fresh
-   matrix.
+   Next GPU work: Muse DFlash no-draft vs n_max7/15 A/B, ideally on
+   representative chat/code prompts (synthetic `SERVER_WORDS` prompt makes MTP
+   acceptance vary 0–0.92); then Gemma MTP recheck on same realistic prompts
+   before changing GemmaChat. `igpu` origin branch not pushed/tagged; release
+   tag remains stale pending fresh matrix.
 6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
    (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
    files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points
    `build-igpu/bin/llama-server`; opencode global config MuseChat default +
    text+image input. KV-slot disk save/restore makes time-slicing viable despite
    no model co-residency.
-7. **Gemma swarm (`gemma-26b-swarm-serving` high):** server smoke pass; next
-   measure no-draft vs MTP head-to-head and np1/np4/np8 continuous-batch scaling
-   with exact GemmaChat flags/ctx32768; decide if MTP draft pays 0.24GB.
+7. **Gemma swarm (`gemma-26b-swarm-serving` high):** clean synthetic matrix
+   (2026-12-19) shows no-draft faster at np1/np4/np8 (18.49/30.10/31.66 vs
+   MTP 15.80/28.70/29.43 t/s); MTP acceptance prompt-rotation dependent
+   (0–0.92). Next: test representative chat/code prompts; if MTP still loses,
+   remove MTP from GemmaChat and reclaim 0.24GiB. Then measure orchestration
+   with Muse time-slicing via llama-swap/disk KV slots.
 8. **Cascade-3** only after official GGUF appears; bounded bring-up
    (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
    Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);

@@ -111,9 +111,11 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
       area: model-experiments · id: gemma-26b-swarm-serving
-      Config GemmaChat now uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
-      Next after Muse smoke: pp2048@d0 and tg128@16K base smoke; then llama-server np1/np4/np8 batch scaling + draft acceptance/MTP impact; verify GTT headroom and time-sliced llama-swap with Muse (no co-residency).
-      refs: `bench/HANDOFF.md`
+      Config GemmaChat currently uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
+      Clean matrix 2026-12-19 (run.py server, ignore-eos, reps3, pp512/tg64, q8_0, BF16 mmproj, gates on, tags gemma-{mtp,nodraft}-np{1,4,8}-ie): np1 MTP 15.80±1.74 vs no-draft 18.49±1.99 t/s (prompt103.2 vs120.8; GTT16273 vs16049MiB); np4 28.70±0.38 vs30.10±1.49 (GTT16761 vs16517MiB); np8 29.43±4.20 vs31.66±0.75 (GTT17377 vs17153MiB). MTP slower at every np.
+      MTP acceptance np1 0.309 (34/110); np4/np8 varies 0-0.92 per stream (some 0/242). Caveat: run.py server uses rotated synthetic SERVER_WORDS raw prose prompt, not chat/code; acceptance is prompt-rotation dependent.
+      Next: test representative chat/code prompts (with actual template) before disabling MTP in GemmaChat; if still loses remove draft (~0.24GiB) and measure Muse/Gemma orchestration via llama-swap disk KV slots.
+      refs: `bench/HANDOFF.md`, `bench/results/`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
