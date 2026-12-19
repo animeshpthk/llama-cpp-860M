@@ -10,10 +10,9 @@ Delete items when done; edit via the `checklist_*` tools.
 
 - [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
       area: model-experiments · id: muse-glimmer-15-bringup
-      Smoke 2026-12-19 reps1 q8_0/q8_0 batch2048/ub512: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s; GTT peak ~15355 MiB. Gemma base pp2048@d0 453.61, pp2048@d16384 258.48, tg128@d16384 25.09 t/s; GTT peak ~14969 MiB. Raw smoke-* runs.
-      Muse text+DFlash2 draft server smoke (svr ctx131072 pp512 tg32 reps1, no mmproj) PASSED: prompt_per_second 82.33 (timings), predicted_per_second 8.094, draft acceptance 0.35 (21/60), mean len3.10, block_size16 n_max7, GTT peak 18213 MiB, rc0. GemmaChat server smoke with BF16 mmproj+MTP PASSED: predicted_per_second18.56, draft acceptance0.212 (14/66), GTT peak16302 MiB.
-      BLOCKER for vision: baseline build-igpu llama-server (98ab422e0) predates upstream PR #35153/merge b4db4eb, lacks projector type muse-glimmer-1.5 (error unknown projector type: muse-glimmer-1.5). Cannot alias safely (1.5 has image pos encoding/video changes). Config temporarily commented MMPROJ_FILE and opencode MuseChat input text-only. Next: build server with upstream #35153 (and consider #35154 hybrid SWA KV flags for 1M/less KV); keep benchmark baseline untouched or explicitly update baseline.
-      Config state: MuseChat q8_0 KV CTX131072 cache_ram1024 draft-dflash2 n_max7; GemmaChat MTP n_max4; wrapper points build-igpu llama-server; llama-swap restarted; opencode default MuseChat/text-only until vision build.
+      Smoke pre-rebase 2026-12-19: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s; Gemma base 453.61/258.48/25.09 t/s (reps1, q8_0/q8_0, batch2048/ub512). Muse text+DFlash2 server pass: predicted8.094t/s, acceptance0.35 (21/60), GTT18213MiB; Gemma mmproj+MTP pass: predicted18.56t/s, acceptance0.212, GTT16302MiB.
+      Baseline rebased 2026-12-19 to upstream master 075e6c75d9 (+6 patches; source HEAD d830ee1d3, build13526): includes PR #35153/b4db4eb `muse-glimmer-1.5` projector support and #35195 BF16 accumulation; build succeeded; b4db4eb ancestor verified; libmtmd strings include muse-glimmer-1.5. MMPROJ_FILE re-enabled in MuseChat and opencode MuseChat input restored to text+image; llama-swap restarted.
+      Next: after compaction, smoke Muse server with mmproj (vision projector load) on new baseline; verify image input and GTT; then measure DFlash2 draft n_max7 vs15/no-draft, pp/tg config; compare Gemma MTP/no-draft and np scaling.
       refs: `bench/HANDOFF.md`
 
 ## Waiting on external review
@@ -114,13 +113,12 @@ Delete items when done; edit via the `checklist_*` tools.
       Config GemmaChat now uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
       Next after Muse smoke: pp2048@d0 and tg128@16K base smoke; then llama-server np1/np4/np8 batch scaling + draft acceptance/MTP impact; verify GTT headroom and time-sliced llama-swap with Muse (no co-residency).
       refs: `bench/HANDOFF.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 vision projector support: server build with PR #35153 (b4db4eb)**
-      area: model-experiments · id: muse-vision-projector-support
-      Baseline build-igpu/bin/llama-server at 98ab422e0 lacks projector type muse-glimmer-1.5. Unsloth/Draft Q4_K_M mmproj has clip.vision.projector_type=muse-glimmer-1.5; server fails `unknown projector type: muse-glimmer-1.5` (mtmd baseline maps only muse-glimmer).
-      Upstream PR #35153 merged after baseline at b4db4ebf88c515e9d525c4065748741e0912e829 (2026-12-18 21:20Z): adds Glimmer 1.5 vision (row-major ij position encoding), video temporal handling, converter support. Needs server source including this commit (prefer separate server worktree/build so audited benchmark baseline stays untouched); verify mmproj load + image smoke + no HIP regressions.
-      Meta guide also uses --image-max-tokens 4096, --spec-type draft-dflash --spec-draft-n-max 15 -ngld 999 and (optional, PR #35154 still open) hybrid KV -ctk/-ctv q4_1 + --cache-type-k-swa/f16 for 1M context; baseline config currently q8_0 KV, draft-dflash2 n_max7. After server update re-enable MMPROJ_FILE in MuseChat and opencode image capability, re-run server smoke with image, GTT, draft acceptance.
-      Do not change benchmark baseline/patches without owner approval; PR #35153 is model support.
-      refs: `bench/HANDOFF.md`, `https://github.com/ggml-org/llama.cpp/pull/35153`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Revalidate rebased baseline upstream 075e6c75d9 + 6 patches**
+      area: benchmarks · id: baseline-revalidate-upstream-075e
+      2026-12-19 rebase: source worktree igpu-build HEAD d830ee1d3 (upstream 075e6c75d9 + 6 patches + CI; 48 commits after c000059b, includes #32741 and #35153 Muse1.5 vision); patch #32741 retired to UPSTREAMED; patched hip-fa/decode and get-rows refresh contexts; canonical dual built rc0 (SKIP_DEVICE_CHECK=1).
+      New binaries: llama-server 3e67...? (validate SHAs after build), libmtmd d28910f2..., libggml-hip 1db9ef3d...; record exact SHAs in HANDOFF. Old baseline verification (98ab422e0 KLD/tests) no longer applies wholesale.
+      Next: run same-binary KLD control (or baseline PPL/FLASH_ATTN_EXT --test), verify shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1 on new build, check release rows/tag next-igpu-release; no GPU while other work runs. Also verify #32741 merged behavior/perf on current build.
+      refs: `bench/HANDOFF.md`, `bench/docs/UPSTREAMED.md`, `bench/docs/STACK.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
@@ -139,8 +137,8 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/docs/METHOD.md`, `bench/results/TUNING-VERDICT-iter22-final.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Next igpu release after patch 8 removal (rebuild + refreshed matrix)**
       area: release · id: next-igpu-release
-      Repo series is 7 patches; published `igpu-20261217` tag/BENCHMARKS/README are the stale 9-patch record. Baseline `98ab422e0` build/KLD/smoke are verified (Gemma HIP q8_0 KLD control at floor, FLASH_ATTN_EXT 4715/4715; 64K decode parity noisy, 128K skipped).
-      Next action after an accepted candidate or upstream move: rebuild, run acceptance matrix + KLD with shipped gates `GGML_CUDA_MMVQ_FQ=2` `LLAMA_IDX_K_RAW=1`, update BENCHMARKS/README/charts, tag new igpu.
+      Baseline now rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source HEAD d830ee1d3, build13526); published igpu-20261217 (9 patches) and BENCHMARKS/README tables remain stale. #32741 merged upstream and removed from series; Muse 1.5 vision support now in baseline.
+      After baseline-revalidate-upstream-075e and accepted candidates: rebuild/tag next igpu, refresh headline tables/charts with shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, update BENCHMARKS/README per release policy.
       refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/HANDOFF.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Disassemble gfx1152 hot kernels and interpret against RDNA3.5 ISA sections**
       area: benchmarks · id: isa-kernel-audit

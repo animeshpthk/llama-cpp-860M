@@ -2535,3 +2535,28 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   untouched unless owner approves); re-enable mmproj/image after.
 - HANDOFF/checklist updated; no GPU job running. Next: server projector build,
   Gemma MTP vs no-draft/np scaling, then broader use.
+
+## 2026-12-19 20:05 — baseline rebased to upstream 075e6c75d9 (Muse 1.5 vision support)
+
+- Upstream fetch advanced master c000059b -> 075e6c75d9 (48 commits); includes
+  merged #32741 (`9eb67f8fe`, sparse tile FA RDNA2/3/4) and #35153 (`b4db4eb`,
+  Glimmer 1.5 vision/video projector `muse-glimmer-1.5`), #35195 BF16
+  accumulation.
+- Patch series 7->6: retired `hip-sparse-tile-rdna.patch` (#32741 now upstream;
+  deleted file/manifest row; added UPSTREAMED row; STACK/README updated).
+  Rebased contexts for `hip-fa-decode-tile-rdna35.patch` (upstream tile_kernel
+  guard + RDNA3.5 GQA8 heuristic) and `get-rows-raw-idx-k.patch`
+  (resolve_fused_ops return placement); regenerated both patch files.
+- Replay: `bench/igpu_update.sh` inside steambox; 6 patches + CI workflow apply
+  cleanly; canonical dual build rc0 (SKIP_DEVICE_CHECK=1) into main repo
+  `build-igpu/bin`; source worktree igpu-next HEAD `d830ee1d3` (9 commits over
+  upstream); version build13526. `libmtmd` strings include muse-glimmer-1.5.
+  Executable SHA changes: test-backend-ops `964b2235...`; other launchers
+  unchanged but impl libs changed (libllama-bench-impl `89a1f27c...`,
+  libllama-server-impl `14e6e6db...`, libggml-hip `1db9ef3d...`, libmtmd
+  `d28910f2...`, libllama `a5e93c8d...`). `igpu` origin branch not pushed;
+  baseline KLD/test revalidation pending (`baseline-revalidate-upstream-075e`).
+- Re-enabled MuseChat `MMPROJ_FILE` and opencode MuseChat input image; wrapper
+  already points build-igpu server; llama-swap restarted. Removed resolved
+  `muse-vision-projector-support` checklist item; Muse bringup ongoing; Muse
+  vision smoke next. HANDOFF refreshed; no GPU job running.

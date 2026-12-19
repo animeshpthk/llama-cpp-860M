@@ -1,4 +1,4 @@
-From f13b1fd4bb0190014b3120c6a3e69dc00c67828e Mon Sep 17 00:00:00 2001
+From af4062ed35805b7ff0e13add491fc2a1c5c6898f Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:13:00 +0530
 Subject: [PATCH 1/3] ggml: add type-preserving GET_ROWS_RAW and use it for the
@@ -175,7 +175,7 @@ index 22017df70..5ced6c2a6 100644
  void ggml_compute_forward_set_rows(const struct ggml_compute_params * params, struct ggml_tensor * dst);
  void ggml_compute_forward_diag(const struct ggml_compute_params * params, struct ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
-index 519b7f478..deb77e87c 100644
+index 9a7d7a99d..a261176ce 100644
 --- a/ggml/src/ggml-cuda/getrows.cu
 +++ b/ggml/src/ggml-cuda/getrows.cu
 @@ -132,6 +132,45 @@ static __global__ void k_get_rows_float_vec(
@@ -224,7 +224,7 @@ index 519b7f478..deb77e87c 100644
  template<typename grad_t, typename dst_t>
  static __global__ void k_get_rows_back_float(
          const grad_t * __restrict__ grad, const int32_t * __restrict__ rows, dst_t * __restrict__ dst,
-@@ -444,6 +483,101 @@ void get_rows_cuda(
+@@ -452,6 +491,101 @@ void get_rows_cuda(
      }
  }
  
@@ -347,7 +347,7 @@ index 1011b1cda..a8b352c02 100644
 +
  void ggml_cuda_op_get_rows_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index dae89f566..a5dd0d7bd 100644
+index e57a2c3ee..b5df7ff08 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -1973,6 +1973,9 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
@@ -360,7 +360,7 @@ index dae89f566..a5dd0d7bd 100644
          case GGML_OP_GET_ROWS_BACK:
              ggml_cuda_op_get_rows_back(ctx, dst);
              break;
-@@ -3743,6 +3746,47 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+@@ -3747,6 +3750,47 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                          return false;
                  }
              }
@@ -408,7 +408,7 @@ index dae89f566..a5dd0d7bd 100644
          case GGML_OP_GET_ROWS_BACK:
              return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 && op->ne[2] == 1 && op->ne[3] == 1;
          case GGML_OP_SET_ROWS:
-@@ -4113,6 +4157,7 @@ static bool ggml_backend_cuda_device_supports_buft(ggml_backend_dev_t dev, ggml_
+@@ -4117,6 +4161,7 @@ static bool ggml_backend_cuda_device_supports_buft(ggml_backend_dev_t dev, ggml_
  static int64_t get_op_batch_size(const ggml_tensor * op) {
      switch (op->op) {
          case GGML_OP_GET_ROWS:
@@ -501,7 +501,7 @@ index 741da34e4..db76410b3 100644
              case GGML_OP_ROPE:          // positions not differentiable
                  ignore_src[1] = true;
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 454d4fe9e..cc8f8c849 100644
+index fb62b9804..8a459677d 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -168,6 +168,12 @@ static const llm_fused_op_probe llm_fused_op_conv_2d_dw_probe = {
@@ -536,19 +536,19 @@ index 454d4fe9e..cc8f8c849 100644
      // initialized later
      cparams.pipeline_parallel = false;
      cparams.training = false;
-@@ -804,6 +822,12 @@ void llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
-         resolve(llm_fused_op_conv_2d_dw_probe, cparams.fused_conv_2d_dw);
+@@ -807,6 +825,12 @@ bool llama_context::resolve_fused_ops(const llama_memory_context_i * mctx, uint3
          cparams.auto_fcdw = false;
      }
-+
+
 +    if (cparams.auto_fikr) {
 +        LLAMA_LOG_INFO("%s: resolving raw indexer K gather support:\n", func);
 +        resolve(llm_fused_op_idx_k_raw_probe, cparams.fused_idx_k_raw);
 +        cparams.auto_fikr = false;
 +    }
++
+     return fa_auto_disabled;
  }
  
- static int llama_graph_n_input_tensors(ggml_cgraph * gf) {
 diff --git a/src/llama-cparams.h b/src/llama-cparams.h
 index c52bb4491..e9d29f804 100644
 --- a/src/llama-cparams.h
@@ -588,10 +588,10 @@ index fa313f958..36780a8a8 100644
      private:
          friend class llama_memory_hybrid_idx_context;
 diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
-index 9a236cf21..ad56844dc 100644
+index f485d91a0..3a55e40a2 100644
 --- a/src/models/qwen4exp.cpp
 +++ b/src/models/qwen4exp.cpp
-@@ -1049,7 +1049,12 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
+@@ -1072,7 +1072,12 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
      // scatter the fresh pooled keys into their rep rows, then gather all n_pool of them by cell:
      // the older pools come from the rows earlier ubatches wrote
      ggml_build_forward_expand(gf, kpool_cache.scatter_pooled(pooled_new, inp_kpool->new_pool_rep));
@@ -605,7 +605,7 @@ index 9a236cf21..ad56844dc 100644
      pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_pool);
      cb(pooled, "indexer_k", il);
  
-@@ -1116,6 +1121,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_mask(
+@@ -1139,6 +1144,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_mask(
      ggml_tensor * weights = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_idx_h, n_tokens), 1.0f/sqrtf((float) idx_dim));
      ggml_tensor * score = ggml_lightning_indexer(ctx0, q, pooled, weights, inp_kpool->pool_mask); // [n_pool, n_tokens]
      cb(score, "indexer_score", il);
@@ -755,7 +755,7 @@ index da5622b91..ecddfeabe 100644
 2.56.1
 
 
-From 35afa55c3247de78df3915bf3085fd661456c7f3 Mon Sep 17 00:00:00 2001
+From 0db35f8f2b8a897c14bbb435e08b80a3f4575f27 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 10:25:19 +0530
 Subject: [PATCH 2/3] tests: enforce exact GET_ROWS_RAW comparison and cover
@@ -795,7 +795,7 @@ index ecddfeabe..1ed7e753b 100644
 2.56.1
 
 
-From 2eb1e45ceb7b2b37653775283bbc81ef1fd36544 Mon Sep 17 00:00:00 2001
+From d7f7cb8603b154ece3cb6b910504dbc260554457 Mon Sep 17 00:00:00 2001
 From: animeshpthk <68106810+animeshpthk@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 15:31:38 +0530
 Subject: [PATCH 3/3] tests: drop duplicate lightning_indexer perf

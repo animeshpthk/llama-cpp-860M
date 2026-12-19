@@ -1,30 +1,46 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 19:35 IST** for compaction.
+Updated **2026-12-19 20:05 IST** for compaction.
 
 ## Live state
 
-- **Repo:** `main` pushed through `faeb9d9f2` (compaction handoff); catalogue
-  clean-up commit on top. Local `upstream/master` tracking is stale; actual
-  upstream master is `c000059b`. Untracked stale
-  `bench/results/TUNING-PLAN-iter23.md` (ignore unless revisiting q4).
-- **Current baseline source/build:** source worktree
-  `/var/home/fine/gitclones/igpu-build` HEAD `98ab422e0` (upstream `c000059b`
-  + 7-patch series + CI workflow; branch `igpu-next`; `check_docs.py` OK).
-  Built binaries live in this repo at
-  `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` (CMake cache home
-  points at `igpu-build`; `/var/home/fine/gitclones/igpu-build/build-igpu`
-  does **not** exist):
-  - `llama-bench` SHA256 `cd6ea43bcc64f67642e71fa072603285e8219a2fd6dc13d0c400009d07eb4924`
-  - `llama-perplexity` SHA256 `bc31b67360463d20db328bcd175ff583028112870f245f4b281aa0b4ca361f94`
-  - `test-backend-ops` SHA256 `084c43906e1aefdbc5a25063dd9a9a1b4ff91aac762a5ec594516409fcc42b86`
-- **Baseline verification:** KLD same-binary control at floor (mean `-0.000000`,
-  max `0.000051`, top-p 100 %); `FLASH_ATTN_EXT --test` **4715/4715 passed**.
-  Single 64K Gemma HIP q8_0 decode pair noisy (`-2.44 %` mean, orders
-  `-5.58 %/+0.71 %`, sclk 2896/3000); 128K skipped by owner. Raw under
-  `$BENCH_ROOT/results/runs/base-rebuild-*`.
+- **Repo:** `main` pushed through `5d635a41c` (smoke evidence/blocker);
+  upstream rebase/docs commit on top. Local `upstream/master` is now
+  **`075e6c75d9`** (fetched 2026-12-19; 48 commits after prior `c000059b`).
+  Untracked stale `bench/results/TUNING-PLAN-iter23.md` (ignore unless q4).
+- **Current baseline source/build (REBASED 2026-12-19):** source worktree
+  `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
+  **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
+  (9 series commits). Build canonical dual succeeded in steambox with
+  `SKIP_DEVICE_CHECK=1`, `JOBS=nproc` into this repo's
+  `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin`:
+  - version `1.2.0-dev (build 13526, commit d830ee1d3)`; includes upstream
+    PR #32741 merge `9eb67f8fe`, #35153 `b4db4eb` (`muse-glimmer-1.5` vision),
+    #35195 BF16 accumulate; `libmtmd` strings include `muse-glimmer-1.5`.
+  - executables: `llama-bench` cd6ea43b... (unchanged launcher),
+    `llama-perplexity` bc31b673... (unchanged), `test-backend-ops`
+    `964b223550c494eb02637ee837a13e708de3f6c6e22ac120d194acaddc0f8c09`,
+    `llama-server` 3e67cae6... (unchanged).
+  - key libs: `libllama-bench-impl.so` `89a1f27c...`,
+    `libllama-perplexity-impl.so` `15c47b2b...`,
+    `libllama-server-impl.so` `14e6e6db...`,
+    `libllama.so.1.2.0` `a5e93c8d...`, `libggml-hip.so.1.3.0`
+    `1db9ef3d3268b67b4f12b67a5b37e246252aabbe11e1d0f3503d282f983a5aeb`,
+    `libmtmd.so.1.2.0`
+    `d28910f2d150078961607311318b3cad7b40670702486da92c9828bebfccb62e`.
+  - **Patch series 7→6:** `hip-sparse-tile-rdna.patch` retired because upstream
+    now contains **PR #32741** (`9eb67f8fe`, 2026-12-18 18:43Z); its patch file
+    and manifest row deleted, UPSTREAMED/STACK/README updated. The other 6
+    patches reapplied cleanly after refreshing contexts for merged #32741:
+    `hip-fa-decode-tile-rdna35.patch` (new `tile_kernel != NONE` guard +
+    RDNA3.5 GQA8 heuristic) and `get-rows-raw-idx-k.patch` (resolve_fused_ops
+    return placement) were regenerated with `git format-patch`.
+  - **Baseline verification PENDING after rebase** (`baseline-revalidate-upstream-075e`
+    high): old 98ab422e0 KLD/tests/numbers apply to prior baseline, not this
+    build; do not quote old baseline SHAs/verification for new runs.
 - **No GPU job or code-tuning iteration is active.** No probe worktree has been
   left behind (iter26/27/28 worktrees/branches deleted; raw runs retained).
+  No model/GPU run since rebase; config now re-enabled Muse mmproj.
 - **Multi-model ISA audit COMPLETE (Phase 1–3):**
   `bench/results/MODEL-ISA-AUDIT-2026-12-19.md` (172 objects, 162 device,
   10,340 kernels / 7,595 non-stub; scan `/tmp/opencode/model-isa-audit/`).
@@ -57,19 +73,18 @@ a llama-swap-routed catalogue:
     single-stream dense decode ~4–5 t/s, prefill ~60–80 t/s; NVFP4 quant has no
     native FP4 on gfx1152; INT4 dot instruction exists but llama.cpp uses int8
     decode path.
-  - **Config:** `MuseChat` added in `/home/fine/llama-swap/config/config.yaml`
+  - **Config:** `MuseChat` in `/home/fine/llama-swap/config/config.yaml`
     (CTX131072, batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8,
-    draft-dflash2 Q4_K_M n_max7, temp1.0/top_p0.95/top_k64,
-    reasoning_effort=xhigh, slot MuseChat.slot). **MMPROJ_FILE temporarily
-    commented out** pending server support for `muse-glimmer-1.5` (PR #35153
-    merged after baseline; see blocker below). Wrapper default updated to
-    current baseline `build-igpu/bin/llama-server` (98ab422e0); llama-swap
-    restarted and `/v1/models` lists MuseChat.
+    Q4 mmproj **now re-enabled** with rebased server, draft-dflash2 Q4_K_M
+    n_max7, temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot
+    MuseChat.slot). Wrapper default `build-igpu/bin/llama-server` (now
+    d830ee1d3/upstream075e with #35153); llama-swap restarted after config
+    re-enable and lists MuseChat. **Vision smoke on new baseline pending.**
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
     MuseChat added (default model), context131072/output32768, **input
-    temporarily `text` only** until vision server build, variants
-    low/medium/high/xhigh, GrootChat removed. No Nanbeige entry existed.
-    Project `.opencode/opencode.json` unchanged. Backup
+    restored to `text`,`image`** after rebase; variants low/medium/high/xhigh,
+    GrootChat removed. No Nanbeige entry existed. Project
+    `.opencode/opencode.json` unchanged. Backup
     `/tmp/opencode/opencode.json.pre-muse-mmproj-disable-20261219`.
   - **Smoke 2026-12-19 (reps1, q8_0/q8_0, batch2048/ub512, base llama-bench):**
     Muse pp2048@d0 **102.91 t/s**, pp2048@d16384 **91.75 t/s**,
@@ -83,16 +98,14 @@ a llama-swap-routed catalogue:
     Gemma with BF16 mmproj+MTP **PASS**: predicted 18.56 t/s, draft acceptance
     **0.212** (14/66, mean len1.82), GTT peak16302MiB;
     `smoke-gemma-server/`. Both rc0, no OOM.
-  - **BLOCKER — Muse vision:** baseline `build-igpu`/98ab422e0 predates merged
-    upstream PR #35153 (`b4db4eb`, 2026-12-18 21:20Z). Loading
-    `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` fails:
-    `unknown projector type: muse-glimmer-1.5` (baseline mtmd only knows
-    `muse-glimmer`; 1.5 has different image position encoding + video). Do not
-    alias; needs server build including b4db4eb (checklist item
-    `muse-vision-projector-support`, high). Meta guide also uses
+  - **Muse vision blocker RESOLVED by rebase:** old baseline 98ab422e0 lacked
+    merged PR #35153 (`b4db4eb`); loading mmproj failed `unknown projector
+    type: muse-glimmer-1.5`. New baseline HEAD d830ee1d3 includes b4db4eb and
+    libmtmd knows `muse-glimmer-1.5`; MMPROJ_FILE and opencode image re-enabled.
+    Vision/image smoke still must be run on new build. Meta guide also uses
     `--image-max-tokens 4096`, draft-dflash n_max15, and (open PR #35154)
-    hybrid KV flags `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16` for cheap 1M;
-    our config currently q8_0 and no vision.
+    hybrid KV `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16`; our config keeps
+    q8_0 KV/n_max7 until measured.
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
@@ -128,15 +141,15 @@ a llama-swap-routed catalogue:
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
 - **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft smoke
-  passed; vision blocked on server projector support.
-- **Backlog high:** `muse-vision-projector-support` (build server with upstream
-  #35153/b4db4eb), `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
+  passed; baseline rebased with projector support, vision smoke pending.
+- **Backlog high:** `baseline-revalidate-upstream-075e` (new baseline build
+  KLD/tests/SHAs), `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
   `inkling-nvfp4-moe`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
 - **Backlog medium:** `wmma-d256-spill-probe` (Groot/Qwen dense/Gemma SWA),
-  `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
-  `isa-kernel-audit`.
+  `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release` (baseline now
+  upstream075e/6 patches), `isa-kernel-audit`.
 - **Low:** `gemma4-draft-cost-benefit`, `gemma-serving-uncached`,
   `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
   `video-audio-mmproj`.
@@ -201,42 +214,55 @@ a llama-swap-routed catalogue:
    91.75/5.23 t/s and Gemma 453.61/258.48/25.09 t/s (pp d0 / pp d16K / tg d16K);
    Muse text+DFlash2 server pass (8.09 t/s, acceptance35%, GTT18.2GB); Gemma
    mmproj+MTP pass (18.56 t/s, acceptance21.2%, GTT16.3GB).
-3. **Next actionable — `muse-vision-projector-support` (high):** build a
-   llama-server that includes upstream merged PR #35153 / commit `b4db4eb` so
-   `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` (`projector_type=muse-glimmer-1.5`)
-   loads. Do not change the audited benchmark baseline without owner approval;
-   ideally separate server worktree/build, then re-enable `MMPROJ_FILE` in
-   MuseChat and opencode input image, run image smoke (`--image-max-tokens
-   4096`). Consider Meta guide's draft-dflash `--spec-draft-n-max 15` and
-   optional open PR #35154 hybrid KV flags for memory/1M only after explicit
-   owner decision. Re-run GTT with mmproj (expect ~19–20GiB peak).
-4. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
-   (MuseChat text-only temporarily, GemmaChat MTP, Groot removed; Nanbeige/Groot
-   files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points to
-   `build-igpu/bin/llama-server`; opencode global config MuseChat default/text
-   input. KV-slot disk save/restore makes time-slicing viable despite no
-   model co-residency.
-5. **Gemma swarm (`gemma-26b-swarm-serving` high):** server smoke pass; next
+3. **Rebase completed 2026-12-19:** baseline to upstream master `075e6c75d9`
+   + 6 patches (HEAD `d830ee1d3`, build13526, dual build rc0). PR #32741 merged
+   upstream at `9eb67f8fe` and patch retired (UPSTREAMED/STACK/README updated;
+   `hip-fa` and `get-rows` patch contexts refreshed). New baseline includes
+   #35153 `b4db4eb` Glimmer1.5 vision; MuseChat MMPROJ_FILE/opencode image
+   re-enabled; llama-swap restarted. Baseline revalidation still pending
+   (old 98ab422e0 KLD/tests no longer apply).
+4. **Next actionable — Muse vision smoke on new baseline:** run tester
+   `run.py server` np1 with Muse Q4 + Q4 mmproj + DFlash2 draft (ctx131072
+   maybe first ctx32768 if GTT tight) to verify `muse-glimmer-1.5` projector
+   loads and image request works (`--image-max-tokens 4096` via extra args if
+   needed); record GTT/draft acceptance. Then compare draft n_max7 vs15/no-draft
+   and consider optional open PR #35154 hybrid KV flags only if pursuing deep
+   context. Re-check current config q8_0 KV vs mmproj ~19–20GiB GTT.
+5. **Baseline revalidate (`baseline-revalidate-upstream-075e` high):** run
+   same-binary KLD control / FLASH_ATTN_EXT tests and verify shipped gates
+   `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; record new executable+impl SHAs and
+   update verification section; no GPU while other work runs. `igpu` origin
+   branch not pushed/tagged; script dry run left worktree in place.
+6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
+   (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
+   files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points
+   `build-igpu/bin/llama-server`; opencode global config MuseChat default +
+   text+image input. KV-slot disk save/restore makes time-slicing viable despite
+   no model co-residency.
+7. **Gemma swarm (`gemma-26b-swarm-serving` high):** server smoke pass; next
    measure no-draft vs MTP head-to-head and np1/np4/np8 continuous-batch scaling
    with exact GemmaChat flags/ctx32768; decide if MTP draft pays 0.24GB.
-6. **Cascade-3** only after official GGUF appears; bounded bring-up
+8. **Cascade-3** only after official GGUF appears; bounded bring-up
    (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
    Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);
    drop. Inkling optional/prune.
-7. **Release/upstream:** `next-igpu-release` open but published tag stale
-   9-patch `igpu-20261217`; PR #34900 open. Docs via `check_docs.py` and gated
-   `commit`; no upstream PR/issue numbers in commit messages.
-8. **Artifacts:** `bench/results/` key docs; raw runs under
-   `$BENCH_ROOT/results/runs/{smoke-*,phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
-   scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke}`;
-   diffs `/tmp/opencode/iter2{6,7,8}.diff`. New models under
-   `/var/home/fine/gitclones/llama.cpp/models/`.
+9. **Release/upstream:** `next-igpu-release` open; published tag still stale
+   9-patch `igpu-20261217`; baseline now upstream075e/6 patches; PR #34900
+   open. Docs via `check_docs.py` and gated `commit`; no upstream PR/issue
+   numbers in commit messages.
+10. **Artifacts:** `bench/results/` key docs; raw runs under
+    `$BENCH_ROOT/results/runs/{smoke-*,phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
+    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke}`;
+    diffs `/tmp/opencode/iter2{6,7,8}.diff`, rebase log
+    `/tmp/opencode/upstream-rebase-build3.log`; backups
+    `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.*`.
+    New models under `/var/home/fine/gitclones/llama.cpp/models/`.
 
 ## Trees
 
 | tree | role |
 |---|---|
-| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `c000059b` + 7 patches + CI workflow, branch `igpu-next` HEAD `98ab422e0`; dual Vulkan+HIP gfx1152 |
+| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `075e6c75d9` + **6 patches** + CI workflow (9 series commits), branch `igpu-next` HEAD `d830ee1d3`, build13526; dual Vulkan+HIP gfx1152; includes merged #32741 and #35153 |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference: clean detached `98c03e148c`, dual build 2026-12-16 |
 | `$BENCH_SRC/llama-fork-dual` | prior `tools/kld-stream` worktree at `fca76e14b`; not the new baseline |
 | `$BENCH_SRC/llama-igpu` | old release worktree at `igpu-20261217` (`3bbb570ad9`, 9 patches); do not use for new measurements |
