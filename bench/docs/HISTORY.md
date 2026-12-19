@@ -2283,3 +2283,18 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Implementer follow-up launched to fix fixture and redo normalized static
   comparison, rebuild, and rerun targeted gates 0-3 + full --test; no Stage-0
   GPU timing until re-review accepts.
+
+## 2026-12-19 11:35 — iter26 re-review accept; ready for tester Stage-0
+
+- Implementer fixed revise blockers in llama-iter26: eval fixture nb=8 -> nb=32
+  (eligible Q=32 > 32/ncols2=16) for f16/f16 and q8_0/q8_0; normalized exact
+  static comparison strips addresses/paths/__hip_cuid, shows 0 target-kernel
+  executable diffs across MMA D128 32/16/8, tile F16/Q8, and all 16
+  fattn.cu.o flash_attn_ext_f16 targets, no added/removed device symbols; a
+  controlled -fmacro-prefix-map build of unchanged baseline reproduces probe
+  .text SHA f653a24a..., proving residual path-only offsets are non-codegen.
+- Correctness rerun on new test-backend-ops SHA 53cecd30...: targeted eligible
+  D128 GQA6 2/2 gates 0/1/2/3; full FLASH_ATTN_EXT --test 4717/4717 gates
+  0/1/2/3; ineligible 4/4. Reviewer re-review verdict **accept**
+  (`bench/results/TUNING-VERDICT-iter26.md`). Next: tester Stage-0 Tier-2
+  interleaved single-op perf on exact perf rows; no KLD/e2e until stop gate.

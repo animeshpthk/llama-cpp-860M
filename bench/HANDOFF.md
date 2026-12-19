@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 11:10 IST**.
+Updated **2026-12-19 11:35 IST**.
 
 ## Live state
 
@@ -99,10 +99,12 @@ Updated **2026-12-19 11:10 IST**.
   drift ≤1.06 % with no systematic sign, full stats reported; strict control
   floor only for gate-off determinism). Next: iter26 implementer → reviewer →
   tester Stage-0; Q6_K forced-MMQ probe is the independent fallback. Reviewer
-  verdict (2026-12-19) is **revise**: production diff conforms, but targeted
-  eval fixture nb=8 was ineligible (fixed to nb=32 in plan/worktree) and the
-  static exact-cmp script needs normalized rerun; implementer reworking, then
-  re-review before tester Stage-0. Mixed-KV harness `run.py --ctk/--ctv`
+  verdict (2026-12-19) is **accept** after rework: production diff conforms
+  (host-only gate, target codegen 0 diffs, normalized static proof), eligible
+  nb=32 targeted fixture 2/2 gates 0/1/2/3 and full FLASH_ATTN_EXT --test
+  4717/4717 all gates. Next: tester Stage-0 Tier-2 interleaved single-op
+  timing arms 0,1,2,3,3,2,1,0 for q8_0 and F16 control on probe binary
+  test-backend-ops SHA 53cecd30...; stop gate >=1.08x both directions. Mixed-KV harness `run.py --ctk/--ctv`
   and `--no-bins` committed `3e325e339`.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
