@@ -2390,3 +2390,26 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `nanbeige-q5-1-kv-decode` to active/high (next task: decode tg128 traces with
   q8_0/q5_1 vs q8_0/q8_0 at 16K/64K); added `groot-bf16-kv-decode-trace`
   high backlog. Audit header/outcomes and HANDOFF refreshed.
+
+## 2026-12-19 14:05 — Nanbeige decode diagnostic: d0 at memory roof, GQA6 q8 attention next
+
+- Baseline `b abs` tg128 q8_0/q8_0 d0/16K/64K = 15.21/7.39/1.75 t/s;
+  q8_0/q5_1 = 15.04/1.68/0.38 t/s; f16/f16 = 15.44/4.09 t/s.
+- Active decode weight bytes ~5.81GB/token despite 3.72GB file: 22 physical
+  blocks looped twice (Q6_K 4.823GB + Q8_0 block 0.445GB + output 0.542GB).
+  d0 decode 63.80ms/tok: Q6_K matvec 50.89ms = 94.8GB/s, Q8_0 matvec 10.45ms
+  = 94.4GB/s, total ~91GB/s vs 102GB/s DRAM roof -> **d0 ceiling is
+  bandwidth-bound, no kernel headroom**; E4B comparison is not active-byte
+  comparable.
+- 16K q8_0/q8_0 129.38ms/tok: matvec 63.35ms at roof + native
+  `flash_attn_ext_vec<128,1,Q8_0,Q8_0>` 63.92ms (49.4%), ~4x its 1.57GB
+  single-read KV floor (GQA6 reread vs sparse-tile cutoff GQA>=8). 16K
+  q8_0/q5_1 568.56ms/tok: whole-cache F16 conversion 93.45ms (q5_1 68.94 +
+  q8_0 24.51) + F16/F16 vec 410.57ms = 4.39x slower; 64K 4.6x slower.
+  Immediate mitigation: switch production KV to q8_0/q8_0 (+0.14GiB GTT 16K /
+  +0.9GiB 64K). F16/F16 uses slow flash_attn_tile (181ms/tok).
+- Evidence `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`; raw
+  `diag-nanbeige-*`, scratch `/tmp/opencode/diag-tester/`. Checklist removed
+  closed `nanbeige-q5-1-kv-decode`; active `nanbeige-gqa6-decode-attn` (next
+  planner target: generic GQA-sharing/tile q8 decode attention); added medium
+  `native-q5-1-fa-vec`. HANDOFF refreshed; no code changes yet.

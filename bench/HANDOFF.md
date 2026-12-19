@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 13:15 IST**.
+Updated **2026-12-19 14:05 IST**.
 
 ## Live state
 
@@ -30,12 +30,14 @@ Updated **2026-12-19 13:15 IST**.
   and iter27 candidates both rejected at Stage-0; header/outcomes updated.
 - **Checklist (source `bench/checklist.json` -> generated `CHECKLIST.md`),
   atomized 2026-12-19:**
-  - **Active (only):** `nanbeige-q5-1-kv-decode` (high) — next task: decode
-    trace of q8_0/q5_1 whole-cache F16 fallback at 16K/64K vs q8_0/q8_0.
-  - **Backlog high:** `groot-bf16-kv-decode-trace` (new; decode conversion
-    share), `inkling-attn-indexed-spill`, `inkling-nvfp4-moe`.
-  - **Backlog medium:** `wmma-d256-spill-probe` (Groot D256 GQA8 / Qwen dense /
-    Gemma SWA), `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
+  - **Active (only):** `nanbeige-gqa6-decode-attn` (high) — next task: generic
+    GQA-sharing/tile probe for D128 GQA6 q8_0 decode attention (49.4% of 16K
+    decode, ~4x single-read traffic floor).
+  - **Backlog high:** `groot-bf16-kv-decode-trace` (decode conversion share),
+    `inkling-attn-indexed-spill`, `inkling-nvfp4-moe`.
+  - **Backlog medium:** `native-q5-1-fa-vec` (only if q5_1 config must be kept),
+    `wmma-d256-spill-probe` (Groot D256 GQA8 / Qwen dense / Gemma SWA),
+    `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
     `isa-kernel-audit`.
   - **Backlog low:** `gemma4-draft-cost-benefit`, `gemma-serving-uncached`,
     `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
@@ -45,6 +47,28 @@ Updated **2026-12-19 13:15 IST**.
     `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
     `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`,
     `vllm-sglang`.
+- **Nanbeige decode KV diagnostic COMPLETE (2026-12-19):**
+  `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`. Baseline `b abs` tg128
+  q8_0/q8_0: d0 **15.21**, d16K **7.39**, d64K **1.75** t/s; q8_0/q5_1:
+  15.04 / **1.68** / **0.38** t/s (4.39x/4.6x slower at depth); f16/f16 d0
+  15.44 / d16K 4.09 t/s. Trace decode-only:
+  - d0 q8q8 63.80 ms/tok: Q6_K matvec 50.89ms (79.8%) = 94.8 GB/s over
+    loop-active 4.823GB; Q8_0 matvec 10.45ms = 94.4 GB/s over 0.987GB; total
+    active ~5.81GB/tok (22 physical blocks looped x2; file 3.72GB) at ~91GB/s
+    vs 102GB/s DRAM roof — **d0 at memory roof, no matvec headroom**; E4B 31
+    t/s not apples-to-apples (Q4 active bytes/PLE offload).
+  - d16K q8q8 129.38ms/tok: matvec 63.35ms (~92GB/s roof) + native
+    `flash_attn_ext_vec<128,1,Q8_0,Q8_0>` **63.92ms (49.4%)**, ~4x its
+    1.57GB single-read KV floor -> GQA6 reread/kernel lever (sparse-tile cutoff
+    GQA>=8); potential ~12 t/s 16K / ~8 t/s 64K.
+  - d16K q8q5 568.56ms/tok: whole-cache fallback conversion 93.45ms (q5_1
+    68.94 + q8_0 24.51) + F16/F16 vec 410.57ms (72.2%) -> unusable; immediate
+    mitigation switch production KV to q8_0/q8_0 (GTT +0.14GiB 16K/+0.9GiB
+    64K). F16/F16 uses slow `flash_attn_tile` 181ms => 4.09 t/s.
+  - Raw runs `$BENCH_ROOT/results/runs/diag-nanbeige-*`; scratch
+    `/tmp/opencode/diag-tester/`. Checklist: removed closed
+    `nanbeige-q5-1-kv-decode`; active `nanbeige-gqa6-decode-attn`, added
+    `native-q5-1-fa-vec`.
 - **iter27 Nanbeige Q6_K forced-MMQ probe at ub512 — REJECTED at Stage-0:**
   reviewer accepted the probe diff (`TUNING-VERDICT-iter27.md`); host-only env
   gate `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE=0/1` over existing
@@ -84,8 +108,8 @@ Updated **2026-12-19 13:15 IST**.
     Q6_K path 34.3+5.8+2.1 = **42.2%**, timed-at-depth Q6_K share ~33%.
     Q6_K forced-MMQ closed by iter27 (up 1.10x, down 0.88x slower); baseline
     `ne11<=256` stays. No native `q5_1` FA template -> whole-cache F16
-    conversion; prefill only 0.3% d0/1.2% d16k, **decode untraced**
-    (O(depth) per token risk).
+    conversion; decode measured material (16.4% conversion + slow F16 vec
+    attention, 4.4x/4.6x slower at 16K/64K); decode diagnostic complete.
   - Inkling: 20 layers NVFP4 experts (128 used 8) = 51.9% d0 / 44.0% d16k
     `mul_mat_q<(ggml_type)40,32>` (0 spills, 104 VGPR, 2,180 instr, 96 v_perm,
     6 WMMA; fused E2M1→int8 LUT + int8 WMMA, ~1.76 TF effective in trace).
@@ -101,13 +125,14 @@ Updated **2026-12-19 13:15 IST**.
   - Gemma4-26B: global D512 tile dominates deep (52.3% timed d16k; closed
     route); SWA D256 `<256,256,32,2>` 270/10 spills ~8.7% d0, ~7.4% whole
     d16k; Q4_0 MMQ clean. Lower priority.
-- **Attention strategy (2026-12-19 discussion):** short-context ceiling is
-  mostly matmul (attention d0 shares 3.7–15.8%); long-context floor is
-  attention + decode KV fallback. Nanbeige prefill attention has no obvious
-  lever left (width/spill route falsified; ~66% practical FP16 roof). Next
-  attention Stage-0 candidate is Inkling indexed-bias D128 spill; long-context
-  floor diagnostics: trace decode KV fallback for Nanbeige q8_0/q5_1 and Groot
-  BF16.
+- **Attention strategy (2026-12-19 discussion + decode diagnostic):**
+  short-context ceiling is mostly matmul (attention d0 shares 3.7–15.8%);
+  long-context floor is attention + decode KV fallback. Nanbeige d0 decode is
+  at the active-weight memory roof (~5.81GB/tok looped weights, 91GB/s) — not
+  a kernel lever; its floor lever is the GQA6 q8_0 decode attention vec kernel
+  (49.4% of 16K time, ~4x traffic floor). Next active Stage-0 candidate is
+  `nanbeige-gqa6-decode-attn`; Inkling indexed-bias D128 spill remains high
+  prefill candidate; Groot BF16 decode trace still high backlog.
 - **Release:** published tag/ref `igpu-20261217` (`3bbb570ad9`, 9 patches)
   still physically contains rejected patch 8 and superseded sparse-prefill;
   `BENCHMARKS.md`/README headline tables remain that 9-patch record until the
@@ -120,43 +145,59 @@ Updated **2026-12-19 13:15 IST**.
   `tester` subagent touches the GPU via `bench/run.py`; never mention upstream
   PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 13:15 IST — iter27 rejected; next task decode KV fallback trace
+## Compaction block — 2026-12-19 14:05 IST — decode diagnostic done; next GQA6 q8 decode attention
 
-- **Current truth:** baseline `98ab422e0`; iter26 and iter27 both rejected at
-  Stage-0 and cleaned; checklist atomized with only `nanbeige-q5-1-kv-decode`
-  active; multi-model audit complete and outcome split into atomic items.
-- **Next task: long-context decode-floor diagnostic (Nanbeige active, Groot
-  high backlog).** Cheap traces only, via tester `bench/run.py p` on baseline
-  `build-igpu/bin`, no new build/patch first:
-  - **Nanbeige (`nanbeige-q5-1-kv-decode`, active):** trace decode `tg128`
-    (not prefill) at 16K and 64K with mixed K=q8_0/V=q5_1 versus K=q8_0/V=q8_0
-    control (fixed model/ngl/threads/FA/mmap/lazy flags), through `run.py p`
-    with `--no-bins` if appropriate; inspect `summary.tsv` and per-kernel CSV
-    for whole-cache F16 fallback share, `flash_attn_ext_f16<128,128,32,2>`
-    count/time, sclk and GTT. Prefill fallback was only 0.3% d0/1.2% d16k;
-    decode may be O(depth) per token per layer. Only if material, planner
-    prior-art for native q5_1 vec/tile/MMA support or avoiding whole-cache
-    conversion (exact Stage-0, fixed KV gates).
-  - **Groot (`groot-bf16-kv-decode-trace`, high backlog):** trace decode
-    `tg128` at 16K/64K with BF16 KV vs native KV control (q8_0) on baseline;
-    prefill conversion was 0.07%/0.46%, decode untraced. Only if material,
-    prior-art plan; do not assume a fix.
-- **After decode diagnostics (ranked):**
-  1. Inkling indexed-bias D128 attention spill — generic dispatch Stage-0
-     (`inkling-attn-indexed-spill`, high; 90 spills/224 B/30.2% d16k; compiled
-     `<128,128,32,1>` 29 spills / `<128,128,16,1>` 4 spills).
-  2. Inkling NVFP4 MoE MMQ software-unpack prior-art/Stage-0
-     (`inkling-nvfp4-moe`, high; no separate dequant; exact MUL_MAT_ID shape;
-     do not assume large win).
-  3. Groot/Qwen/Gemma SWA D256 WMMA spill mechanism (`wmma-d256-spill-probe`).
-  4. Ceiling matmul items: `q4-mulmat-ubatch` (Gemma Q4_0), Gemma SWA D256
-     attention; serving/ISA/upstream backlog.
-- **Artifacts:** `TUNING-PLAN-iter27.md`, `TUNING-VERDICT-iter27.md`,
-  `TUNING-EVIDENCE-iter27.md`; `TUNING-PLAN-iter26.md`,
-  `TUNING-VERDICT-iter26.md`, `TUNING-EVIDENCE-iter26.md`;
-  `MODEL-ISA-AUDIT-2026-12-19.md`; raw `phase2-*`, `iter26-*`, `i27-*`;
-  `/tmp/opencode/iter27.diff`, `/tmp/opencode/iter27-tester/`.
-  `run.py` supports `--ctk/--ctv` and `trace_bins.py --no-bins`.
+- **Current truth:** baseline `98ab422e0`; iter26/iter27 rejected and cleaned;
+  Nanbeige decode KV diagnostic complete
+  (`bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`); checklist has only
+  `nanbeige-gqa6-decode-attn` active; multi-model audit complete.
+- **Key measured truth (do not relitigate):**
+  - Nanbeige has 22 physical blocks looped x2 => active decode weight traffic
+    ~5.81GB/token despite 3.72GB file. d0 q8q8 15.21 t/s = 63.80ms/tok;
+    Q6_K matvec 50.89ms = 94.8GB/s and Q8_0 matvec 10.45ms = 94.4GB/s, both at
+    measured roofs (94/102GB/s); attention 1.27ms (2%). **d0 is at the memory
+    roof; no matvec/rounding/kernel retune can lift it materially.** E4B 31 t/s
+    is not comparable (Q4 active bytes/PLE CPU offload).
+  - q8_0/q8_0 at 16K: 7.39 t/s, 129.38ms/tok = matvec 63.35ms (~roof) +
+    `flash_attn_ext_vec<128,1,Q8_0,Q8_0>` **63.92ms (49.4%)**; KV single-read
+    is only 1.57GB/token (~17ms at 94GB/s) => ~4x above traffic floor, likely
+    GQA6 reread across query heads (sparse-tile cutoff GQA>=8; Nanbeige GQA6).
+    64K 1.75 t/s. Potential floor recovery ~12 t/s 16K / ~8 t/s 64K.
+  - q8_0/q5_1 at 16K: 568.56ms/tok (1.68 t/s): F16 fallback conversion
+    93.45ms (q5_1 68.94 + q8_0 24.51) + F16/F16 vec attention 410.57ms (72.2%)
+    = 4.39x slower; 64K 0.38 vs 1.75 t/s (4.6x). Immediate mitigation: switch
+    production KV to q8_0/q8_0 (+0.14GiB GTT 16K / +0.9GiB 64K). Native q5_1
+    FA pair is medium backlog (`native-q5-1-fa-vec`), only ~17% KV bytes gain.
+  - F16/F16 d16K 4.09 t/s (flash_attn_tile 181ms/tok) — not a solution.
+- **Next task (iter28 candidate): `nanbeige-gqa6-decode-attn` (active/high).**
+  Planner should write `bench/results/TUNING-PLAN-iter28.md`:
+  - Prior art first (upstream PRs/issues, strix, merged history, verify
+    ancestry in baseline worktree) for GQA decode attention on RDNA3.5,
+    existing compiled kernels/config rows, `GGML_CUDA_FA_TILE_DECODE` (baseline
+    threshold GQA>=8 tuned gqa8) and `flash_attn_ext_vec`/tile GQA sharing.
+  - Generic code, no model/layer constants, default-off env gate; off-path
+    identical codegen/symbols, existing compiled kernels or justified new
+    generic template only if prior art/owner budget supports; exact numeric gate
+    (for exact kernel only control floor; new approximate path rejected).
+  - Stage-0 decisive decode-attention op: FLASH_ATTN_EXT shape(s) for D128
+    GQA6 q8_0/q8_0 KV, Q=1 (e.g. kv=16384/65536, GQA ratio6) vs gate0 current
+    `flash_attn_ext_vec<128,1,Q8_0,Q8_0>`; stop bar pre-registered; check
+    GQA6/gqa general dispatch, do not regress GQA8/GQA4/decode.
+  - If Stage-0 passes: KLD/PPL fixed KV q8_0/q8_0 + decode guard + e2e
+    tg128 d0/16K/64K/128K, trace mechanism (attention time share drop; matvec
+    unchanged at roof). Expected e2e: d0 no gain (attention 2%), 16K up to
+    ~+65% decode if attention fixed (~12 t/s), 64K up to ~4x floor; not a
+    prefill/shallow-ceiling item.
+  - Do not bundle q5_1/native FA or Groot/Inkling into iter28.
+- **After iter28 (ranked):** Groot BF16 decode trace
+  (`groot-bf16-kv-decode-trace`, high); Inkling indexed-bias D128 attention
+  spill (`inkling-attn-indexed-spill`, high); Inkling NVFP4 MoE
+  (`inkling-nvfp4-moe`, high); then D256 spills, Q4_0 etc.
+- **Artifacts:** `NANBEIGE-DECODE-KV-2026-12-19.md`; raw `diag-nanbeige-*`;
+  scratch `/tmp/opencode/diag-tester/`; `TUNING-PLAN/VERDICT/EVIDENCE-iter27`
+  and iter26; `MODEL-ISA-AUDIT-2026-12-19.md`; raw `phase2-*`, `i27-*`,
+  `/tmp/opencode/iter27.diff`. `run.py` supports `--ctk/--ctv`;
+  `trace_bins.py --no-bins` and `--marker k_bin_bcast --decode --steps 128`.
 
 ## Trees
 
