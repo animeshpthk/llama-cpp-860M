@@ -409,30 +409,31 @@
     },
     {
       "id": "nanbeige-gqa6-decode-attn",
-      "status": "backlog",
+      "status": "ongoing",
       "priority": "high",
       "area": "nanbeige-decode",
       "title": "Nanbeige GQA6 q8_0 decode attention: GQA-sharing / tile path",
       "notes": [
-        "Diagnostic 2026-12-19 (NANBEIGE-DECODE-KV-2026-12-19.md): d0 q8_0/q8_0 15.21 t/s is at memory roof (loop=2 active weights ~5.81GB/tok; Q6_K/Q8_0 matvec 94.8/94.4GB/s vs 94/102GB/s roofs). 16K q8_0/q8_0 7.39 t/s: flash_attn_ext_vec<128,1,Q8_0,Q8_0> 63.92 ms/tok = 49.4% of 129.38ms, ~4x its 1.57GB single-read KV floor; likely GQA6 reread (RDNA3.5 sparse-tile cutoff GQA>=8). 64K 1.75 t/s.",
-        "Immediate mitigation was q8_0/q8_0 switch (4.4-4.6x over q5_1 at depth) BUT owner constraint 2026-12-19: model trained on q8_0/q5_1 and mixed saves ~1GiB at64K allowing more slots, so keep mixed KV and fix native q5_1 FA first (active item native-q5-1-fa-vec).",
-        "Next action after native pair: planner prior-art + generic Stage-0 probe for D128 GQA6 q8_0/q8_0 decode attention (existing GGML_CUDA_FA_TILE_DECODE threshold GQA>=8; test sharing/tile/config mechanics, exact numeric gate, no model constants); target toward ~12 t/s 16K / ~8 t/s 64K."
+        "OWNER ORDER 2026-12-19: optimize q8_0/q8_0 GQA6 decode attention FIRST; then enable native q8_0-q5_1 pair afterwards ('pretty easy to enable').",
+        "Diagnostic 2026-12-19 (NANBEIGE-DECODE-KV-2026-12-19.md): q8_0/q8_0 d0 15.21 t/s is at memory roof (loop=2 active weights ~5.81GB/tok; Q6_K/Q8_0 matvec 94.8/94.4GB/s vs 94/102GB/s roofs). 16K 7.39 t/s: flash_attn_ext_vec<128,1,Q8_0,Q8_0> 63.92 ms/tok = 49.4% of 129.38ms, ~4x 1.57GB single-read KV floor; likely GQA6 reread across query heads. 64K 1.75 t/s.",
+        "Next action: iter28 planner prior-art + generic Stage-0 probe for D128 GQA6 Q8_0 decode attention (Q=1 kv=16384/65536; no model constants); floor classification required; target ~12 t/s 16K / ~8 t/s 64K. Native q5_1 pair follows separately."
       ],
       "refs": [
         "bench/results/NANBEIGE-DECODE-KV-2026-12-19.md",
-        "bench/docs/ROOFLINE.md",
-        "bench/results/MODEL-ISA-AUDIT-2026-12-19.md"
+        "bench/results/MODEL-ISA-AUDIT-2026-12-19.md",
+        "bench/docs/ROOFLINE.md"
       ]
     },
     {
       "id": "native-q5-1-fa-vec",
-      "status": "ongoing",
+      "status": "backlog",
       "priority": "high",
       "area": "nanbeige-decode",
       "title": "Native q5_1 FA vec/template pair (avoid whole-cache F16 fallback)",
       "notes": [
-        "Owner constraint 2026-12-19: keep trained q8_0/q5_1 KV (takes ~1GiB less than q8_0/q8_0 at64K, allowing more slots). Diagnostic 2026-12-19: q8_0/q5_1 whole-cache F16 fallback (93.45ms/tok conversion + F16/F16 flash_attn_ext_vec 410.57ms/tok) = 568.56ms/tok at16K vs 129.38ms native q8_0/q8_0 (4.39x; 4.6x at64K: 0.38 vs 1.75 t/s).",
-        "Next action: planner prior-art + generic build/compile-pair plan for native q8_0-q5_1 FlashAttention vec support (`FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)` code exists but `GGML_CUDA_FA_QUANTS` excludes it; verify template/instantiation/build cost/upstreamability). Ensure default-off/explicit build choice, exact numeric gate classified (native vec vs F16 fallback), correctness full FA test, Stage-0 FLASH_ATTN_EXT D128 GQA6 Q=1 kv=16384/65536 q8_0/q5_1 vs current fallback; prefill unchanged (MMA still converts). Expected to remove whole-cache conversion + slow F16 vec: 16K ~7.4 t/s/64K ~1.7 t/s at same q5_1 memory, then GQA6 sharing probe applies. No model constants; do not bundle GQA6."
+        "OWNER ORDER 2026-12-19: do this AFTER q8_0/q8_0 GQA6 decode attention optimization; owner expects enabling native q8_0-q5_1 pair will be pretty easy.",
+        "Owner keeps trained q8_0/q5_1 KV (~1GiB less at64K, more slots). Diagnostic 2026-12-19: q8_0/q5_1 whole-cache F16 fallback (93.45ms/tok conversion + F16/F16 vec 410.57ms/tok) = 568.56ms/tok at16K vs 129.38ms native q8_0/q8_0 (4.39x; 4.6x at64K: 0.38 vs 1.75 t/s).",
+        "Next action after iter28: planner/implement generic build-pair change for native q8_0-q5_1 FlashAttention vec support (`FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)` exists but default GGML_CUDA_FA_QUANTS excludes it; verify template/instantiation/build cost/upstreamability). Default-off or explicit build choice, numeric gate classified, full FA correctness, Stage-0 FLASH_ATTN_EXT D128 GQA6 Q=1 kv=16384/65536 q8_0/q5_1 vs fallback. Expected remove conversion/F16 vec: ~7 t/s 16K/~1.7 t/s 64K at q5_1 memory; GQA6 sharing then applies to both."
       ],
       "refs": [
         "bench/results/NANBEIGE-DECODE-KV-2026-12-19.md",

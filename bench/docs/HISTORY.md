@@ -2427,3 +2427,10 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   next (GQA6 sharing after native pair, applies to both KV schemes). Expected
   native pair removes whole-cache F16 conversion + slow F16 vec: ~7.4 t/s
   16K / ~1.7 t/s 64K at q5_1 memory. HANDOFF refreshed.
+
+## 2026-12-19 — owner ordering: optimize q8_0/q8_0 GQA6 first, q5_1 pair afterwards
+
+- Owner clarified order: optimize q8_0/q8_0 GQA6 decode attention FIRST, then
+  enable native q8_0-q5_1 pair afterwards (expected easy). Checklist restored
+  to active `nanbeige-gqa6-decode-attn`; `native-q5-1-fa-vec` high backlog next
+  after iter28. HANDOFF compaction block updated for iter28 plan.
