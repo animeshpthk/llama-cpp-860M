@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 15:25 IST**.
+Updated **2026-12-19 18:40 IST**.
 
 ## Live state
 
@@ -30,11 +30,10 @@ Updated **2026-12-19 15:25 IST**.
   and iter27 candidates both rejected at Stage-0; header/outcomes updated.
 - **Checklist (source `bench/checklist.json` -> generated `CHECKLIST.md`),
   atomized 2026-12-19:**
-  - **Active (only):** `nanbeige-gqa6-decode-attn` (high) — owner order:
-    optimize q8_0/q8_0 GQA6 decode attention FIRST; next task iter28.
-  - **Backlog high:** `native-q5-1-fa-vec` (owner: do afterwards, expected
-    easy native q8_0-q5_1 pair; keeps trained mixed KV memory savings),
-    `groot-bf16-kv-decode-trace`, `inkling-attn-indexed-spill`,
+  - **Active (only):** none committed; next actionable is model-catalogue
+    bring-up/measurement (`muse-glimmer-15-bringup` high backlog, needs actual
+    GGUF; `cascade-3-gguf-watch` waiting-external).
+  - **Backlog high:** `muse-glimmer-15-bringup`, `inkling-attn-indexed-spill`,
     `inkling-nvfp4-moe`.
   - **Backlog medium:** `wmma-d256-spill-probe` (Groot D256 GQA8 / Qwen dense /
     Gemma SWA), `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release`,
@@ -42,11 +41,34 @@ Updated **2026-12-19 15:25 IST**.
   - **Backlog low:** `gemma4-draft-cost-benefit`, `gemma-serving-uncached`,
     `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
     `video-audio-mmproj`.
-  - **Parked/blocked:** `gemma-d512-tile` (closed), `gemma-swa-mask-bounds`,
-    upstream follow-ups (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`,
-    `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
-    `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`,
-    `vllm-sglang`.
+  - **Parked/blocked:** `native-q5-1-fa-vec` and `groot-bf16-kv-decode-trace`
+    (parked: owner likely deletes Nanbeige/Groot), `gemma-d512-tile` (closed),
+    `gemma-swa-mask-bounds`, upstream follow-ups (`fq-parked`, `a1-flash-attn`,
+    `a1b-get-rows-raw`, `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`,
+    `decode-tile-followup`), `dense-requant-blocked`, `bf16-native-encoder`,
+    `npu-offload-xdna`, `vllm-sglang`.
+- **iter28 GQA6 q8_0/q8_0 grouped-vec decode probe — REJECTED at Tier 4 (e2e):**
+  reviewer accepted after fixture-tag revise (`TUNING-VERDICT-iter28.md`);
+  default-off RDNA3.5 host gate `GGML_CUDA_FA_GQA_VEC`, new grouped vec
+  specialization only (173rd object; 125 VGPR/56 SGPR/0 spills/0 private/
+  23808 B LDS/3214 instr/occupancy 5). Tier-1 full 4720/4720 equal both gates;
+  Tier-2 Stage-0 passed (`iter28_tag=1` kv16384 **1.1557×**, `tag2` kv65536
+  **1.7774×**, GQA4/GQA8/F16 controls within 1%). Tier-3 numeric passed at
+  same-binary control floor (dec4096 KLD mean 0/max0.000059 byte-identical to
+  null; prefill guard mean0; 12K PPL identical 43.2350). Tier-4 d16K e2e
+  **-1.16% paired** (`off 7.30 → on 7.21 t/s`, both directions negative); d0
+  flat14.63. Mechanism trace: new symbol fired same 5,588 attention calls/44
+  per tok, attention **+5.39% slower** (67.14→70.76 ms/tok), matvec unchanged,
+  total +3.28% kernel time. Stopped before d64K/d128K/prefill guard; no patch.
+  Evidence `TUNING-EVIDENCE-iter28.md`; worktree `llama-iter28`/branch
+  `iter28-fa-vec-gqa-decode` deleted; diff `/tmp/opencode/iter28.diff`; raw runs
+  `i28-*` retained; scratch `/tmp/opencode/iter28-tester/`.
+- **Owner catalogue direction (2026-12-19 evening):** Nanbeige and Groot likely
+  deleted; fast tier Qwen4 with Cascade-3 30B-A3B watch (no GGUF yet); quality
+  master candidate Muse Glimmer 1.5 (GGUF not present; baseline supports
+  `muse-glimmer`); parallel swarm Gemma4-26B-A4B; Mistral5 Nano 95B-A7B
+  ~47GiB streaming impractical on22GiB/30GiB host; Inkling squeezed. Next no
+  Nanbeige work; measure Muse/Gemma when files available.
 - **Nanbeige decode KV diagnostic COMPLETE (2026-12-19):**
   `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`. Baseline `b abs` tg128
   q8_0/q8_0: d0 **15.21**, d16K **7.39**, d64K **1.75** t/s; q8_0/q5_1:
@@ -145,7 +167,7 @@ Updated **2026-12-19 15:25 IST**.
   `tester` subagent touches the GPU via `bench/run.py`; never mention upstream
   PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 15:25 IST — iter28 plan ready; implement GQA6 q8 decode attention
+## Compaction block — 2026-12-19 18:40 IST — iter28 rejected at Tier4; model-catalogue bring-up next
 
 - **Current truth:** baseline `98ab422e0`; iter26/iter27 rejected and cleaned;
   Nanbeige decode KV diagnostic complete
@@ -170,49 +192,47 @@ Updated **2026-12-19 15:25 IST**.
     FA pair is high backlog after iter28 (`native-q5-1-fa-vec`), owner expects
     easy enable; keeps trained mixed-KV memory savings.
   - F16/F16 d16K 4.09 t/s (flash_attn_tile 181ms/tok) — not a solution.
-- **Owner order update (2026-12-19): q8_0/q8_0 GQA6 decode attention FIRST,
-  native q8_0-q5_1 pair afterwards.** Mixed KV remains the intended production
-  format (trained q8_0/q5_1, ~1GiB less at64K, more slots; vision routed to
-  Gemma/Qwen). Native q5_1 pair is queued high immediately after iter28 and
-  expected easy (generic code exists, default quant list excludes pair).
-- **Next task (iter28): `nanbeige-gqa6-decode-attn` (active/high).**
-  **iter28 plan written** `bench/results/TUNING-PLAN-iter28.md`:
-  - Mechanism: default-off RDNA3.5 host gate `GGML_CUDA_FA_GQA_VEC=0/1` in
-    `fattn.cu`; new generic GQA-grouped decode vector kernel specialization
-    (new TU) for D128 Q8_0/Q8_0, one block per KV head group ≤8 heads, staging
-    raw q8_0 K/V tile once in LDS and running each head's exact baseline
-    `fattn-vec` arithmetic (same q8_1 Q quant, same KQ dot/int8 reduction,
-    same V dequant/accum order, 128-row chunks, grid.y, combine). No existing
-    device kernel bodies edited; ineligible shapes fallback exact baseline.
-  - Stage-0: FLASH_ATTN_EXT D128 GQA6 Q=1 q8_0/q8_0 kv=16384 and kv=65536;
-    gate 1 >=1.08x faster on both in both interleaved directions (paired CI
-    rule) with GQA4/GQA8 tile dispatch-invariant and F16 GQA6 drift <=1%.
-    Interleaved tags must be unique (`i28-s0-16k-r${i}-g${g}`).
-  - Numeric floor: same-binary control floor (mean KLD~0, max <=~4.3e-5,
-    top-p100%, identical PPL) because per-head arithmetic preserved; not
-    re-association floor. KLD `--ub 1 --ctx 4096` + prefill512 guard + decode
-    12K PPL; hard reject on drift.
-  - If pass: e2e tg128 d0/16K/64K/128K order-reversed same-binary; d0/prefill
-    non-regression, 16K/64K >=+2% paired; trace mechanism (vec attention drop,
-    matvec unchanged); Tier5 patch/manifest/docs after accept.
-  - Next: implementer creates fresh worktree `$BENCH_SRC/llama-iter28`
-    (`/var/home/fine/llama-swap/bench/direct/src/llama-iter28`, branch
-    `iter28-fa-vec-gqa-decode`) from `98ab422e0`, runs Tier0 ancestry checks
-    (planner shell denied: verify #31234 true, #32741 false/patches present,
-    #35041 absent), build `/tmp/opencode/iter28-build`, static/off-path
-    codegen contract (172 existing objects unchanged + 1 new TU; new kernel
-    0 spills/0 private), then reviewer; tester only runs GPU. Do not bundle
-    native q5_1 pair/Groot/Inkling into iter28; native q5_1 pair immediately
-    after accept or fail.
-- **After iter28 (ranked):** Groot BF16 decode trace
-  (`groot-bf16-kv-decode-trace`, high); Inkling indexed-bias D128 attention
-  spill (`inkling-attn-indexed-spill`, high); Inkling NVFP4 MoE
-  (`inkling-nvfp4-moe`, high); then D256 spills, Q4_0 etc.
-- **Artifacts:** `TUNING-PLAN-iter28.md`; `NANBEIGE-DECODE-KV-2026-12-19.md`;
-  raw `diag-nanbeige-*`; scratch `/tmp/opencode/diag-tester/`;
-  `TUNING-PLAN/VERDICT/EVIDENCE-iter27` and iter26;
-  `MODEL-ISA-AUDIT-2026-12-19.md`; raw `phase2-*`, `i27-*`,
-  `/tmp/opencode/iter27.diff`. `run.py` supports `--ctk/--ctv`;
+- **Model-catalogue direction (owner, 2026-12-19 evening):**
+  - Nanbeige and Groot likely deleted; do not invest further in Nanbeige
+    attention/q5_1 or Groot trace unless retained. Active list now none;
+    `native-q5-1-fa-vec` and `groot-bf16-kv-decode-trace` parked low.
+  - Fast generalist = Qwen4-35B-A3B (already measured 20–23 t/s decode,
+    249–406 t/s prefill q8_0/q8_0); Cascade-3 30B-A3B watchlist
+    (`cascade-3-gguf-watch`, waiting-external: no GGUF yet; likely not as
+    good as Qwen4 but possibly faster/hybrid Mamba 6-attn 1M context).
+  - Master candidate = Muse Glimmer 1.5 (`muse-glimmer-15-bringup`, high
+    backlog, needs actual GGUF+mmproj): ~29.6B dense incl1.8B vision, 52-layer
+    SWA2048/global, GQA32/2, gated attention, AA Index34/strong vision/video,
+    66.2K output tokens/task; baseline supports `LLM_ARCH_MUSE_GLIMMER`; not
+    in `/models`; likely16–18GB Q4 +mmproj, too big to co-reside with
+    Gemma/Qwen — llama-swap time-sliced; SWA cache keeps local KV small.
+    Measure GTT/speed before any optimization (~5t/s single-stream estimate).
+  - Parallel swarm = Gemma4-26B-A4B QAT Q4_K_XL (~14GB; 4B-active MoE, strong
+    coding: MMLU Pro82.6/AIME88.3/GPQA82.3; SWA/global KV small); batched
+    subagents via FastAPI/llama-server np4-8; time-sliced vs Glimmer.
+  - Mistral5 Nano Preview 95B-A7B ~50GB MXFP4 >22GiB GTT/30GiB RAM; SSD
+    streaming active6.7B~3.6GB/token gives <1–2t/s optimistic, impractical;
+    drop streaming/mmap effort; no model file/arch support in baseline.
+  - Inkling-2-Mini squeezed/redundant; may prune after Glimmer/Gemma/Qwen.
+- **No GPU work currently running; next actionable:** when Muse Glimmer 1.5
+  GGUF (and Gemma-26B-A4B) files are available, run bounded bring-up with
+  `bench/run.py b abs` / `server` (actual GTT base/peak, pp2048/tg128 d0/16K/
+  64K/128K, np1/np4/np8 swarm scaling, trace only if speed looks usable).
+  Cascade only when official GGUF appears; do not pre-invest.
+- **iter28 GQA6 grouped-vec probe CLOSED at Tier 4 (e2e reject):**
+  Stage0 synthetic16K/64K passed (1.156×/1.777×; tags `iter28_tag=1..5`),
+  Tier1 4720/4720 both gates, Tier3 KLD control floor exact; but d16K e2e
+  paired **-1.16%** (off7.30→on7.21 t/s, both directions negative) and trace
+  gate1 new symbol attention **+5.39% slower** (67.14→70.76 ms/tok), matvec
+  unchanged, total +3.28%. Stage0 microbench did not transfer to real model.
+  Worktree/branch deleted; diff `/tmp/opencode/iter28.diff`; raw i28-* retained;
+  `TUNING-EVIDENCE-iter28.md`/`TUNING-VERDICT-iter28.md`. No patch. Lesson:
+  Stage0 single-op pass is not sufficient for decode attention; real trace
+  mandatory.
+- **Artifacts:** `TUNING-PLAN/VERDICT/EVIDENCE-iter28`, iter27, iter26;
+  `NANBEIGE-DECODE-KV-2026-12-19.md`; `MODEL-ISA-AUDIT-2026-12-19.md`; raw
+  `diag-nanbeige-*`, `i27-*`, `i28-*`, `/tmp/opencode/iter28.diff`,
+  `/tmp/opencode/iter28-tester/`. `run.py` supports `--ctk/--ctv`;
   `trace_bins.py --no-bins` and `--marker k_bin_bcast --decode --steps 128`.
 
 ## Trees

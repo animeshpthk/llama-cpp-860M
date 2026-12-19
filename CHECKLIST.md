@@ -6,15 +6,6 @@ Scratchpad of open work only. Durable facts live in `bench/docs/HISTORY.md`,
 `bench/HANDOFF.md`, `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 Delete items when done; edit via the `checklist_*` tools.
 
-## Active
-
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Nanbeige GQA6 q8_0 decode attention: GQA-sharing / tile path**
-      area: nanbeige-decode · id: nanbeige-gqa6-decode-attn
-      OWNER ORDER 2026-12-19: optimize q8_0/q8_0 GQA6 decode attention FIRST; native q8_0-q5_1 pair afterwards.
-      Diagnostic 2026-12-19 (NANBEIGE-DECODE-KV-2026-12-19.md): q8_0/q8_0 d0 15.21 t/s is at memory roof (loop=2 active weights ~5.81GB/tok; Q6_K/Q8_0 matvec 94.8/94.4GB/s vs 94/102GB/s roofs). 16K 7.39 t/s: flash_attn_ext_vec<128,1,Q8_0,Q8_0> 63.92 ms/tok = 49.4% of 129.38ms, ~4x 1.57GB single-read KV floor; 64K 1.75 t/s.
-      iter28 plan written: bench/results/TUNING-PLAN-iter28.md — default-off RDNA3.5 host gate GGML_CUDA_FA_GQA_VEC in fattn.cu; new generic GQA-grouped vec kernel D128 Q8_0/Q8_0 (new TU, preserve per-head arithmetic exactly), Stage-0 FLASH_ATTN_EXT GQA6 Q=1 kv=16384/65536 both >=1.08x, exact-control numeric floor, KLD/PPL/e2e/trace. Next: implementer worktree $BENCH_SRC/llama-iter28 from 98ab422e0; q5_1 pair remains next after iter28.
-      refs: `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/docs/ROOFLINE.md`
-
 ## Waiting on external review
 
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Streaming perplexity upstream PR #34900 — open for review (no comments without owner approval)**
@@ -22,6 +13,12 @@ Delete items when done; edit via the `checklist_*` tools.
       Branch `animeshpthk:pr/perplexity-stream` (`ef35ec7d8` on master `7b923e60a`) linked to issue #34897.
       Drafts: `/var/home/fine/llama-swap/pr-drafts/pr-perplexity-{body,issue}.md`.
       refs: `https://github.com/ggml-org/llama.cpp/pull/34900`, `https://github.com/ggml-org/llama.cpp/issues/34897`
+- [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Nemotron-Labs Cascade-3 30B-A3B — await official GGUF**
+      area: model-experiments · id: cascade-3-gguf-watch
+      No GGUF available yet (owner 2026-12-19); architecture 52 layers (23 Mamba,23 MoE,6 attention), hidden2688, 128 experts 6+1 shared, 3B active, 1M context; baseline has LLM_ARCH_NEMOTRON_H_MOE/52-layer handling and conversion/nemotron.py, but support/speed unverified.
+      Potential fast generalist/long-context candidate if GGUF appears: ~16-18GB Q4, tiny KV/state at depth, expected high speed; still uncertain it beats Qwen4 (SWE Pro V2 95.3 / NL2Repo55.6 / CyberGym74.5 strong; Qwen4 leads DeepSWE61.8/TB4.1 21.2/HLE; likely less strong generally).
+      When official GGUF exists: bounded bring-up with actual size/GTT and b abs d0/16K/64K/128K + server; move role only if it beats Qwen4 on real tasks or clearly on memory/speed; no pre-work now.
+      refs: `bench/HANDOFF.md`
 
 ## Blocked
 
@@ -75,6 +72,14 @@ Delete items when done; edit via the `checklist_*` tools.
       area: upstreamables · id: decode-tile-followup
       Ask #32741 author and re-measure after #31234; do not open over #32741 (author's PR).
       refs: `bench/results/UPSTREAMABILITY-PLAN-2026-12-15.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Groot BF16 KV: trace decode conversion cost**
+      area: groot-decode · id: groot-bf16-kv-decode-trace
+      PARKED: owner catalogue likely deletes Groot; do not spend trace/plan work unless retained. Original model-specific diagnostic remains unrun.
+      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/TUNING-EVIDENCE-iter27.md`, `bench/HANDOFF.md`
+- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Native q5_1 FA vec/template pair (avoid whole-cache F16 fallback)**
+      area: nanbeige-decode · id: native-q5-1-fa-vec
+      PARKED after iter28: GQA6 vec probe failed e2e (d16K -1.16% paired; new kernel +5.39% slower in real trace despite Stage0 passing). Owner catalogue likely deletes Nanbeige; do not pursue q5_1 pair unless Nanbeige is retained. If retained, it is the only remaining Nanbeige decode lever (bench.results/TUNING-EVIDENCE-iter28.md).
+      refs: `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **bf16-native encoder (iter18) — deferred by owner 2026-12-16 until manual override; keep experimental, gate default off**
       area: multimodal · id: bf16-native-encoder
       Branch `iter18-bf16-mmproj` at `784d22660` (production `0e20ba4dd` + `784d22660`, test-only `e1bf075c3`); `MTMD_BF16_GRAPH` default off and not in `suite.json`, series, manifest, or upstream.
@@ -102,17 +107,13 @@ Delete items when done; edit via the `checklist_*` tools.
       Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace time; generic dequant fallback exists but is slower.
       Next action: prior-art check + canonical Stage-0 `MUL_MAT_ID` NVFP4 probe of current kernel vs alternative tile/config/unpack variants (exact same arithmetic, env gate default off); gate_up [2304,2304,128] and down [1152,2304,128]; do not assume a large win.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Groot BF16 KV: trace decode conversion cost**
-      area: groot-decode · id: groot-bf16-kv-decode-trace
-      Phase-2 Groot trace was prefill only: BF16 KV conversion negligible there (0.07% d0 / 0.46% d16k); decode conversion untraced and may convert the whole cache per token per layer if no native BF16 decode path is selected.
-      Next action: via tester only, trace decode (`run.py p`, tg128 at 16K/64K) with BF16 KV vs a native KV control (e.g. q8_0) to measure conversion share; only if material, prior-art plan for native BF16/no-whole-cache conversion with exact Stage-0 and same-binary gates.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/TUNING-EVIDENCE-iter27.md`, `bench/HANDOFF.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Native q5_1 FA vec/template pair (avoid whole-cache F16 fallback)**
-      area: nanbeige-decode · id: native-q5-1-fa-vec
-      OWNER ORDER 2026-12-19: do this AFTER q8_0/q8_0 GQA6 decode attention optimization; owner expects enabling native q8_0-q5_1 pair will be pretty easy.
-      Owner keeps trained q8_0/q5_1 KV (~1GiB less at64K, more slots). Diagnostic 2026-12-19: q8_0/q5_1 whole-cache F16 fallback (93.45ms/tok conversion + F16/F16 vec 410.57ms/tok) = 568.56ms/tok at16K vs 129.38ms native q8_0/q8_0 (4.39x; 4.6x at64K: 0.38 vs 1.75 t/s).
-      Next action after iter28: planner/implement generic build-pair change for native q8_0-q5_1 FlashAttention vec support (`FATTN_VEC_CASES_ALL_D(Q8_0,Q5_1)` exists but default GGML_CUDA_FA_QUANTS excludes it; verify template/instantiation/build cost/upstreamability). Default-off or explicit build choice, numeric gate classified, full FA correctness, Stage-0 FLASH_ATTN_EXT D128 GQA6 Q=1 kv=16384/65536 q8_0/q5_1 vs fallback. Expected remove conversion/F16 vec: ~7 t/s 16K/~1.7 t/s 64K at q5_1 memory; GQA6 sharing then applies to both.
-      refs: `bench/results/NANBEIGE-DECODE-KV-2026-12-19.md`, `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Muse Glimmer 1.5 bring-up/benchmark when GGUF available**
+      area: model-experiments · id: muse-glimmer-15-bringup
+      Owner candidate for quality/master role: ~29.6B total incl 1.8B vision encoder, 52 layers [L,L,L,G] SWA2048/global, GQA32/2, gated attention, 1M context; AA Index 34 (vs Qwen4 25 / Inkling 20), strong agentic/vision/video, output tokens/task 66.2K vs Qwen4 205.1K/Inkling 151.8K; text+image+video input.
+      Baseline c000059b already supports LLM_ARCH_MUSE_GLIMMER (src/models/muse-glimmer.cpp, conversion/muse_glimmer.py); SWA cache only n_swa cells for 39 local layers, global13 full. Estimated Q4-class weights ~16-18GB + mmproj ~2-4GB; leaves little GTT, so llama-swap time-slicing with Gemma/Qwen rather than co-residency; 1M context likely >22GiB unless low KV/quant.
+      No Muse GGUF is present under /var/home/fine/gitclones/llama.cpp/models. Next action when actual Q4-class GGUF+mmproj is available: size/header/quant check, GTT base/peak at contexts, baseline b abs pp2048/tg128 d0/16K/64K/128K + trace verify ~5 t/s single-stream and Mamba? (Muse is dense); test multi-stream server np scaling. Do not optimize before measured.
+      Catalogue role: Glimmer master/planner/reviewer (slow, high quality/vision); Gemma26B A4B swarm; Qwen4 fast generalist; Nanbeige/Groot likely deleted; Mistral5 Nano streaming impractical; Cascade watchlist.
+      refs: `bench/HANDOFF.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.

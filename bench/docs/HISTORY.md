@@ -2452,3 +2452,26 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   implementation). Implementer next: fresh `$BENCH_SRC/llama-iter28` from
   `98ab422e0`, Tier0 ancestry/build/off-path static checks; tester GPU only.
   Native q5_1 pair remains next immediately after iter28.
+
+## 2026-12-19 18:40 — iter28 rejected at Tier4; catalogue shift away from Nanbeige/Groot
+
+- iter28 implemented/reviewed/built (new grouped-vec kernel 125 VGPR/56 SGPR,
+  0 spills, 23808 B LDS, occupancy5; 173rd object). Fixture blocker fixed via
+  test-only `iter28_tag=1..5` tags. Tier1 4720/4720 at gates0/1; Tier2
+  Stage0 passed: tag1 16K 1.1557x, tag2 64K 1.7774x, controls within1%.
+  Tier3 passed at same-binary control floor (dec4096 meanKLD0/max0.000059
+  byte-identical to null; prefill mean0; 12K PPL identical43.2350).
+  Tier4 d16K e2e failed: paired -1.16% (7.30→7.21 t/s both negative); trace
+  new kernel attention +5.39% slower (67.14→70.76ms/tok), matvec unchanged,
+  total +3.28%. Stage0 microbench did not transfer. Stopped before64K/128K/
+  prefill guard; no patch; worktree/branch deleted, raw i28-* and
+  `/tmp/opencode/iter28.diff` retained. Evidence `TUNING-EVIDENCE-iter28.md`.
+- Checklist: removed `nanbeige-gqa6-decode-attn`; parked `native-q5-1-fa-vec`
+  and `groot-bf16-kv-decode-trace` (owner likely deletes Nanbeige/Groot);
+  added high backlog `muse-glimmer-15-bringup` and waiting-external
+  `cascade-3-gguf-watch`. Catalogue direction: Muse Glimmer1.5 master
+  candidate (AA34, vision/video, baseline arch supported, GGUF absent, dense
+  ~5t/s), Qwen4 fast generalist, Gemma4-26B-A4B swarm; Cascade watch (no GGUF,
+  maybe faster but likely below Qwen4 overall); Mistral5 Nano 95B-A7B ~50GB
+  not feasible on22GiB GTT/30GiB host even with NVMe streaming; Inkling
+  squeezed. HANDOFF refreshed; no GPU work running.
