@@ -2,11 +2,13 @@
 
 Status: **Phase 1 CPU-only static audit + Phase 2 trace inventory + Phase 3
 candidate ranking COMPLETE (2026-12-19).** Audit outcomes are tracked as atomic
-checklist items (`nanbeige-q6k-mmq-ub512` active; `inkling-attn-indexed-spill`,
-`inkling-nvfp4-moe`, `wmma-d256-spill-probe`, `nanbeige-q5-1-kv-decode`
+checklist items (`nanbeige-q5-1-kv-decode` active; `groot-bf16-kv-decode-trace`,
+`inkling-attn-indexed-spill`, `inkling-nvfp4-moe`, `wmma-d256-spill-probe`
 backlog); the previous broad audit checklist item was retired 2026-12-19.
 Candidate 1 (Nanbeige D128 attention width) was subsequently tested in iter26
-and rejected at Stage-0 (`TUNING-EVIDENCE-iter26.md`). Phase 1 made no GPU run,
+and rejected at Stage-0 (`TUNING-EVIDENCE-iter26.md`). Candidate 2 (Nanbeige
+Q6_K forced-MMQ at ub512) was tested in iter27 and rejected at Stage-0 (up
+1.10x, down 0.88x slower; `TUNING-EVIDENCE-iter27.md`). Phase 1 made no GPU run,
 benchmark, build, source edit, patch edit or checklist edit. Phase 2 ran
 `run.py p` traces through the tester on the baseline build (`build-igpu/bin`);
 raw runs under `$BENCH_ROOT/results/runs/phase2-*` and `phase3-nanbeige-ub*`.
@@ -540,12 +542,13 @@ timed-bin shares use the marker class table.
    gate3 **1.872x** on D128 GQA6 q8_0 (F16 consistent). Spill removal on
    narrower widths does not pay; evidence `TUNING-EVIDENCE-iter26.md`. Do not
    reopen without a materially different mechanism.
-2. **NEXT — Nanbeige Q6_K dequant+hipBLAS vs forced MMQ at ub512**
-   (checklist `nanbeige-q6k-mmq-ub512`). 62.9% of d0 and ~40% of d16k
-   (Cijk+dequant+convert); ub256/128 slower is not decisive with smaller
-   ubatch. A generic env-gated threshold probe (`ne11=512` on RDNA3.5 Q6_K,
-   default off) + exact `MUL_MAT`/e2e check; if MMQ wins, generic Q6_K dispatch
-   also touches Groot's ~10% Q6_K BLAS share. If it loses, close.
+2. **Nanbeige Q6_K dequant+hipBLAS vs forced MMQ at ub512 — CLOSED by iter27.**
+   62.9% of d0 and ~40% of d16k (Cijk+dequant+convert); ub256/128 slower is
+   not decisive with smaller ubatch. The generic env-gated threshold probe
+   (`ne11=512` on RDNA3.5 Q6_K, default off) passed correctness and won gate/up
+   (1.10x) but lost down (0.88x, 13.3% slower) in Stage-0 `MUL_MAT`, so a
+   blanket forced-true threshold fails the dual-shape bar and is rejected
+   (`TUNING-EVIDENCE-iter27.md`). Do not reopen without a new generic mechanism.
 3. **Inkling — two independent high-priority items.**
    - `inkling-attn-indexed-spill`: indexed-bias D128 attention spill is 10.9%
      d0 / 30.2% d16k (actual kernel `<128,128,64,1,false,true>`, 90 spills,
@@ -559,17 +562,20 @@ timed-bin shares use the marker class table.
 4. **Groot/D256 — `wmma-d256-spill-probe`.** Groot D256 GQA8 is 20.7% of
    whole d16k trace, kernel `<256,256,8,8>` 273/10 spills; existing item now
    covers Groot/Qwen dense/Gemma SWA. All compiled D256 WMMA variants spill
-   (149-480), so smaller ncols alone is unlikely to fix. Groot BF16 conversion
-   falsified (0.07%/0.46%); Groot Q6_K path rides with item 2.
+   (149-480), so smaller ncols alone is unlikely to fix. Groot BF16 prefill
+   conversion is negligible (0.07%/0.46%) but decode conversion is untraced
+   (`groot-bf16-kv-decode-trace`); Groot Q6_K path remains baseline after the
+   iter27 forced-MMQ reject.
 5. **Gemma4-26B lower priority.** SWA D256 `flash_attn_ext_f16<256,256,32,2>`
    (270 spills) is ~8.7% d0 / ~7.4% whole d16k (covered by
    `wmma-d256-spill-probe`); global D512 tile dominates deep prefill (52.3%
    timed d16k) and is the closed D512 scalar tile route
    (`gemma-d512-tile`). Q4_0 MMQ is clean (66% d0, 37% d16k).
-6. **Other open atomic items:** `nanbeige-q5-1-kv-decode` (decode trace for
-   mixed q8_0/q5_1 whole-cache F16 fallback; prefill only 0.3%/1.2%),
-   `q4-mulmat-ubatch` (Gemma shallow prefill Q4_0 efficiency), and the
-   serving/ISA/upstream backlog.
+6. **Active/other open atomic items:** `nanbeige-q5-1-kv-decode` (next decode
+   trace for mixed q8_0/q5_1 whole-cache F16 fallback; prefill only
+   0.3%/1.2%) and `groot-bf16-kv-decode-trace` (decode conversion share),
+   followed by `q4-mulmat-ubatch` (Gemma shallow prefill Q4_0 efficiency) and
+   the serving/ISA/upstream backlog.
 
 ## Blocked / skipped items
 

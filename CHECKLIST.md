@@ -8,11 +8,12 @@ Delete items when done; edit via the `checklist_*` tools.
 
 ## Active
 
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Nanbeige Q6_K forced-MMQ threshold probe at ub512**
-      area: nanbeige-prefill · id: nanbeige-q6k-mmq-ub512
-      Evidence (Phase 2/3 audit 2026-12-19): Q6_K prefill is dequant-to-F16 + hipBLAS (`Cijk` 62.9% d0 / 34.3% d16k + Q6_K dequant 10.7%/5.8% + convert 3.8%/2.1%); `ggml_cuda_should_use_mmq` on RDNA3.5 returns `ne11 <= 256` for Q6_K (`mmq.cu:502`), so ub512 takes dequant+Cijk. Q6_K MMQ static is clean (211 VGPR, 0 spills). Interleaved ub sweep d0 q8_0/q5_1: ub512 406.62/393.42 t/s, ub256 377.50/372.19, ub128 312.17/309.79 — smaller ubatch slower, not an easy threshold win.
-      iter27 plan written: `bench/results/TUNING-PLAN-iter27.md` — host-only default-off RDNA3.5 dense Q6_K env gate `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE` in `mmq.cu` (no new kernels), Stage-0 `MUL_MAT` gate/up and down shapes requiring both >=1.08x, binary-control numeric floor (not re-batching floor) plus KLD/null/decode-guard, e2e d0/16K/64K/128K and Groot generic guard. Next: implementer in fresh worktree `$BENCH_SRC/llama-iter27` from `98ab422e0`.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/HANDOFF.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Nanbeige mixed q8_0/q5_1 KV: trace decode fallback cost**
+      area: nanbeige-decode · id: nanbeige-q5-1-kv-decode
+      iter27 Nanbeige Q6_K forced-MMQ probe rejected at Stage-0 (up 1.10x, down 0.88x slower; evidence TUNING-EVIDENCE-iter27.md), so next Nanbeige/long-context move is this decode-floor diagnostic; plan: bench/results/TUNING-PLAN-iter27.md.
+      No native q5_1 FA template is compiled (`GGML_CUDA_FA_QUANTS` lacks q5_1); mixed q8_0/q5_1 falls back to whole-cache F16 conversion. Prefill cost is tiny (0.3% d0 / 1.2% d16k); decode-depth cost untraced and could be O(depth) per token per layer.
+      Next action: via tester only, trace decode (`run.py p`, tg128 at 16K and 64K, q8_0/q5_1 vs q8_0/q8_0 control, fixed other flags) to measure fallback/convert share and GTT; only if material, prior-art plan for native q5_1 vec/tile/MMA support or avoiding whole-cache conversion.
+      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/TUNING-EVIDENCE-iter27.md`, `bench/HANDOFF.md`
 
 ## Waiting on external review
 
@@ -101,6 +102,11 @@ Delete items when done; edit via the `checklist_*` tools.
       Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace time; generic dequant fallback exists but is slower.
       Next action: prior-art check + canonical Stage-0 `MUL_MAT_ID` NVFP4 probe of current kernel vs alternative tile/config/unpack variants (exact same arithmetic, env gate default off); gate_up [2304,2304,128] and down [1152,2304,128]; do not assume a large win.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Groot BF16 KV: trace decode conversion cost**
+      area: groot-decode · id: groot-bf16-kv-decode-trace
+      Phase-2 Groot trace was prefill only: BF16 KV conversion negligible there (0.07% d0 / 0.46% d16k); decode conversion untraced and may convert the whole cache per token per layer if no native BF16 decode path is selected.
+      Next action: via tester only, trace decode (`run.py p`, tg128 at 16K/64K) with BF16 KV vs a native KV control (e.g. q8_0) to measure conversion share; only if material, prior-art plan for native BF16/no-whole-cache conversion with exact Stage-0 and same-binary gates.
+      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`, `bench/results/TUNING-EVIDENCE-iter27.md`, `bench/HANDOFF.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
@@ -154,11 +160,6 @@ Delete items when done; edit via the `checklist_*` tools.
       Read cache-control fields (RDNA3.5 ISA §4.1.1/§9.1) of hot kernel loads in objdump; only if defaults look wrong for one-use KV/activations vs L2-reused weights, probe generic env-gated cache-hint variants.
       Candidate shapes: Q4_0 `mul_mat_q` ubatch L2 traffic (if row-inner leaves activation traffic) and streaming KV/activation loads; exact Stage-0 first, paired e2e + KLD if changed; no model-specific or approximate work.
       refs: `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`, `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-- [ ] ![priority: low](https://img.shields.io/badge/priority-low-blue) **Nanbeige mixed q8_0/q5_1 KV: trace decode fallback cost**
-      area: nanbeige-decode · id: nanbeige-q5-1-kv-decode
-      No native q5_1 FA template is compiled (`GGML_CUDA_FA_QUANTS` lacks q5_1); mixed q8_0/q5_1 falls back to whole-cache F16 conversion. Prefill cost is tiny (0.3% d0 / 1.2% d16k); decode-depth cost untraced.
-      Next action: decode trace (`run.py p` tg128, q8_0/q5_1) to measure fallback share; only if material, prior-art plan for native q5_1 vec/tile/MMA support.
-      refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
 - [ ] ![priority: misc](https://img.shields.io/badge/priority-misc-lightgrey) **Video/audio (mmproj)**
       area: multimodal · id: video-audio-mmproj
       Capacity-bound, not kernel-bound; low priority.

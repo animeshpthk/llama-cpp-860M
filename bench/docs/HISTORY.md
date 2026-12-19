@@ -2368,3 +2368,25 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   compute path; pre-registered binary control + KLD/null/decode guard and
   gate0-vs-gate1 checks at ub512 shapes. Next: implementer worktree
   `$BENCH_SRC/llama-iter27` from `98ab422e0`.
+
+## 2026-12-19 13:15 — iter27 Q6_K forced-MMQ rejected at Stage-0; cleanup; decode trace next
+
+- Implementer/reviewer accepted and built the iter27 probe (host-only
+  `GGML_CUDA_MMQ_RDNA35_Q6K_FORCE` in `mmq.cu` over existing Q6_K MMQ kernels;
+  Tier-0 172 objects / 10,340 device kernels unchanged metadata). Tester Tier-1
+  correctness passed all gates 0/1 (Q6_K up/down eval 1/1 each, MUL_MAT_ID Q6_K
+  12/12 each, Q8_0 eval 1/1 each).
+- Tier-2 Stage-0 interleaved MUL_MAT: Q6_K up 1.1017x faster (paired 1.1021x,
+  CI 1.0482–1.1560) but Q6_K down 0.8824x (13.3% slower; all 4 adjacent pairs
+  <1.0, paired 0.8836x, CI 0.8093–0.9579); Q8_0 down control drift +0.37%,
+  Q8_0 up had r1-g0 outlier (all-sample -12.35%, block2 +0.03%). Dual-shape
+  >=1.08x stop gate failed; no KLD/e2e/trace/patch. Evidence
+  `bench/results/TUNING-EVIDENCE-iter27.md`, reviewer acceptance
+  `TUNING-VERDICT-iter27.md`.
+- Closed/rejected: blanket forced-MMQ hurts half of dense Q6_K matmuls (large-k
+  down shape favors baseline dequant+F16 hipBLAS). Worktree `llama-iter27` and
+  branch deleted; raw runs `i27-*` and `/tmp/opencode/iter27.diff` retained.
+- Checklist: removed closed `nanbeige-q6k-mmq-ub512`; promoted
+  `nanbeige-q5-1-kv-decode` to active/high (next task: decode tg128 traces with
+  q8_0/q5_1 vs q8_0/q8_0 at 16K/64K); added `groot-bf16-kv-decode-trace`
+  high backlog. Audit header/outcomes and HANDOFF refreshed.
