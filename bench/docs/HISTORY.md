@@ -2661,3 +2661,25 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   (`gemma4-assistant.context_length=131072`), not main. Use total ctx262144
   for np2/131072 per slot if keeping MTP inside metadata.
 - HANDOFF/checklist updated; no GPU job running.
+
+## 2026-12-19 21:13 — production capacity configs and Qwen fit probe
+
+- Capacity smokes: Gemma `--np 4 --ctx 524288` loaded with n_ctx_slot131072,
+  GTT peak 21,890.9MiB, peak headroom997MiB/tail1.20GiB; Muse `--ctx 393216`
+  loaded n_ctx_slot393216, GTT peak22,174.0MiB, peak headroom714MiB/tail
+  833MiB. Updated llama-swap `GemmaChat PARALLEL=4 CTX=524288` and `MuseChat
+  CTX=393216` (backup `/tmp/opencode/config.yaml.before-capacity-roles-20261219`);
+  restarted, both listed, running empty. Doc
+  `bench/results/CAPACITY-ROLES-2026-12-19.md`.
+- Role guidance: Muse master/vision/long; Qwen4 technical/programming
+  specialist (stronger technical than Gemma, tightest headroom); Gemma 4×128K
+  parallel breadth worker; E4B only for audio/lightweight. Muse image request
+  at 384K still needs smoke.
+- Qwen `--fit` probes (doc `bench/results/FIT-QWEN-2026-12-19.md`): main-only
+  `llama-fit-params` with `-ot` but no `-c` succeeds, fits ctx183552 at target
+  512 (not the earlier assumed blanket no-op); `-ot` + user `-c225280` aborts
+  with deficit319MiB. Server fit with Qwen mmproj+embedded MTP auto np4/kvu
+  picks ctx78848, loads healthy with actual GTT headroom289MiB (below target,
+  optimistic); without mmproj/MTP fit picks192256, actual headroom360MiB.
+  Qwen embedded MTP+mmproj both initialize; memory is the limiter. HANDOFF
+  updated; no GPU job running.

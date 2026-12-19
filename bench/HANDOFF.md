@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:51 IST** for compaction.
+Updated **2026-12-19 21:13 IST** for compaction.
 
 ## Live state
 
@@ -85,13 +85,15 @@ a llama-swap-routed catalogue:
     native FP4 on gfx1152; INT4 dot instruction exists but llama.cpp uses int8
     decode path.
   - **Config:** `MuseChat` in `/home/fine/llama-swap/config/config.yaml`
-    (CTX131072, batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8,
-    Q4 mmproj re-enabled with rebased server, draft-dflash2 Q4_K_M n_max15,
-    IMAGE_MAX_TOKENS=4096 (wrapper passes --image-max-tokens; server default cap
-    was 1024), temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot
-    MuseChat.slot). Wrapper default `build-igpu/bin/llama-server` (now
-    d830ee1d3/upstream075e with #35153); llama-swap restarted after n_max15
-    change and lists MuseChat. **Vision smoke PASS on new baseline.**
+    (CTX=393216 (1×384K, verified 2026-12-19), batch2048, ub512, q8_0/q8_0 KV,
+    cache_ram1024, checkpoints8, Q4 mmproj re-enabled with rebased server,
+    draft-dflash2 Q4_K_M n_max15, IMAGE_MAX_TOKENS=4096 (wrapper passes
+    --image-max-tokens; server default cap was 1024), temp1.0/top_p0.95/top_k64,
+    reasoning_effort=xhigh, slot MuseChat.slot). Wrapper default
+    `build-igpu/bin/llama-server` (now d830ee1d3/upstream075e with #35153);
+    llama-swap restarted after CTX change and lists MuseChat. **Vision smoke
+    PASS on new baseline; 384K load smoke PASS (peak 22,174MiB, 714MiB
+    headroom; image request at 384K not yet smoked).**
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
     MuseChat added (default model), context131072/output32768, **input
     restored to `text`,`image`** after rebase; variants low/medium/high/xhigh,
@@ -144,8 +146,10 @@ a llama-swap-routed catalogue:
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
-  `GemmaChat` currently configured with `SPEC_TYPE=draft-mtp`, draft path,
-  N_MAX4; existing mmproj/template, CTX32768/q8 KV/batch2048/ub512. Strong
+  `GemmaChat` configured with `SPEC_TYPE=draft-mtp`, draft path, N_MAX4,
+  `PARALLEL=4 CTX=524288` (4×131072, verified 2026-12-19: peak 21,891MiB,
+  997MiB peak headroom/1.20GiB tail, no context warning), mmproj/template,
+  q8 KV/batch2048/ub512. Strong
   worker scores MMLU Pro82.6/AIME88.3/GPQA82.3; 25 SWA+5 global layers small
   KV; batched subagents via continuous batching np4–8; time-slice with Muse
   via llama-swap + disk KV slot restore (no co-residency).
@@ -190,7 +194,18 @@ a llama-swap-routed catalogue:
   measured 23.7→20.4 t/s decode at d0→128K and 405.8→249.1 t/s prefill
   (q8_0/q8_0, published baseline rows). Used for quick chats, long-context
   throughput, or one highly competent subagent when a single specialist is
-  needed. Cannot co-reside with Glimmer/Gemma.
+  needed; **technical/programming specialist** — stronger there than Gemma,
+  though Qwen has the tightest headroom (QwenAgentLong ctx225280 ~174MiB on
+  earlier run) and its embedded-MTP/DFlash speed is not yet measured vs Gemma
+  MTP. **Fit probe 2026-12-19** (`FIT-QWEN-2026-12-19.md`): main-only
+  `llama-fit-params` with `-ot` but no `-c` succeeds, fits ctx **183552** at
+  target512 (`-ot`+user `-c225280` aborts; deficit319MiB); server fit with
+  mmproj+MTP(auto np4/kvu) picks **78848**, loads healthy but actual GTT
+  headroom only **289MiB** (target512+mmproj optimistic); without mmproj/MTP
+  fit picks **192256**, actual headroom360MiB. Use fit as estimator with
+  larger target/validate sysfs. Role split: Muse master/vision/long, Qwen
+  technical specialist, Gemma 4×128K parallel breadth workers. Cannot co-reside
+  with Glimmer/Gemma.
 - **Cascade-3 30B-A3B** (`cascade-3-gguf-watch`, waiting-external): **no GGUF
   yet** (owner 2026-12-19). 52 layers = 23 Mamba + 23 MoE (128 experts, 6+1
   shared, 3B active) + 6 attention; 1M context; Q4 expected ~16–18GB, tiny
@@ -334,7 +349,7 @@ a llama-swap-routed catalogue:
     docs in `bench/results/`; raw runs under
     `$BENCH_ROOT/results/runs/{smoke-*,baseline075e-*,gemma-*,muse-real-*,
     phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
-    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke,draft-benefit}`;
+    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke,draft-benefit,fit-probe}`;
     diffs `/tmp/opencode/iter2{6,7,8}.diff`, rebase log
     `/tmp/opencode/upstream-rebase-build3.log`; backups
     `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.*`,
