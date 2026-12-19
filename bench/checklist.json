@@ -340,7 +340,7 @@
     },
     {
       "id": "muse-profile-dflash",
-      "status": "backlog",
+      "status": "ongoing",
       "priority": "high",
       "area": "muse-profile",
       "title": "Muse runtime profile: DFlash pipeline breakdown",
@@ -393,21 +393,6 @@
       ],
       "refs": [
         "bench/HANDOFF.md"
-      ]
-    },
-    {
-      "id": "muse-prefill-attn-plan",
-      "status": "ongoing",
-      "priority": "high",
-      "area": "muse-prefill",
-      "title": "Muse prefill attention: plan probe for WMMA spill / direct q8_0 tile",
-      "notes": [
-        "MUSE-PROFILE 2026-12-19: timed prefill batch 20.23/22.68/29.48 s at d0/16K/64K; flash_attn_ext_f16<128,128,8,8> 3.5/14.1/33.7% (projected ~65/74% at256/384K), global13 linear, SWA flat0.95s; q8_0->F16 conversion only0.22%; MMQ flat ~18.1s (89.8→61.4%).",
-        "ISA audit: selected WMMA kernel 256 VGPR/72 VGPR+19 SGPR spills/292B private/166 scratch; direct q8_0 tile<128,128,8,8> spill-free (216 VGPR/0 spills/33.8KB LDS) but dispatcher rejects at Q*GQA>64; smaller ncols1 variants spill less. Needs planner prior-art first, then Stage-0 at deep+shallow shapes, real trace/e2e, exact KLD/PPL before patch."
-      ],
-      "refs": [
-        "bench/results/MUSE-PROFILE-2026-12-19.md",
-        "bench/results/MUSE-ISA-2026-12-19.md"
       ]
     }
   ]

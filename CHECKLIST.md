@@ -13,18 +13,19 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **Muse prefill attention: plan probe for WMMA spill / direct q8_0 tile**
-  - **Priority:** `high` · **Area:** `muse-prefill` · **ID:** `muse-prefill-attn-plan`
+- [ ] **Muse runtime profile: DFlash pipeline breakdown**
+  - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-dflash`
 
-  <details><summary>2 notes · 2 refs</summary>
+  <details><summary>2 notes · 3 refs</summary>
 
   **Notes**
-  - MUSE-PROFILE 2026-12-19: timed prefill batch 20.23/22.68/29.48 s at d0/16K/64K; flash_attn_ext_f16<128,128,8,8> 3.5/14.1/33.7% (projected ~65/74% at256/384K), global13 linear, SWA flat0.95s; q8_0->F16 conversion only0.22%; MMQ flat ~18.1s (89.8→61.4%).
-  - ISA audit: selected WMMA kernel 256 VGPR/72 VGPR+19 SGPR spills/292B private/166 scratch; direct q8_0 tile<128,128,8,8> spill-free (216 VGPR/0 spills/33.8KB LDS) but dispatcher rejects at Q*GQA>64; smaller ncols1 variants spill less. Needs planner prior-art first, then Stage-0 at deep+shallow shapes, real trace/e2e, exact KLD/PPL before patch.
+  - Depth profile baseline (MUSE-PROFILE-2026-12-19.md): decode d0/d16K/d64K 5.34/5.25/5.00 t/s log; matvec 179.4 ms/tok flat (98.2→91.3%, ~83 GB/s on 14.92 GB/tok), flash tile 0.73→4.86→14.37 ms/tok (0.4→2.6→7.3%; global 13 layers 3.12→12.63 ms/tok, SWA 1.6 flat), quantize_q8_1 0.39 ms/tok (0.2%).
+  - Profile DFlash2 pipeline at shallow and 384K via tester/run.py: draft-block decode vs target verify vs feature injection vs DFlash2 lattice readback/host sync, plus cache/slot restore behavior; only pursue cache/pipeline change if material against Stage-0 + real trace/e2e + KLD.
 
   **Refs**
-  - `bench/results/MUSE-PROFILE-2026-12-19.md`
   - `bench/results/MUSE-ISA-2026-12-19.md`
+  - `bench/results/MUSE-PROFILE-2026-12-19.md`
+  - `bench/HANDOFF.md`
 
   </details>
 
@@ -239,22 +240,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   </details>
 
 ## Backlog
-
-- [ ] **Muse runtime profile: DFlash pipeline breakdown**
-  - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-dflash`
-
-  <details><summary>2 notes · 3 refs</summary>
-
-  **Notes**
-  - Depth profile baseline (MUSE-PROFILE-2026-12-19.md): decode d0/d16K/d64K 5.34/5.25/5.00 t/s log; matvec 179.4 ms/tok flat (98.2→91.3%, ~83 GB/s on 14.92 GB/tok), flash tile 0.73→4.86→14.37 ms/tok (0.4→2.6→7.3%; global 13 layers 3.12→12.63 ms/tok, SWA 1.6 flat), quantize_q8_1 0.39 ms/tok (0.2%).
-  - Profile DFlash2 pipeline at shallow and 384K via tester/run.py: draft-block decode vs target verify vs feature injection vs DFlash2 lattice readback/host sync, plus cache/slot restore behavior; only pursue cache/pipeline change if material against Stage-0 + real trace/e2e + KLD.
-
-  **Refs**
-  - `bench/results/MUSE-ISA-2026-12-19.md`
-  - `bench/results/MUSE-PROFILE-2026-12-19.md`
-  - `bench/HANDOFF.md`
-
-  </details>
 
 - [ ] **Sweep Q4_0 mul_mat_q ubatch/grid-X**
   - **Priority:** `medium` · **Area:** `gemma4-prefill` · **ID:** `q4-mulmat-ubatch`

@@ -2865,3 +2865,58 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `muse-prefill-attn-plan` (ongoing/high; planner/prior-art for WMMA spill
   vs direct q8_0 tile, deep+shallow Stage-0, trace/e2e, exact KLD/PPL), kept
   `muse-profile-dflash` high backlog. HANDOFF updated.
+
+
+## 2026-12-20 00:50 — iter29 Muse D128 GQA16 prefill attention probe rejected at Stage-0
+
+- Planner wrote `bench/results/TUNING-PLAN-iter29.md` for the active
+  `muse-prefill-attn-plan` item; reviewer accepted the host-only probe
+  (`bench/results/TUNING-VERDICT-iter29.md`), no new kernels/templates/config
+  rows. Prior art anchored on iter26 rejected D128 GQA6 width/tile
+  (1.25–2.24× slower), upstream #28102 dispatch, #31234 direct-tile
+  64-Q-column cutoff/R9700 negative, #30792/#32930/#34629/#35041 and strix.
+- Probe `GGML_CUDA_FA_RDNA35_D128_CFG` (default off, RDNA3.5 only, generic
+  D128 dense GQA mask eligibility, from `d830ee1d3`):
+  0 baseline `8×8` (64 cols; 72 VGPR+19 SGPR spills, 292 B private);
+  1 `16×4` 64 cols (49/18 spills, 200 B);
+  2 `32×2` 64 cols (70/18 spills, 232 B);
+  3 direct q8_0 tile `8×8 Q8_0/Q8_0` (0 spills, 33,792 B LDS; q8_0/q8_0 only);
+  4 `8×4` 32 cols (18/8 spills, 76 B; half-width control).
+  Implementer built canonical dual in fresh worktree `llama-iter29`;
+  `test-backend-ops` SHA-256 `f1ccf14f...`, build rc 0. Static off-path:
+  174/174 CUDA objects, 10645/10645 device kernel metadata equal, 0 symbol/
+  function diffs; target `.text` reproduced by controlled prefix-map, and
+  candidate `fattn.cu` device `.text` byte-identical to baseline
+  (`38f67e4c...`). No source/device template change; baseline untouched.
+- Tester (`run.py op` only, gpu-first, requested env `MMVQ_FQ=2
+  IDX_K_RAW=1`): 127 unique runs, all rc 0, **23647/23647 case executions
+  passed**; full `FLASH_ATTN_EXT --test` gates 0–4 each **4717/4717**, 3/3
+  backends; new `iter29_tag=1/2` eval 1/1 each; invalid `-1/999/abc` warn once
+  and behave as 0 (6×1/1); 46 ineligible-shape reps 1/1. Existing
+  `test_flash_attn_ext_kv_rows` rows are `not supported [ROCm0]` (184/gate);
+  supported `kv_rows=1` covered via indexed-bias fixture.
+- Tier2 `FLASH_ATTN_EXT` perf on D128 GQA16 Q=512 (`nh=2,nr23=[16,1]`,
+  nb=512, mask=1, sinks=0, softcap=0, prec=f32), one interleaved cycle
+  `0,1,2,3,4,4,3,2,1,0` per K/V depth. Decisive q8_0 kv65536 gate0
+  **150,863.93 us/run**: g1 163,620.08 (**+8.5% slower**, 0.922× speed; fwd
+  1.073×/rev 1.096× slower), g2 186,352.75 (+23.5%; 1.239/1.231 slower),
+  g3 direct q8_0 tile 339,668.83 (**+125.1% slower**, 0.444×), g4 216,040.30
+  (+43.2%; 1.428/1.436 slower). q8_0 kv16384: 36,011→38,629 (+7.3%),
+  44,329 (+23.1%), 84,844 (+135.6%), 49,538 (+37.6%). q8_0 kv2560:
+  6,115→6,421 (+5.0%), 7,261 (+18.7%), 14,513 (+137.3%), 7,932 (+29.7%).
+  F16 controls consistent: kv65536 147,390→159,705 (+8.4%), 182,676 (+23.9%),
+  g3 no-op 149,475 (+1.4%; gate3 is q8_0-only), 209,736 (+42.3%).
+  No arm met pre-registered Stage-0 ≥1.08× faster bar (best arm 8.5%
+  slower). Stop before KLD/PPL/e2e; no production patch; no below-bar
+  exception. **D128 GQA16 prefill attention spill/width/direct-tile
+  hypothesis falsified; do not reopen without a new mechanism.**
+- Cleanup/bookkeeping: saved diff `/tmp/opencode/iter29.diff`; deleted worktree
+  `/var/home/fine/llama-swap/bench/direct/src/llama-iter29` and branch
+  `iter29-muse-prefill-attn`; baseline `igpu-build` d830ee1d3 and binaries
+  unchanged (`test-backend-ops 964b2235...`, `libggml-hip 1db9ef3d...`); raw
+  runs `$BENCH_ROOT/results/runs/iter29-*`. Result docs
+  `bench/results/MUSE-PREFILL-ATTN-2026-12-20.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter29.md`; removed checklist
+  `muse-prefill-attn-plan`, promoted next high `muse-profile-dflash` to
+  ongoing (no GPU job started); next shallow `q4-mulmat-ubatch`;
+  HANDOFF/CHECKLIST updated.

@@ -1,13 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 23:07 IST** after Muse ISA/depth profile (compaction-ready).
+Updated **2026-12-20 00:50 IST** after iter29 Stage-0 reject (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through `e41732355`; Muse depth profile docs commit
-  on top (pushed same session). Clean except untracked stale
+- **Repo:** `main` pushed through `582694eb0`; iter29 probe docs commit on top
+  (pushed same session). Clean except untracked stale
   `bench/results/TUNING-PLAN-iter23.md` and stray `master.pid`. Local
-  `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19).
+  `upstream/master` is still **`075e6c75d9`** (2026-12-19).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -48,7 +48,9 @@ Updated **2026-12-19 23:07 IST** after Muse ISA/depth profile (compaction-ready)
       max **0.000038**, top-p 100%, PPL identical; base logits file sha
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
 - **No GPU job or code-tuning iteration is active.** No probe worktree has been
-  left behind (iter26/27/28 worktrees/branches deleted; raw runs retained).
+  left behind (iter26/27/28/29 worktrees/branches deleted; raw runs retained).
+  Active checklist item is next planning work `muse-profile-dflash` (ongoing/
+  high; no GPU job started).
   Active llama-swap models: `MuseChat`, `GemmaChat`, `GemmaE4BChat`,
   `QwenChat`, `QwenVision` (5). Model dir cleaned ~97GB→~78GB (Inkling,
   Qwen DFlash2, E4B dspark, stories15M deleted; GemmaE4BDspark profile
@@ -119,9 +121,31 @@ Updated **2026-12-19 23:07 IST** after Muse ISA/depth profile (compaction-ready)
   - Verdict: shallow prefill = Q4_K MMQ; deep prefill = global prefill
     attention WMMA (ISA 72+19 spills), conversion/decode-quantize below 0.3%
     each; decode is matvec-bandwidth-bound through64K. Next high backlog
-    `muse-prefill-attn-plan` (planner/prior art + deep/shallow Stage-0 +
-    trace/e2e + exact KLD/PPL) and `muse-profile-dflash`. No source/config
-    change.
+    `muse-profile-dflash`; prefill-attention probe followed up 2026-12-20.
+- **Muse prefill attention probe REJECTED at Stage-0 (2026-12-20):**
+  `bench/results/MUSE-PREFILL-ATTN-2026-12-20.md`,
+  `TUNING-PLAN-iter29.md`, `TUNING-EVIDENCE-iter29.md` (raw),
+  `TUNING-VERDICT-iter29.md`; diff `/tmp/opencode/iter29.diff`; raw runs
+  `$BENCH_ROOT/results/runs/iter29-*`. Host-only gate
+  `GGML_CUDA_FA_RDNA35_D128_CFG` in `fattn.cu` tested existing compiled D128
+  kernels, no new kernel/template/config: 0 baseline 8×8 (72/19 spills, 292B
+  private), 1 16×4 (49/18, 200B), 2 32×2 (70/18, 232B), 3 direct q8_0 tile
+  8×8 (0 spills), 4 8×4 half-width control (18/8, 76B). Candidate binary
+  `test-backend-ops` `f1ccf14f...`, dual build rc0; Tier0 174/174 objects,
+  10645/10645 metadata equal, target `.text` equal with prefix-map proof.
+  Tier1 full `FLASH_ATTN_EXT --test` gates 0–4 each **4717/4717**, 3/3
+  backends; targeted/eval/invalid/ineligible 23647/23647; 127 rc0 runs.
+  Tier2 `run.py op` D128 GQA16 Q=512 (`nh=2,nr23=[16,1]`, nb512, mask);
+  interleaved `0,1,2,3,4,4,3,2,1,0`; decisive q8_0 kv65536 gate0
+  **150,863.93 us/run**: g1 163,620.08 (**+8.5% slower**, 0.922× speed; both
+  directions slower), g2 186,352.75 (+23.5%), g3 direct tile 339,668.83
+  (**+125.1% slower**, 0.444×), g4 216,040.30 (+43.2%). F16 controls same
+  order (g1 +8.4%, g2 +23.9%, g3 no-op +1.4%, g4 +42.3%). No arm met
+  pre-registered ≥1.08× faster Stage-0 bar (best 8.5% slower); stop before
+  KLD/PPL/e2e. Worktree/branch deleted; baseline `d830ee1d3`/binaries
+  unchanged. D128 GQA16 prefill attention width/tile/spill hypothesis is
+  falsified; do not reopen without a new mechanism. Next: `muse-profile-dflash`
+  high; shallow `q4-mulmat-ubatch` medium.
 
 ## Model-catalogue direction (owner, 2026-12-19)
 
@@ -318,18 +342,18 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-prefill-attn-plan` (high) — next work item:
-  planner/prior-art for Muse prefill global WMMA spills vs spill-free direct
-  q8_0 tile; measured only-material depth lever (33.7% of prefill at d64K,
-  ~65/74% projected at256/384K), with deep+shallow Stage-0 + trace/e2e +
-  exact KLD/PPL gates. No GPU job active now.
-- **Backlog high:** `muse-profile-dflash` (DFlash pipeline breakdown: draft
-  decode vs target verify vs feature injection vs DFlash2 lattice readback).
-- **Backlog medium:** `qwen-config-smoke` (QwenChat183552/QwenVision98304),
-  `muse-image-384k-smoke`, `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe`
-  (Groot/Qwen dense/Gemma SWA), `q4-mulmat-ubatch`, `gate-on-kld-table`,
-  `next-igpu-release` (baseline now upstream075e/6 patches),
-  `gemma-e4b-audio-role`.
+- **Active/ongoing:** `muse-profile-dflash` (high) — next work item, no GPU
+  job started yet; profile Muse DFlash2 draft decode / target verify / feature
+  injection / lattice readback + slot restore. `muse-prefill-attn-plan`
+  finished **rejected at Stage-0** on 2026-12-20 (all width/decomposition and
+  direct q8 tile arms 5–125% slower at q8_0 d64K; see result doc).
+- **Backlog high:** none beyond the active `muse-profile-dflash`.
+- **Backlog medium:** `q4-mulmat-ubatch` (next shallow prefill probe:
+  Q4_K MMQ scheduling/L2; not spills), `qwen-config-smoke`
+  (QwenChat183552/QwenVision98304), `muse-image-384k-smoke`,
+  `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (other D256 model
+  classes, not Muse D128), `gate-on-kld-table`, `next-igpu-release`
+  (baseline now upstream075e/6 patches), `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
 - **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
@@ -343,6 +367,18 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Muse prefill attention probe — REJECTED at Stage-0** (`MUSE-PREFILL-ATTN-
+  2026-12-20.md`, `TUNING-EVIDENCE-iter29.md`): host-gated existing D128
+  kernels, D128 GQA16 Q=512 (nb512, `nh=2,nr23=[16,1]`), q8_0/q8_0
+  `FLASH_ATTN_EXT` op via `run.py op`; decisive kv65536 baseline 150,864
+  us/run. 16×4 64-col (less spills: 49/18 vs72/19) 163,620 us (+8.5% slower,
+  0.922× speed); 32×2 186,353 (+23.5%); direct q8_0 tile 8×8 339,669
+  (+125.1%); 8×4 32-col 216,040 (+43.2%). F16 controls same order (gate3
+  F16 no-op baseline). Both directions arm/g0 slower; all arms fail
+  pre-registered ≥1.08× faster screen, so no KLD/PPL/e2e, no patch. Spill
+  count/tile width is not the D128 GQA16 prefill lever; prior iter26 D128
+  GQA6 and #31234 RDNA4 tile cutoff consistent. Worktree deleted; baseline
+  unchanged.
 - **Muse Glimmer depth profile** (`MUSE-PROFILE-2026-12-19.md`, r3 gpu-first,
   q8_0 KV, ub512/batch2048, marker softcap_f32): prefill pp2048 101.08→90.13→
   69.33 t/s at d0/16K/64K; timed batch 20.23→22.68→29.48 s; `mul_mat_q<Q4_K,
@@ -448,18 +484,27 @@ a llama-swap-routed catalogue:
    5.34/5.25/5.00 t/s; matvec flat179.4 ms/tok (98.2→91.3%; 83.2 GB/s on
    14.92 GB/tok); tile attention 0.73/4.86/14.37 ms/tok; quantize0.2%.
    d256/d384 projected ~36.3/27.5 t/s prefill (~65/74% flash) and no-draft
-   decode ~4.2/3.8 t/s (not measured; ~85/156 min fill). Only material
-   prefill depth lever is global WMMA attention (ISA spills); conversion and
-   FQ are sub-0.3%. Active next: `muse-prefill-attn-plan` (planner/prior
-   art then deep/shallow Stage-0 + trace/e2e + exact KLD/PPL); backlog high:
-   `muse-profile-dflash`. No source/config change.
-4. **Pending ops smokes (small, after/alongside focus):** QwenChat new
+   decode ~4.2/3.8 t/s (not measured; ~85/156 min fill). Conversion/FQ are
+   sub-0.3%; the depth flash lever was probed in iter29.
+4. **Muse prefill attention probe DONE — rejected at Stage-0 (2026-12-20):**
+   `bench/results/MUSE-PREFILL-ATTN-2026-12-20.md`,
+   `TUNING-EVIDENCE-iter29.md`, `TUNING-VERDICT-iter29.md`, diff
+   `/tmp/opencode/iter29.diff`, raw runs `$BENCH_ROOT/results/runs/iter29-*`.
+   Host-only `GGML_CUDA_FA_RDNA35_D128_CFG` on baseline `d830ee1d3`: gate0
+   8×8; gate1 16×4; gate2 32×2; gate3 direct q8 tile; gate4 8×4. Tier1 4717/
+   4717 each gate (127 runs/23647 cases rc0); Tier2 q8 d64K baseline
+   150,864 us → 16×4 163,620 (+8.5%), 32×2 186,353 (+23.5%), q8 tile 339,669
+   (+125.1%), 8×4 216,040 (+43.2%); F16 consistent. Stop before KLD/e2e; no
+   patch. **Spills/width not the D128 GQA16 prefill lever; do not reopen
+   without new mechanism.** Next high `muse-profile-dflash`; next shallow
+   `q4-mulmat-ubatch`. Candidate worktree/branch deleted; baseline unchanged.
+5. **Pending ops smokes (small, after/alongside focus):** QwenChat new
    `CTX=183552` sysfs load smoke; QwenVision `CTX=98304`/UB256 smoke; Muse
    image request at `CTX=393216` (Q4 mmproj + DFlash15 +
    IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap orchestration/time-slicing via
    disk KV slots; optional audio E4B longer take; Qwen MTP remains
    untested/not enabled (fit with mmproj+MTP only ~79K and tight).
-5. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
+6. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
    Q4 mmproj, DFlash15, CTX393216, roundtrip; DFlash 2.32× real-chat,
    vision smoke pass); Qwen technical/programming specialist (IQ4_XS + Q8_0
    engram; active profiles only `QwenChat` CTX183552 text and `QwenVision`
@@ -471,7 +516,7 @@ a llama-swap-routed catalogue:
    31.68 vs23.89, np4 51.11 vs44.53, np8 66.44 vs51.11 t/s); E4B only
    audio/lightweight (GemmaE4BChat, audio pass; dspark removed). Backups
    `/tmp/opencode/{config.yaml,opencode.json}.before-{qwen-shrink,qwen-chat-fitctx,model-cleanup}-20261219`.
-6. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
+7. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
    1.20GiB), no context warning; Muse 384K vision+DFlash peak22174MiB
    headroom714MiB (833MiB tail). Muse fit target512 over-optimistic: base
    903936 OOMs compute, vision-only 688896 loads headroom395MiB, DFlash arms
@@ -481,18 +526,20 @@ a llama-swap-routed catalogue:
    (512+total draft cost2325) to aim512. Qwen main fit ctx183552 target512;
    mmproj+MTP fit auto np4 picks78848 headroom289MiB; use larger target/verify
    sysfs. Qwen/Gemma model refs see docs under `bench/results/`.
-7. **Release/upstream:** `next-igpu-release` still open; published tag stale
+8. **Release/upstream:** `next-igpu-release` still open; published tag stale
    9-patch `igpu-20261217`; PR #34900 open (no mutations without owner);
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-8. **Key artifacts:** `bench/results/{MUSE-PROFILE,MUSE-ISA,CAPACITY-ROLES,
-   FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-
-   2026-12-19.md`, `bench/server_prompts.json`, raw runs
-   `$BENCH_ROOT/results/runs/{muse-prof-*,smoke-*,baseline075e-*,gemma-*,
-   muse-*,muse-fit-*,fit-*}`, scratch
-   `/tmp/opencode/{draft-benefit,fit-probe,muse-fit,smoke,muse-isa-audit}`;
-   backups under `/tmp/opencode/*.before-20261219*`.
+9. **Key artifacts:** `bench/results/MUSE-PREFILL-ATTN-2026-12-20.md`,
+   `bench/results/{MUSE-PROFILE,MUSE-ISA,CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,
+   DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
+   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter29.md`,
+   `bench/server_prompts.json`, raw runs
+   `$BENCH_ROOT/results/runs/{iter29-*,muse-prof-*,smoke-*,baseline075e-*,
+   gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
+   `/tmp/opencode/{iter29*,draft-benefit,fit-probe,muse-fit,smoke,
+   muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
 
@@ -540,8 +587,10 @@ a llama-swap-routed catalogue:
 - `run.py op --case` passes the same string as a regex to `test-backend-ops -p`
   and as a literal substring to row selection; brackets/dots in shape fields
   can make that impossible. For perf-test selection add/use a bracket-free
-  unique printed tag (iter28 used removable `iter28_tag=1..5`) and verify one
-  row before timing. `run.py op` perf cases need an eval sibling for `--test`.
+  unique printed tag (iter28/iter29 `*_tag=1..N`) and verify one row before
+  timing. `run.py op` perf rows have empty `note` and do not record gate env;
+  use a unique tag per arm/order/depth and keep a manifest for auditability.
+  Perf cases need an eval sibling for `--test`.
 - **Stage-0 single-op microbench is not sufficient for attention decode
   kernels:** iter28 passed 1.16×/1.78× on synthetic `FLASH_ATTN_EXT` yet was
   +5.39% slower in the actual model decode trace and −1.16% e2e. Always run
