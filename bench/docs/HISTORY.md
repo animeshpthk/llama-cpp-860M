@@ -2781,3 +2781,47 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   added `capacity-config-smokes` (QwenChat183552/QwenVision smoke, Muse image
   @384K, llama-swap time-slicing). Parked `gemma4-draft-cost-benefit`,
   parked/removed Inkling items after deleting weights.
+
+## 2026-12-19 22:05 — Muse Glimmer 1.5 ISA decompile complete (CPU-only)
+
+- Ran the gfx1152 ISA audit on baseline `igpu-build` HEAD `d830ee1d3` /
+  build13526 using `llvm-objcopy`/`clang-offload-bundler`/`llvm-objdump` on
+  `.hip_fatbin` objects; raw scan `/tmp/opencode/muse-isa-audit/results.json`.
+  Result doc `bench/results/MUSE-ISA-2026-12-19.md`. No GPU run, no source or
+  patch change.
+- GGUF header: Muse Q4_K_XL has 418 Q4_K + 313 F32 tensors, **no Q6_K**;
+  52 layers = **39 SWA-2048 + 13 global**, 32 Q/2 KV (**GQA16**), D128,
+  embedding6656/FFN19968; SWA cache size2560, global up to393216. DFlash
+  draft metadata: 5 SWA layers, GQA4 D128, block16, target layers
+  `[2,14,26,38,50]`, Q4_K/BF16/F32 mix.
+- Dense Q4_K static result: prefill MMQ
+  `mul_mat_q<Q4_K,128,false,Q8,false,false>` 239 VGPR/39 SGPR, 0 spills,
+  37.5 KiB dynamic LDS (nthreads128/occ2/I64×J128), 2,689 static instr,
+  32 WMMA, 256 `v_fma_mix_f32`, 138 cvt; fallback variant for LM-head
+  202048 rows (not %128) is 254/42, 0 spills, 4,131 instr. Decode
+  `mul_mat_vec_q<Q4_K,1,false,false,false>` 25/34 VGPR/SGPR, 0 spills,
+  0 LDS, 379 instr, 8 `v_dot4_i32_i8`; `MMVQ_FQ=2` declines Muse geometry
+  (`ne10` 6656/19968, `wo` 4096×6656 rows>2048) so `quantize_q8_1<float>`
+  + standard MMVQ is active. No matmul spill lever.
+- Attention static result: decode selected quantized tile
+  `flash_attn_tile<128,128,1,8,false,false,Q8_0,Q8_0,false,false>` 93/41,
+  0 spills, 12,288 B LDS, 2,574 instr, 256 `v_dot2` + 256 `v_pk_fma_f16`,
+  0 WMMA; vector fallback exists but is not reached because KV cache pads
+  `n_kv` to 256. Prefill declines quant tile at `Q*GQA>64`, converts whole
+  q8_0 K/V views to F16 (`dequantize_block_q8_0_f16`, 64/8, 0 spills, 617
+  instr) and runs WMMA `flash_attn_ext_f16<128,128,8,8,F16,F16>` (256/107,
+  **72 VGPR + 19 SGPR spills, 292 B private, 166 scratch**, 19,264 instr,
+  384 WMMA, 1,905 LDS ops). At 384K, per global layer conversion is 384 MiB
+  F16 writes + ~204 MiB q8_0 reads per ubatch (13 layers ≈5.2 GB write /
+  ~2.8 GB read); SWA views ≤2560 cells (~2.5 MiB K+V F16 per layer). Direct
+  q8_0 tile sibling `<128,128,8,8,Q8_0,Q8_0>` is spill-free 216/41, 33,792 B
+  LDS, 6,071 instr but not selected. All D128 WMMA variants spill except
+  8×2/16-col. No cache-modifier operands in targeted kernels.
+- Verdict: no Q4_K matmul spill/cache lever; candidate rank for
+  `muse-profile-depth` = (1) prefill q8_0→F16 conversion + WMMA spill cost
+  (measure share vs global/SWA and decide tile/smaller ncols1 probes),
+  (2) decode quantize/launch only if trace shows material share. Stage-0
+  synthetic passes are not sufficient; exact KLD/PPL + real trace/e2e gate.
+- Checklist updated: removed `muse-isa-matmul`, `muse-isa-attention`,
+  `muse-isa-verdict`; promoted `muse-profile-depth` to ongoing/high with ISA
+  candidates; kept `muse-profile-dflash` backlog high. HANDOFF refreshed.

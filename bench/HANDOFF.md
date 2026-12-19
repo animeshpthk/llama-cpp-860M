@@ -1,11 +1,11 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 21:42 IST** for compaction.
+Updated **2026-12-19 22:05 IST** after Muse ISA audit (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through `5908a06ae` (Muse fit compensation probes);
-  compaction commit on top. Clean except untracked stale
+- **Repo:** `main` pushed through `45349a505`; Muse ISA audit docs commit on
+  top (pushed same session). Clean except untracked stale
   `bench/results/TUNING-PLAN-iter23.md` and stray `master.pid`. Local
   `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
@@ -59,18 +59,48 @@ Updated **2026-12-19 21:42 IST** for compaction.
   10,340 kernels / 7,595 non-stub; scan `/tmp/opencode/model-isa-audit/`).
   Phase-2/3 traces under `$BENCH_ROOT/results/runs/phase2-*`,
   `phase3-nanbeige-ub*`.
+- **Muse Glimmer 1.5 ISA audit COMPLETE (CPU-only, 2026-12-19):**
+  `bench/results/MUSE-ISA-2026-12-19.md`; raw
+  `/tmp/opencode/muse-isa-audit/results.json` (source `d830ee1d3` build13526,
+  gfx1152). GGUF: 418 Q4_K tensors + 313 F32, **no Q6_K**; 52 layers = 39
+  SWA-2048 + 13 global, 32 Q/2 KV (GQA16), D128, FFN19968. DFlash draft: 5
+  SWA layers, GQA4 D128, block16, target layers `[2,14,26,38,50]`.
+  - Dense Q4_K clean: MMQ `<Q4_K,128,false,Q8,false,false>` 239/39 VGPR/SGPR,
+    0 spills, 37.5 KiB dynamic LDS (128 threads, occ2, I64×J128), 2,689 static
+    instr, 32 WMMA; LM-head row dimension 202048 takes fallback=true (254/42,
+    0 spills, 4,131 instr) if it runs MMQ. Decode `mul_mat_vec_q<Q4_K,1,
+    false,false,false>` 25/34 VGPR/SGPR, 0 spills, 0 LDS, 379 instr; FQ
+    `MMVQ_FQ=2` declines Muse geometry (`ne10` 6656/19968, `wo` 4096×6656 rows
+    >2048), so quantize_q8_1 + MMVQ is the active path.
+  - Attention: decode q8_0 tile `<128,128,1,8,false,false,Q8_0,Q8_0>` (93/41,
+    0 spills, 12,288 B LDS, 2,574 instr, 256 dot2+256 pk_fma, 0 WMMA); SWA and
+    global launch the same kernels, SWA cache capped 2560 cells, global up to
+    393216. Prefill uses q8_0→F16 conversion (`dequantize_block_q8_0_f16`,
+    64/8, 0 spills, 617 instr) then WMMA `<128,128,8,8,F16,F16>` (256/107,
+    **72 VGPR + 19 SGPR spills, 292 B private, 166 scratch**, 19,264 instr,
+    384 WMMA, 1,905 LDS ops). At 384K one global layer converts 384 MiB F16
+    write / ~204 MiB q8 read per ubatch (13 global layers ≈5.2 GB write /
+    ~2.8 GB read). Spill-free direct-quantized tile sibling `<128,128,8,8,
+    Q8_0,Q8_0>` is compiled (216/41, 0 spills, 33,792 B LDS, 6,071 instr) but
+    dispatcher rejects it at `Q*GQA>64`. All D128 WMMA variants spill except
+    8×2/16-col (0/0). No cache-modifier operands visible.
+  - Verdict: no matmul spill or cache-hint lever; candidate rank = (1) prefill
+    attention conversion + WMMA spill cost (profile first), (2) decode
+    quantize/launch only if trace shows share; Stage-0 alone not sufficient,
+    exact KLD/PPL + real trace/e2e required. No source change. Checklist
+    `muse-isa-*` removed; next active `muse-profile-depth` (high/ongoing).
 
 ## Model-catalogue direction (owner, 2026-12-19)
 
 The owner is moving away from Nanbeige and Groot (likely deleted) and building
 a llama-swap-routed catalogue:
 
-- **Master — Muse Glimmer 1.5** (`muse-glimmer-15-bringup`, active/high;
-  files now present): ~29.6B dense including 1.8B vision encoder, 52 layers
-  `[L,L,L,G]`, SWA window 2048, GQA32/2, gated attention, 1M context,
-  text+image+video input; AA Index **34** (vs Qwen4 25 / Inkling 20), strong
-  agentic/search/vision/video, 66.2K output tokens/task (vs Qwen4 205.1K /
-  Inkling 151.8K). Files in `/var/home/fine/gitclones/llama.cpp/models/`:
+- **Master — Muse Glimmer 1.5** (files present; bring-up smokes done,
+  `MuseChat` active): ~29.6B dense including 1.8B vision encoder, 52 layers
+  `[L,L,L,G]`, SWA window 2048, GQA16 (32 Q / 2 KV), D128, gated attention,
+  1M context, text+image+video input; AA Index **34** (vs Qwen4 25 / Inkling
+  20), strong agentic/search/vision/video, 66.2K output tokens/task (vs Qwen4
+  205.1K / Inkling 151.8K). Files in `/var/home/fine/gitclones/llama.cpp/models/`:
   - `Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` ~15.69 GB (**Unsloth INT4 QAT**,
     99.90% weights vs Meta INT4 GGUF96.59; llama.cpp KLD0.01330 vs0.01348)
   - `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` ~1.66 GB (vision projector,
@@ -146,8 +176,8 @@ a llama-swap-routed catalogue:
     knows `muse-glimmer-1.5`; server and CLI vision paths verified. Meta guide
     also (open PR #35154) hybrid KV `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa
     f16`; config keeps q8_0 KV; IMAGE_MAX_TOKENS=4096 set.
-- **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
-  high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
+- **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (files present;
+  config/speed done): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
   `GemmaChat` configured with `SPEC_TYPE=draft-mtp`, draft path, N_MAX4,
   `PARALLEL=4 CTX=524288` (4×131072, verified 2026-12-19: peak 21,891MiB,
@@ -255,18 +285,19 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — vision/text/draft
-  smokes and config done; orchestration/image-at-384K smoke remaining;
-  `gemma-26b-swarm-serving` (high) — 4×128K + MTP config/speed done;
-  orchestration/time-slicing smoke remaining.
-- **Backlog high / current focus:** **`muse-isa-decompile`** → **`muse-runtime-profile`**
-  (set 2026-12-19; decompile first, then depth profiling 0/64K/256K/384K).
+- **Active/ongoing:** `muse-profile-depth` (high) — runtime depth sweep
+  0/64K/256K/384K on MuseChat baseline after ISA audit; measure prefill
+  q8_0→F16 conversion vs D128 WMMA spill/time (global vs SWA), decode tile vs
+  global KV growth, and quantize_q8_1/MMVQ launch share.
+- **Backlog high:** `muse-profile-dflash` (DFlash pipeline breakdown: draft
+  decode vs target verify vs feature injection vs DFlash2 lattice readback).
+- **Backlog medium:** `qwen-config-smoke` (QwenChat183552/QwenVision98304),
+  `muse-image-384k-smoke`, `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe`
+  (Groot/Qwen dense/Gemma SWA), `q4-mulmat-ubatch`, `gate-on-kld-table`,
+  `next-igpu-release` (baseline now upstream075e/6 patches),
+  `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
-- **Backlog medium:** `wmma-d256-spill-probe` (Groot/Qwen dense/Gemma SWA),
-  `q4-mulmat-ubatch`, `gate-on-kld-table`, `next-igpu-release` (baseline now
-  upstream075e/6 patches), `isa-kernel-audit`, `gemma-e4b-audio-role`
-  (audio/lightweight keep-vs-prune decision).
 - **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
   `gemma-serving-uncached`, `isa-cache-policy-probe`, `engram-page-faults`,
   `shallow-nonmatmul-overhead`, `video-audio-mmproj`.
@@ -278,6 +309,23 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Muse Glimmer ISA audit** (`MUSE-ISA-2026-12-19.md`, CPU-only 2026-12-19):
+  GGUF has 418 Q4_K tensors + 313 F32, **no Q6_K**; 39 SWA-2048 + 13 global
+  D128 GQA16 layers. Q4_K prefill MMQ `<Q4_K,128,false,...>` is spill-free
+  (239/39 VGPR/SGPR, 32 WMMA, 37.5 KiB dynamic LDS; LM-head 202048 rows uses
+  fallback 254/42, 0 spills) and decode MMVQ `<Q4_K,1,...>` is spill-free
+  (25/34, 0 LDS, 8 int8 dot4, 379 static instr); `MMVQ_FQ=2` declines Muse
+  weights due to `ne10`/row gates, leaving quantize_q8_1+MMVQ. Decode q8_0
+  tile `<128,128,1,8,Q8_0,Q8_0>` is spill-free (93/41, 256 dot2 + 256
+  pk_fma, 0 WMMA); SWA (≤2560 cells) and global share the same kernels.
+  Prefill q8_0→F16 `dequantize_block_q8_0_f16` + WMMA `<128,128,8,8,F16,F16>`
+  is the only spill cliff (72 VGPR + 19 SGPR spills, 292 B private, 166
+  scratch, 19,264 static instr); at 384K one global layer conversion is
+  384 MiB F16 write + ~204 MiB q8 read per ubatch (13 layers ≈5.2 GB write /
+  ~2.8 GB read). Direct q8_0 tile `<128,128,8,8,Q8_0,Q8_0>` is spill-free
+  (216/41, 33,792 B LDS) but dispatch declines at `Q*GQA>64`. No cache
+  modifiers in inspected kernels. Next `muse-profile-depth` measures runtime
+  share; no source change/GPU run in ISA stage.
 - **Nanbeige decode diagnostic** (`NANBEIGE-DECODE-KV-2026-12-19.md`): 22
   physical blocks looped ×2 => ~5.81GB active weights/token despite 3.72GB file;
   d0 q8_0/q8_0 15.21 t/s = 63.80 ms/tok, Q6_K matvec 50.89ms=94.8GB/s and
@@ -331,28 +379,33 @@ a llama-swap-routed catalogue:
    0.000038, top-p100%, identical PPL). Nanbeige/Groot/Inkling/Qwen-DFlash2/
    E4B-dspark/stories15M model files deleted; active catalogue models:
    `MuseChat`, `GemmaChat`, `GemmaE4BChat`, `QwenChat`, `QwenVision`.
-2. **Next focus (owner 2026-12-19) — `muse-isa-decompile` (high, CPU-only):**
-   before any more GPU time, disassemble Muse Glimmer 1.5 hot kernels on
-   gfx1152 using the completed method (`RDNA35-ISA-ROOFLINE-2026-12-18.md`,
-   `MODEL-ISA-AUDIT-2026-12-19.md`): Q4_K/Q6_K dense matvec/matmul, 13 global
-   D128 GQA16 full-attn kernels (dominant at depth), 39 SWA-2048 local layers,
-   DFlash only if needed; VGPR/SGPR/LDS/spills/instruction mix/cache flags/
-   occupancy vs practical roofs; record candidate generic mechanisms or a
-   no-lever finding in `bench/results/MUSE-ISA-*`. No model-specific hacks;
-   Stage-0 synthetic passes are not enough for decode attention.
-3. **Then `muse-runtime-profile` (high, GPU via tester/run.py only):** profile
-   Muse by depth (0/64K/256K/384K, shallow/deep, global-vs-SWA attention vs
-   matmul/DFlash/KV read) on current Q4_K_XL baseline; confirm where the
-   O(context) full-attention term dominates and whether any generic exact
-   lever clears Stage-0 + real trace/e2e + KLD; if structural, stop kernel
-   spend and keep Muse at 128–256K typical / 384K for long tasks with KV-slot
-   restore + Qwen routing. Do not use scratch one-off benchmark scripts.
+2. **Muse ISA decompile DONE (CPU-only, 2026-12-19):**
+   `bench/results/MUSE-ISA-2026-12-19.md`; raw
+   `/tmp/opencode/muse-isa-audit/results.json`. Muse GGUF has 418 Q4_K
+   tensors + 313 F32, **no Q6_K**; 52 layers = 39 SWA-2048 + 13 global, GQA16
+   D128. Q4_K MMQ (239 VGPR/0 spills, 37.5 KiB dynamic LDS) and MMVQ
+   (25 VGPR/0 spills) are clean; decode attention quantized tile is clean
+   (93 VGPR/0 spills); prefill attention pays whole-cache q8_0→F16 conversion
+   plus spilled WMMA `<128,128,8,8>` (72 VGPR + 19 SGPR spills, 292 B
+   private, 166 scratch); direct q8_0 tile/direct variants are compiled but
+   declined by `Q*GQA>64`. No matmul/cache-hint lever; candidates ranked in
+   result doc. No GPU run, no source/patch change.
+3. **Next focus — `muse-profile-depth` (high, active/ongoing; GPU via
+   tester/run.py only):** profile Muse at depth 0/64K/256K/384K (shallow/deep,
+   global-vs-SWA attention vs matmul/KV read) on current Q4_K_XL baseline;
+   measure prefill q8_0→F16 conversion + WMMA spill/time, decode tile vs
+   global KV growth, and quantize_q8_1/MMVQ launch share. Only pursue a
+   generic exact candidate if real trace/e2e + Stage-0 + KLD/PPL clear; if
+   structural, stop kernel spend and keep Muse at 128–256K typical / 384K for
+   long tasks with KV-slot restore + Qwen routing. Do not use scratch one-off
+   benchmark scripts. Then `muse-profile-dflash` for draft decode/verify/
+   feature-injection/lattice breakdown.
 4. **Pending ops smokes (small, after/alongside focus):** QwenChat new
-   `CTX=183552` sysfs load smoke; Muse image request at `CTX=393216` (Q4
-   mmproj + DFlash15 + IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap
-   orchestration/time-slicing via disk KV slots; optional audio E4B longer
-   take; measure Qwen MTP? (not planned: fit with mmproj+MTP only ~79K;
-   embedded MTP+vision initializes but memory-tight).
+   `CTX=183552` sysfs load smoke; QwenVision `CTX=98304`/UB256 smoke; Muse
+   image request at `CTX=393216` (Q4 mmproj + DFlash15 +
+   IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap orchestration/time-slicing via
+   disk KV slots; optional audio E4B longer take; Qwen MTP remains
+   untested/not enabled (fit with mmproj+MTP only ~79K and tight).
 5. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
    Q4 mmproj, DFlash15, CTX393216, roundtrip; DFlash 2.32× real-chat,
    vision smoke pass); Qwen technical/programming specialist (IQ4_XS + Q8_0
@@ -380,12 +433,12 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-8. **Key artifacts:** `bench/results/{DRAFT-BENEFIT,CAPACITY-ROLES,FIT-QWEN,
-   FIT-MUSE,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
+8. **Key artifacts:** `bench/results/{MUSE-ISA,CAPACITY-ROLES,FIT-MUSE,
+   FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
    `bench/server_prompts.json`, raw runs `$BENCH_ROOT/results/runs/{smoke-*,
    baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
-   `/tmp/opencode/{draft-benefit,fit-probe,muse-fit,smoke}`; backups under
-   `/tmp/opencode/*.before-20261219*`.
+   `/tmp/opencode/{draft-benefit,fit-probe,muse-fit,smoke,muse-isa-audit}`;
+   backups under `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
 

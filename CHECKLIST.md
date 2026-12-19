@@ -13,45 +13,21 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **Muse ISA: decompile Q4_K/Q6_K matvec/matmul kernels**
-  - **Priority:** `high` · **Area:** `muse-isa` · **ID:** `muse-isa-matmul`
+- [ ] **Muse runtime profile: depth sweep 0/64K/256K/384K**
+  - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-depth`
 
-  <details><summary>1 note · 2 refs</summary>
-
-  **Notes**
-  - Disassemble Muse dense matmul/matvec kernels; record spills, LDS, instruction mix, cache flags and roof headroom.
-
-  **Refs**
-  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-  - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-
-  </details>
-
-- [ ] **Muse ISA: decompile global and SWA attention kernels**
-  - **Priority:** `high` · **Area:** `muse-isa` · **ID:** `muse-isa-attention`
-
-  <details><summary>1 note · 2 refs</summary>
+  <details><summary>3 notes · 4 refs</summary>
 
   **Notes**
-  - Disassemble 13 global D128 GQA16 full-attn kernels and 39 SWA-2048 local kernels; record spills, mix, scheduling and cache flags.
+  - After ISA audit (bench/results/MUSE-ISA-2026-12-19.md): profile baseline MuseChat depth 0/64K/256K/384K with text-only/no-draft controls; measure prefill q8_0->F16 conversion vs D128 WMMA spill/time (13 global vs 39 SWA) and decode tile attention vs global KV growth; decode quantize_q8_1/MMVQ launch share.
+  - Candidates from ISA (MUSE-ISA-2026-12-19.md): (1) prefill attention conversion + WMMA <128,128,8,8> 72 VGPR/19 SGPR spills vs direct q8_0 tile or smaller ncols1; no source change until real trace/e2e share is material. (2) Decode Q4_K MMVQ clean 25 VGPR/0 spills; FQ gate declines Muse ne10 6656/19968 or wo rows>2048; standard quantize_q8_1+MMVQ path is memory-bound.
+  - GPU via tester/run.py only; no build/CPU-heavy jobs during arms. If a candidate lever clears real trace/e2e + Stage-0 + exact KLD/PPL, hand to planner/reviewer; otherwise record no-lever verdict.
 
   **Refs**
-  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-  - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-
-  </details>
-
-- [ ] **Muse ISA: write findings and candidate levers**
-  - **Priority:** `high` · **Area:** `muse-isa` · **ID:** `muse-isa-verdict`
-
-  <details><summary>1 note · 2 refs</summary>
-
-  **Notes**
-  - Summarize findings in bench/results/MUSE-ISA-*; list generic/env-gated candidates or record no-lever verdict.
-
-  **Refs**
-  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-  - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+  - `bench/results/MUSE-ISA-2026-12-19.md`
+  - `bench/results/CAPACITY-ROLES-2026-12-19.md`
+  - `bench/results/FIT-MUSE-2026-12-19.md`
+  - `bench/results/DRAFT-BENEFIT-2026-12-19.md`
 
   </details>
 
@@ -266,20 +242,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   </details>
 
 ## Backlog
-
-- [ ] **Muse runtime profile: depth sweep 0/64K/256K/384K**
-  - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-depth`
-
-  <details><summary>1 note · 2 refs</summary>
-
-  **Notes**
-  - After ISA verdict, profile global full-attn vs SWA vs matmul/KV read at 0/64K/256K/384K with text-only/no-draft controls via tester/run.py.
-
-  **Refs**
-  - `bench/results/CAPACITY-ROLES-2026-12-19.md`
-  - `bench/results/FIT-MUSE-2026-12-19.md`
-
-  </details>
 
 - [ ] **Muse runtime profile: DFlash pipeline breakdown**
   - **Priority:** `high` · **Area:** `muse-profile` · **ID:** `muse-profile-dflash`
