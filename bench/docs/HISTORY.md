@@ -2683,3 +2683,19 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   optimistic); without mmproj/MTP fit picks192256, actual headroom360MiB.
   Qwen embedded MTP+mmproj both initialize; memory is the limiter. HANDOFF
   updated; no GPU job running.
+
+## 2026-12-19 21:25 — Qwen configs pruned to QwenChat/QwenVision; Unsloth sampling
+
+- Active llama-swap Qwen models reduced from 6 to 2: QwenChat (text-only,
+  CTX131072) and QwenVision (mmproj BF16, CTX98304, UB256, override tensor CPU);
+  removed QwenJudge, QwenAgentLong, QwenVisionShort, QwenCasual.
+- Set/confirmed Unsloth-recommended sampling: thinking temp1.0/top_p0.95/
+  top_k20/min_p0/presence0/repeat1 with REASONING=on EFFORT=high; non-thinking
+  variant temp0.7/top_p0.8/top_k20/min_p0/presence1.5/repeat1.
+- Opencode active config now lists only QwenChat/QwenVision plus MuseChat/
+  GemmaChat; Qwen variants carry full recommended thinking/non-thinking params
+  and default thinking body; `agents.chat` uses `llama.cpp/QwenChat#off` as
+  the casual example. `describe_image.py` default model updated to QwenVision.
+- Backups `/tmp/opencode/config.yaml.before-qwen-shrink-20261219` and
+  `/tmp/opencode/opencode.json.before-qwen-shrink-20261219`; llama-swap
+  restarted, model list 6 models, running empty.

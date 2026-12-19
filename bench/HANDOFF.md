@@ -205,7 +205,17 @@ a llama-swap-routed catalogue:
   fit picks **192256**, actual headroom360MiB. Use fit as estimator with
   larger target/validate sysfs. Role split: Muse master/vision/long, Qwen
   technical specialist, Gemma 4×128K parallel breadth workers. Cannot co-reside
-  with Glimmer/Gemma.
+  with Glimmer/Gemma. **Active Qwen profiles pruned 2026-12-19 to two:**
+  `QwenChat` (text-only, CTX131072) and `QwenVision` (mmproj BF16,
+  CTX98304, UB256, q8_0 KV, override tensor CPU). Removed QwenJudge,
+  QwenAgentLong, QwenVisionShort, QwenCasual; sampling now matches Unsloth
+  docs (thinking: temp1.0/top_p0.95/top_k20/min_p0/presence0/repeat1;
+  non-thinking via variant: temp0.7/top_p0.8/top_k20/min_p0/presence1.5/
+  repeat1). Opencode keeps only QwenChat/QwenVision models, with full
+  recommended sampling in `low/high/xhigh/off` variants and default body;
+  `agents.chat` uses `llama.cpp/QwenChat` variant `off` (casual no-tools).
+  Backups `/tmp/opencode/{config.yaml,opencode.json}.before-qwen-shrink-20261219`;
+  `describe_image.py` default model changed to `QwenVision`.
 - **Cascade-3 30B-A3B** (`cascade-3-gguf-watch`, waiting-external): **no GGUF
   yet** (owner 2026-12-19). 52 layers = 23 Mamba + 23 MoE (128 experts, 6+1
   shared, 3B active) + 6 attention; 1M context; Q4 expected ~16–18GB, tiny
