@@ -203,8 +203,9 @@
       "area": "release",
       "title": "Next igpu release after patch 8 removal (rebuild + refreshed matrix)",
       "notes": [
-        "Baseline now rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source HEAD d830ee1d3, build13526); published igpu-20261217 (9 patches) and BENCHMARKS/README tables remain stale. #32741 merged upstream and removed from series; Muse 1.5 vision support now in baseline.",
-        "After baseline-revalidate-upstream-075e and accepted candidates: rebuild/tag next igpu, refresh headline tables/charts with shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, update BENCHMARKS/README per release policy."
+        "Baseline rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source HEAD d830ee1d3, build13526); published igpu-20261217 (9 patches) and BENCHMARKS/README tables remain stale. #32741 merged upstream and removed from series; Muse 1.5 vision support now in baseline.",
+        "Baseline revalidation done 2026-12-19: FLASH_ATTN_EXT 4715/4715 default+gates; Gemma KLD control and gates-off-vs-on mean -0.000000 max 0.000038 top-p100% identical PPL/saved logits.",
+        "After accepted candidates: rebuild/tag next igpu, refresh headline tables/charts with shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, update BENCHMARKS/README per release policy."
       ],
       "refs": [
         "bench/results/TUNING-VERDICT-iter22-final.md",
@@ -435,23 +436,6 @@
       ],
       "refs": [
         "bench/HANDOFF.md"
-      ]
-    },
-    {
-      "id": "baseline-revalidate-upstream-075e",
-      "status": "backlog",
-      "priority": "high",
-      "area": "benchmarks",
-      "title": "Revalidate rebased baseline upstream 075e6c75d9 + 6 patches",
-      "notes": [
-        "2026-12-19 rebase: source worktree igpu-build HEAD d830ee1d3 (upstream 075e6c75d9 + 6 patches + CI; 48 commits after c000059b, includes #32741 and #35153 Muse1.5 vision); patch #32741 retired to UPSTREAMED; patched hip-fa/decode and get-rows refresh contexts; canonical dual built rc0 (SKIP_DEVICE_CHECK=1).",
-        "New binaries: llama-server 3e67...? (validate SHAs after build), libmtmd d28910f2..., libggml-hip 1db9ef3d...; record exact SHAs in HANDOFF. Old baseline verification (98ab422e0 KLD/tests) no longer applies wholesale.",
-        "Next: run same-binary KLD control (or baseline PPL/FLASH_ATTN_EXT --test), verify shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1 on new build, check release rows/tag next-igpu-release; no GPU while other work runs. Also verify #32741 merged behavior/perf on current build."
-      ],
-      "refs": [
-        "bench/HANDOFF.md",
-        "bench/docs/UPSTREAMED.md",
-        "bench/docs/STACK.md"
       ]
     }
   ]

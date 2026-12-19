@@ -2585,3 +2585,22 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   Updated HANDOFF/checklist; no GPU job running. Next:
   baseline-revalidate-upstream-075e, then Muse draft n_max7-vs15/no-draft and
   Gemma MTP scaling.
+
+## 2026-12-19 20:11 — rebased baseline revalidation PASS (075e6c75d9 + 6 patches)
+
+- Tester revalidated built binaries (`test-backend-ops` SHA 964b2235...,
+  `llama-perplexity` bc31b673...) on source d830ee1d3.
+- Full `FLASH_ATTN_EXT --test --dev ROCm0`: **4715/4715 passed**, 3/3 backends,
+  no trap/NO_DEVICE_CODE both default (`baseline075e-fa-test`) and shipped gates
+  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1` (`baseline075e-fa-test-gates`).
+- Gemma Q4_K_XL q8_0 ctx512 chunks4 ub512 same-binary KLD control
+  (`baseline075e-gemma-kld-control`, gates on both arms): mean **-0.000000**,
+  max **0.000038**, 99.9% 0.000038, median 0.000000, top-p **100%**, PPL
+  2409.2726 both arms.
+- Gemma gates-off base vs gates-on test (`baseline075e-gemma-kld-gates`):
+  identical mean **-0.000000**, max **0.000038**, top-p 100%, PPL 2409.2726;
+  saved base logits sha256 `d75dcb8c...` identical across both runs. Shipped
+  gates verified on the rebased build.
+- Removed completed `baseline-revalidate-upstream-075e` checklist item;
+  HANDOFF updated. No GPU job running. Next: Gemma MTP vs no-draft and
+  np1/np4/np8 scaling, Muse draft n_max tuning, then orchestration/release.

@@ -1,13 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:02 IST** for compaction.
+Updated **2026-12-19 20:11 IST** for compaction.
 
 ## Live state
 
-- **Repo:** `main` pushed through `5d635a41c` (smoke evidence/blocker);
-  upstream rebase/docs commit on top. Local `upstream/master` is now
-  **`075e6c75d9`** (fetched 2026-12-19; 48 commits after prior `c000059b`).
-  Untracked stale `bench/results/TUNING-PLAN-iter23.md` (ignore unless q4).
+- **Repo:** `main` pushed through `2c4517b65` (vision smoke docs); clean
+  except untracked stale `bench/results/TUNING-PLAN-iter23.md`. Local
+  `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19; 48 commits after
+  prior `c000059b`).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -35,12 +35,22 @@ Updated **2026-12-19 20:02 IST** for compaction.
     `hip-fa-decode-tile-rdna35.patch` (new `tile_kernel != NONE` guard +
     RDNA3.5 GQA8 heuristic) and `get-rows-raw-idx-k.patch` (resolve_fused_ops
     return placement) were regenerated with `git format-patch`.
-  - **Baseline verification PENDING after rebase** (`baseline-revalidate-upstream-075e`
-    high): old 98ab422e0 KLD/tests/numbers apply to prior baseline, not this
-    build; do not quote old baseline SHAs/verification for new runs.
+  - **Baseline verification DONE 2026-12-19 on rebased build** (tester via
+    `run.py`, runs under `$BENCH_ROOT/results/runs/`):
+    - `baseline075e-fa-test` and `baseline075e-fa-test-gates` (env
+      `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`): full `FLASH_ATTN_EXT --test`
+      **4715/4715 passed**, `3/3 backends passed`, no trap/NO_DEVICE_CODE.
+    - `baseline075e-gemma-kld-control` (Gemma Q4_K_XL, q8_0, ctx512 chunks4
+      ub512, gates on both arms): mean KLD **-0.000000**, max **0.000038**,
+      99.9% 0.000038, median 0.000000, **top-p 100%**, PPL 2409.2726 both.
+    - `baseline075e-gemma-kld-gates` (gates off base vs `MMVQ_FQ=2
+      IDX_K_RAW=1` test, same config): identical numbers mean **-0.000000**,
+      max **0.000038**, top-p 100%, PPL identical; base logits file sha
+      `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
 - **No GPU job or code-tuning iteration is active.** No probe worktree has been
   left behind (iter26/27/28 worktrees/branches deleted; raw runs retained).
-  No model/GPU run since rebase; config now re-enabled Muse mmproj.
+  Muse vision smoke and baseline revalidation ran on this build; config has
+  Muse mmproj + `IMAGE_MAX_TOKENS=4096` enabled.
 - **Multi-model ISA audit COMPLETE (Phase 1–3):**
   `bench/results/MODEL-ISA-AUDIT-2026-12-19.md` (172 objects, 162 device,
   10,340 kernels / 7,595 non-stub; scan `/tmp/opencode/model-isa-audit/`).
@@ -159,8 +169,7 @@ a llama-swap-routed catalogue:
 
 - **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft and vision
   smoke passed on rebased baseline; draft n_max/no-draft tuning remains.
-- **Backlog high:** `baseline-revalidate-upstream-075e` (new baseline build
-  KLD/tests/SHAs), `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
+- **Backlog high:** `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
   `inkling-nvfp4-moe`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
@@ -245,12 +254,13 @@ a llama-swap-routed catalogue:
    MuseChat/wrapper. Next: compare draft n_max7 vs15/no-draft and consider
    optional open PR #35154 hybrid KV flags only if pursuing deeper context;
    re-check GTT headroom (ctx128K ~2.8GiB) before adding workload.
-5. **Next actionable — baseline revalidate (`baseline-revalidate-upstream-075e`
-   high):** run same-binary KLD control / FLASH_ATTN_EXT `--test` and verify
-   shipped gates `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; record new
-   executable+impl SHAs and update verification section; no GPU while other
-   work runs. `igpu` origin branch not pushed/tagged; script dry run left
-   worktree in place.
+5. **Baseline revalidation DONE 2026-12-19** (see live-state bullet):
+   FLASH_ATTN_EXT 4715/4715 off and gates-on; Gemma KLD control and
+   gates-off-vs-on both mean -0.000000/max0.000038/top-p100%, identical PPL.
+   Next GPU work: Gemma MTP vs no-draft + np1/np4/np8 with `GEMMA swarm`
+   flags, then Muse draft n_max7 vs15/no-draft and orchestration. `igpu`
+   origin branch not pushed/tagged; release tag remains stale pending fresh
+   matrix.
 6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
    (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
    files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points

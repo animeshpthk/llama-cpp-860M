@@ -114,12 +114,6 @@ Delete items when done; edit via the `checklist_*` tools.
       Config GemmaChat now uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
       Next after Muse smoke: pp2048@d0 and tg128@16K base smoke; then llama-server np1/np4/np8 batch scaling + draft acceptance/MTP impact; verify GTT headroom and time-sliced llama-swap with Muse (no co-residency).
       refs: `bench/HANDOFF.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Revalidate rebased baseline upstream 075e6c75d9 + 6 patches**
-      area: benchmarks · id: baseline-revalidate-upstream-075e
-      2026-12-19 rebase: source worktree igpu-build HEAD d830ee1d3 (upstream 075e6c75d9 + 6 patches + CI; 48 commits after c000059b, includes #32741 and #35153 Muse1.5 vision); patch #32741 retired to UPSTREAMED; patched hip-fa/decode and get-rows refresh contexts; canonical dual built rc0 (SKIP_DEVICE_CHECK=1).
-      New binaries: llama-server 3e67...? (validate SHAs after build), libmtmd d28910f2..., libggml-hip 1db9ef3d...; record exact SHAs in HANDOFF. Old baseline verification (98ab422e0 KLD/tests) no longer applies wholesale.
-      Next: run same-binary KLD control (or baseline PPL/FLASH_ATTN_EXT --test), verify shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1 on new build, check release rows/tag next-igpu-release; no GPU while other work runs. Also verify #32741 merged behavior/perf on current build.
-      refs: `bench/HANDOFF.md`, `bench/docs/UPSTREAMED.md`, `bench/docs/STACK.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
@@ -138,8 +132,9 @@ Delete items when done; edit via the `checklist_*` tools.
       refs: `bench/docs/METHOD.md`, `bench/results/TUNING-VERDICT-iter22-final.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Next igpu release after patch 8 removal (rebuild + refreshed matrix)**
       area: release · id: next-igpu-release
-      Baseline now rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source HEAD d830ee1d3, build13526); published igpu-20261217 (9 patches) and BENCHMARKS/README tables remain stale. #32741 merged upstream and removed from series; Muse 1.5 vision support now in baseline.
-      After baseline-revalidate-upstream-075e and accepted candidates: rebuild/tag next igpu, refresh headline tables/charts with shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, update BENCHMARKS/README per release policy.
+      Baseline rebased 2026-12-19 to upstream 075e6c75d9 + 6 patches (source HEAD d830ee1d3, build13526); published igpu-20261217 (9 patches) and BENCHMARKS/README tables remain stale. #32741 merged upstream and removed from series; Muse 1.5 vision support now in baseline.
+      Baseline revalidation done 2026-12-19: FLASH_ATTN_EXT 4715/4715 default+gates; Gemma KLD control and gates-off-vs-on mean -0.000000 max 0.000038 top-p100% identical PPL/saved logits.
+      After accepted candidates: rebuild/tag next igpu, refresh headline tables/charts with shipped gates GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, update BENCHMARKS/README per release policy.
       refs: `bench/results/TUNING-VERDICT-iter22-final.md`, `bench/docs/RELEASE-igpu.md`, `bench/HANDOFF.md`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Disassemble gfx1152 hot kernels and interpret against RDNA3.5 ISA sections**
       area: benchmarks · id: isa-kernel-audit
