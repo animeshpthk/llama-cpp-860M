@@ -2622,3 +2622,24 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   GemmaChat still has MTP configured pending representative chat/code check;
   if it still loses, remove draft. HANDOFF/checklist updated; no GPU job
   running.
+
+## 2026-12-19 20:37 — real-chat draft A/B: Gemma MTP and Muse DFlash both win
+
+- Added `run.py server --prompts-file bench/server_prompts.json --chat`
+  (+`--chat-template-file`), commit 0e447c3ec: 8 coding/agent prompts sent via
+  `/v1/chat/completions` with `--jinja`; shape includes `ppfile`/`-pf`/`-chat`.
+- Tester ran 9 arms on rebased params (`ctx32768` Gemma, `ctx131072` Muse,
+  reps3, tg64, ignore-eos, q8_0/q8_0, env gates, Q4/BF16 mmproj, GTT trace):
+  - Gemma MTP vs no-draft wall decode: np1 31.68±7.29 vs23.89±3.14 (+32.6%);
+    np4 51.11±6.52 vs44.53±3.67 (+14.8%); np8 66.44±6.63 vs51.11±2.85
+    (+30.0%). Acceptance by prompt 0.566-0.842 consistent across reps; GTT
+    peak +0.2-0.4GiB. Keep MTP n_max4.
+  - Muse DFlash vs no-draft np1: 4.52±0.12 -> n_max7 9.14±0.75 (2.02×,
+    acceptance0.646=51/79, mean len5.25, GTT peak20073MiB) -> n_max15
+    10.49±1.03 (2.32×, acceptance0.435=54/124, mean len7.00, GTT peak20079MiB).
+    Changed MuseChat `SPEC_DRAFT_N_MAX` 7->15, restarted llama-swap.
+  - All exit0, predicted_n64/cache_n0; raw `$BENCH_ROOT/results/runs/{gemma-real-*,
+    muse-real-*}`; verdict doc `bench/results/DRAFT-BENEFIT-2026-12-19.md`.
+- Synthetic raw SERVER_WORDS prompt reversed the Gemma conclusion (MTP slower
+  all np due erratic 0-0.92 acceptance), so real chat prompts are now the
+  draft-acceptance method. HANDOFF/checklist updated; no GPU job running.

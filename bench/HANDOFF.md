@@ -1,13 +1,13 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:25 IST** for compaction.
+Updated **2026-12-19 20:37 IST** for compaction.
 
 ## Live state
 
-- **Repo:** `main` pushed through `2c4517b65` (vision smoke docs); clean
-  except untracked stale `bench/results/TUNING-PLAN-iter23.md`. Local
-  `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19; 48 commits after
-  prior `c000059b`).
+- **Repo:** `main` pushed through `0e447c3ec` (draft-benefit harness),
+  results/docs commit on top; clean except untracked stale
+  `bench/results/TUNING-PLAN-iter23.md`. Local `upstream/master` is
+  **`075e6c75d9`** (fetched 2026-12-19; 48 commits after prior `c000059b`).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -73,7 +73,8 @@ a llama-swap-routed catalogue:
   - `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` ~1.66 GB (vision projector,
     exact INT4 QAT conversion; BF16 alternative ~3.8 GB not downloaded)
   - `dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf` ~1.88 GB (DFlash-2 block
-    drafter; acceptance ~24.1%; draft-dflash2 --spec-draft-n-max 7)
+    drafter; acceptance ~24.1%; draft-dflash2, configured n_max15 after
+    2026-12-19 real-chat A/B)
   - Baseline supports `LLM_ARCH_MUSE_GLIMMER` (`src/models/muse-glimmer.cpp`,
     `conversion/muse_glimmer.py`), SWA compact cache only n_swa cells for local
     layers, global13 full. Memory: weights14.61GiB + Q4 mmproj1.55GiB +
@@ -85,11 +86,11 @@ a llama-swap-routed catalogue:
     decode path.
   - **Config:** `MuseChat` in `/home/fine/llama-swap/config/config.yaml`
     (CTX131072, batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8,
-    Q4 mmproj re-enabled with rebased server, draft-dflash2 Q4_K_M n_max7,
+    Q4 mmproj re-enabled with rebased server, draft-dflash2 Q4_K_M n_max15,
     IMAGE_MAX_TOKENS=4096 (wrapper passes --image-max-tokens; server default cap
     was 1024), temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot
     MuseChat.slot). Wrapper default `build-igpu/bin/llama-server` (now
-    d830ee1d3/upstream075e with #35153); llama-swap restarted after config
+    d830ee1d3/upstream075e with #35153); llama-swap restarted after n_max15
     change and lists MuseChat. **Vision smoke PASS on new baseline.**
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
     MuseChat added (default model), context131072/output32768, **input
@@ -126,13 +127,20 @@ a llama-swap-routed catalogue:
       encoded in 3072 ms, `--image-max-tokens 4096`, answer described red
       circle, blue square, green rectangle and text `HELLO 42`. Log
       `/tmp/opencode/smoke/muse-vision-mtmd-jinja.log`.
+  - **Real-chat DFlash A/B (2026-12-19, new `--prompts-file --chat` mode,
+    reps3, tg64, ignore-eos, ctx131072, Q4 mmproj, 8 coding/agent prompts;
+    tags `muse-real-{dflash7,dflash15,nodraft}-np1`, doc
+    `bench/results/DRAFT-BENEFIT-2026-12-19.md`):** no-draft **4.52±0.12**
+    t/s wall; DFlash `n_max7` **9.14±0.75** (2.02×, acceptance 0.646=51/79,
+    mean len5.25, GTT peak20073MiB); DFlash `n_max15` **10.49±1.03**
+    (2.32×, acceptance0.435=54/124, mean len7.00, GTT peak20079MiB). Prompt
+    t/s 13.29 /26.85 /30.82. All exit0, predicted_n64; n_max15 now in config.
   - **Muse vision blocker RESOLVED:** old baseline 98ab422e0 lacked merged
     PR #35153 (`b4db4eb`); loading mmproj failed `unknown projector type:
     muse-glimmer-1.5`. New baseline d830ee1d3 includes b4db4eb and libmtmd
     knows `muse-glimmer-1.5`; server and CLI vision paths verified. Meta guide
-    also uses draft-dflash n_max15 and (open PR #35154) hybrid KV
-    `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16`; config keeps q8_0 KV/n_max7
-    until measured; IMAGE_MAX_TOKENS=4096 now set.
+    also (open PR #35154) hybrid KV `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa
+    f16`; config keeps q8_0 KV; IMAGE_MAX_TOKENS=4096 set.
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
@@ -140,27 +148,27 @@ a llama-swap-routed catalogue:
   N_MAX4; existing mmproj/template, CTX32768/q8 KV/batch2048/ub512. Strong
   worker scores MMLU Pro82.6/AIME88.3/GPQA82.3; 25 SWA+5 global layers small
   KV; batched subagents via continuous batching np4–8; time-slice with Muse
-  via llama-swap + disk KV slot restore (no co-residency). Swarm width
-  measured 2026-12-19 (clean `--ignore-eos`, reps3, pp512/tg64, q8_0, BF16
-  mmproj, gates on; tags `gemma-{mtp,nodraft}-np{1,4,8}-ie`):
-  - np1: MTP **15.80±1.74** vs no-draft **18.49±1.99 t/s** wall decode
-    (prompt103.20 vs120.79; GTT peak16273 vs16049MiB); MTP acceptance 0.309
-    (34/110, mean len2.21).
-  - np4: MTP **28.70±0.38** vs no-draft **30.10±1.49 t/s** (prompt187.64 vs
-    196.84; GTT16761 vs16517MiB); per-stream acceptance 0.26–0.92.
-  - np8: MTP **29.43±4.20** vs no-draft **31.66±0.75 t/s** (prompt192.30 vs
-    206.93; GTT17377 vs17153MiB); per-stream acceptance 0–0.92 (some streams
-    0/242).
-  MTP is slower at every np on `run.py server`'s synthetic raw prose prompt
-  (prompt is a rotated fixed word list, not chat/code; see caveat below).
-  Verify on representative chat/code prompts before disabling draft or
-  declaring MTP dead; GTT with MTP adds ~0.2–0.4GiB.
-- **Prompt caveat for draft acceptance:** `run.py server` sends raw
-  `/completion` on rotated synthetic word-list text (`SERVER_WORDS`,
-  pp*4.5 chars), no chat template. MTP acceptance varies strongly with the
-  prompt rotation (0 to 0.92 per stream). Treat draft acceptance/benefit as
-  provisional until measured on representative chat/code prompts with the
-  actual template; throughput scaling of no-draft arms is still valid.
+  via llama-swap + disk KV slot restore (no co-residency).
+  - **Real-chat matrix 2026-12-19 (`--prompts-file --chat`, reps3, tg64,
+    ignore-eos, ctx32768, q8_0, BF16 mmproj, gates on; tags
+    `gemma-real-{mtp,nodraft}-np{1,4,8}`, doc
+    `bench/results/DRAFT-BENEFIT-2026-12-19.md`):** MTP beats no-draft at every
+    np:
+    - np1: MTP **31.68±7.29** vs no-draft **23.89±3.14 t/s** (**+32.6 %**;
+      prompt25.24 vs19.04; GTT peak16268 vs15897MiB); acceptance0.842
+      (48/57, mean len4.20).
+    - np4: MTP **51.11±6.52** vs no-draft **44.53±3.67 t/s** (**+14.8 %**;
+      prompt52.51 vs45.75; GTT16604 vs16474MiB); acceptance0.566–0.842.
+    - np8: MTP **66.44±6.63** vs no-draft **51.11±2.85 t/s** (**+30.0 %**;
+      prompt69.29 vs53.30; GTT17389 vs17151MiB); acceptance0.566–0.875 per
+      prompt consistent across reps.
+    All exit0, predicted_n64, cache_n0; keep MTP `n_max4` in GemmaChat.
+  - **Synthetic prompt caveat:** the earlier clean synthetic prose matrix
+    (tags `gemma-{mtp,nodraft}-np{1,4,8}-ie`) showed MTP slower at all np
+    (np1 15.80 vs18.49; np4 28.70 vs30.10; np8 29.43 vs31.66 t/s) because
+    rotated `SERVER_WORDS` prompts gave erratic acceptance (0–0.92, some
+    0/242). Do not use synthetic raw prose for draft acceptance/benefit
+    decisions; use `--prompts-file --chat`.
 - **Fast generalist — Qwen4-35B-A3B IQ4_XS** (~19.1 GiB, 3B active): already
   measured 23.7→20.4 t/s decode at d0→128K and 405.8→249.1 t/s prefill
   (q8_0/q8_0, published baseline rows). Used for quick chats, long-context
@@ -265,35 +273,33 @@ a llama-swap-routed catalogue:
    upstream at `9eb67f8fe` and patch retired (UPSTREAMED/STACK/README updated;
    `hip-fa` and `get-rows` patch contexts refreshed). New baseline includes
    #35153 `b4db4eb` Glimmer1.5 vision; MuseChat MMPROJ_FILE/opencode image
-   re-enabled; llama-swap restarted. Baseline revalidation still pending
-   (old 98ab422e0 KLD/tests no longer apply).
-4. **Muse vision smoke done (2026-12-19):** ctx32K/128K server loaded
-   `muse-glimmer-1.5` Q4 mmproj + DFlash2; decode 3.53/3.52 t/s wall,
-   acceptance0.35, GTT peak 19363/20084MiB; image CLI path passed with
-   `--jinja` and described test image. `IMAGE_MAX_TOKENS=4096` added to
-   MuseChat/wrapper. Next: compare draft n_max7 vs15/no-draft and consider
-   optional open PR #35154 hybrid KV flags only if pursuing deeper context;
-   re-check GTT headroom (ctx128K ~2.8GiB) before adding workload.
+   re-enabled; llama-swap restarted. Baseline revalidation completed (item 5).
+4. **Muse vision+DFlash done (2026-12-19):** ctx32K/128K server loaded
+   `muse-glimmer-1.5` Q4 mmproj; image CLI path passed with `--jinja`;
+   `IMAGE_MAX_TOKENS=4096` added. Real-chat A/B: no-draft4.52 t/s vs DFlash
+   n_max7 9.14 (2.02×) vs n_max15 **10.49 t/s (2.32×)**, acceptance0.435,
+   GTT peak20079MiB; MuseChat moved to `SPEC_DRAFT_N_MAX=15`. Next: measure
+   orchestration/time-slicing and optional open PR #35154 hybrid KV only if
+   pursuing deeper context; re-check GTT headroom (~2.8GiB) before adding
+   workload.
 5. **Baseline revalidation DONE 2026-12-19** (see live-state bullet):
    FLASH_ATTN_EXT 4715/4715 off and gates-on; Gemma KLD control and
    gates-off-vs-on both mean -0.000000/max0.000038/top-p100%, identical PPL.
-   Next GPU work: Muse DFlash no-draft vs n_max7/15 A/B, ideally on
-   representative chat/code prompts (synthetic `SERVER_WORDS` prompt makes MTP
-   acceptance vary 0–0.92); then Gemma MTP recheck on same realistic prompts
-   before changing GemmaChat. `igpu` origin branch not pushed/tagged; release
-   tag remains stale pending fresh matrix.
+   Next GPU work: Muse/Gemma llama-swap time-slicing + disk KV slot restore
+   smoke, Gemma vision image-path check if needed, and any accepted code
+   candidates before refreshing release matrix. `igpu` origin branch not
+   pushed/tagged; release tag remains stale pending fresh matrix.
 6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
    (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
    files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points
    `build-igpu/bin/llama-server`; opencode global config MuseChat default +
    text+image input. KV-slot disk save/restore makes time-slicing viable despite
    no model co-residency.
-7. **Gemma swarm (`gemma-26b-swarm-serving` high):** clean synthetic matrix
-   (2026-12-19) shows no-draft faster at np1/np4/np8 (18.49/30.10/31.66 vs
-   MTP 15.80/28.70/29.43 t/s); MTP acceptance prompt-rotation dependent
-   (0–0.92). Next: test representative chat/code prompts; if MTP still loses,
-   remove MTP from GemmaChat and reclaim 0.24GiB. Then measure orchestration
-   with Muse time-slicing via llama-swap/disk KV slots.
+7. **Gemma swarm (`gemma-26b-swarm-serving` high):** real-chat MTP helps at
+   all widths (np1 +32.6 %, np4 +14.8 %, np8 +30.0 % vs no-draft; see live
+   state and `DRAFT-BENEFIT-2026-12-19.md`); keep MTP `n_max4` in GemmaChat.
+   Next: measure Muse/Gemma orchestration via llama-swap disk KV slots and
+   optional Gemma vision image check.
 8. **Cascade-3** only after official GGUF appears; bounded bring-up
    (`nemotron_h_moe` support) then decide vs Qwen4; no pre-work. **Mistral5
    Nano** streaming impractical (~50GB, ~3.6GB/token I/O; <1–2 t/s best case);
@@ -302,12 +308,16 @@ a llama-swap-routed catalogue:
    9-patch `igpu-20261217`; baseline now upstream075e/6 patches; PR #34900
    open. Docs via `check_docs.py` and gated `commit`; no upstream PR/issue
    numbers in commit messages.
-10. **Artifacts:** `bench/results/` key docs; raw runs under
-    `$BENCH_ROOT/results/runs/{smoke-*,phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
-    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke}`;
+10. **Artifacts:** `bench/results/DRAFT-BENEFIT-2026-12-19.md` (real-chat
+    draft verdict); `bench/server_prompts.json` (8 chat/code prompts); key
+    docs in `bench/results/`; raw runs under
+    `$BENCH_ROOT/results/runs/{smoke-*,baseline075e-*,gemma-*,muse-real-*,
+    phase2-*,phase3-*,iter26-*,diag-nanbeige-*,i27-*,i28-*}`;
+    scratch `/tmp/opencode/{diag-tester,iter26-tester,iter27-tester,iter28-tester,smoke,draft-benefit}`;
     diffs `/tmp/opencode/iter2{6,7,8}.diff`, rebase log
     `/tmp/opencode/upstream-rebase-build3.log`; backups
-    `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.*`.
+    `/tmp/opencode/{config.yaml,llama-slot-wrapper.sh,opencode.json}.*`,
+    `/tmp/opencode/config.yaml.before-muse-nmax15-20261219`.
     New models under `/var/home/fine/gitclones/llama.cpp/models/`.
 
 ## Trees

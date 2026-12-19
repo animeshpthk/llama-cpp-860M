@@ -13,8 +13,16 @@ Delete items when done; edit via the `checklist_*` tools.
       Smoke pre-rebase 2026-12-19: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s; Gemma base 453.61/258.48/25.09 t/s (reps1, q8_0/q8_0, batch2048/ub512). Muse text+DFlash2 server pass: predicted8.094t/s, acceptance0.35 (21/60), GTT18213MiB; Gemma mmproj+MTP pass: predicted18.56t/s, acceptance0.212, GTT16302MiB.
       Baseline rebased 2026-12-19 to upstream master 075e6c75d9 (+6 patches; source HEAD d830ee1d3, build13526): includes PR #35153/b4db4eb `muse-glimmer-1.5` projector support and #35195 BF16 accumulation; build succeeded; b4db4eb ancestor verified; libmtmd strings include muse-glimmer-1.5. MMPROJ_FILE re-enabled in MuseChat and opencode MuseChat input restored to text+image; llama-swap restarted.
       Vision smoke PASS on rebased baseline 2026-12-19 (run.py server, reps1 np1 pp512/tg32, q8_0/q8_0, env GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, Q4 mmproj + DFlash2 n_max7): ctx32768 healthy/rc0, decode 3.53 t/s wall (per-stream 7.998 t/s), prompt83.21, acceptance0.35 (21/60), GTT peak19363MiB; ctx131072 healthy/rc0 and fits, decode3.52 t/s wall, acceptance0.35, GTT peak20084MiB (~2.8GiB headroom). Logs confirm loaded multimodal model, no unknown projector type. Image path llama-mtmd-cli --jinja (no --jinja aborts custom template): n_chunks1, image encoded 3072ms with --image-max-tokens 4096, described red circle/blue square/green rectangle/HELLO 42; log /tmp/opencode/smoke/muse-vision-mtmd-jinja.log. IMAGE_MAX_TOKENS=4096 added to wrapper+MuseChat.
-      Next: measure DFlash2 draft n_max7 vs15/no-draft, vision latency and draft acceptance; optional open PR #35154 hybrid KV only if pursuing deeper context; then broader Muse/Gemma orchestration.
-      refs: `bench/HANDOFF.md`, `bench/results/`
+      Real-chat DFlash A/B 2026-12-19 (new run.py --prompts-file --chat mode, 8 coding/agent prompts, reps3, tg64, ignore-eos, ctx131072, Q4 mmproj, result doc bench/results/DRAFT-BENEFIT-2026-12-19.md): no-draft 4.52±0.12 t/s wall; DFlash n_max7 9.14±0.75 (2.02×, acceptance0.646=51/79, mean len5.25, GTT peak20073MiB); n_max15 10.49±1.03 (2.32×, acceptance0.435=54/124, mean len7.00, GTT peak20079MiB). Accepted n_max15; MuseChat SPEC_DRAFT_N_MAX changed 7->15 and llama-swap restarted. Synthetic raw-prose prompt later found misleading for draft acceptance.
+      Next: Muse/Gemma orchestration via llama-swap disk KV slot restore/time-slicing smoke; optional open PR #35154 hybrid KV only if pursuing deeper context; re-check GTT headroom (~2.8GiB).
+      refs: `bench/HANDOFF.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/server_prompts.json`
+- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
+      area: model-experiments · id: gemma-26b-swarm-serving
+      Config GemmaChat uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
+      Real-chat matrix 2026-12-19 (run.py server --prompts-file --chat, 8 coding/agent prompts, reps3, tg64, ignore-eos, ctx32768, q8_0, BF16 mmproj, gates on; tags gemma-real-{mtp,nodraft}-np{1,4,8}, doc bench/results/DRAFT-BENEFIT-2026-12-19.md): MTP wins at every width. np1 31.68±7.29 vs no-draft 23.89±3.14 t/s (+32.6%, acceptance0.842 48/57, GTT16268 vs15897MiB); np4 51.11±6.52 vs44.53±3.67 (+14.8%, GTT16604 vs16474MiB); np8 66.44±6.63 vs51.11±2.85 (+30.0%, GTT17389 vs17151MiB). All exit0, predicted_n64. Keep MTP n_max4.
+      Caveat: earlier synthetic SERVER_WORDS prompt matrix (gemma-{mtp,nodraft}-np{1,4,8}-ie) made MTP look slower at all np because acceptance was erratic across rotations (0-0.92); do not use raw synthetic prose for draft decisions.
+      Next: measure Muse/Gemma llama-swap orchestration/time-slicing with disk KV slots; optional Gemma vision image-path check if needed.
+      refs: `bench/HANDOFF.md`, `bench/results/DRAFT-BENEFIT-2026-12-19.md`, `bench/server_prompts.json`
 
 ## Waiting on external review
 
@@ -109,13 +117,6 @@ Delete items when done; edit via the `checklist_*` tools.
       Ruled out without code: separate dequant-to-F16/BF16 + hipBLAS path — full F16 weights ~40.8 GB > 22.35 GiB GTT; per-ubatch/per-layer dequant adds hundreds of GB traffic (all 128 experts active at ub512) vs ~6.5 s NVFP4 trace time; generic dequant fallback exists but is slower.
       Next action: prior-art check + canonical Stage-0 `MUL_MAT_ID` NVFP4 probe of current kernel vs alternative tile/config/unpack variants (exact same arithmetic, env gate default off); gate_up [2304,2304,128] and down [1152,2304,128]; do not assume a large win.
       refs: `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
-- [ ] ![priority: high](https://img.shields.io/badge/priority-high-orange) **Gemma4-26B-A4B MTP + vision swarm serving measurement**
-      area: model-experiments · id: gemma-26b-swarm-serving
-      Config GemmaChat currently uses Q4_K_XL (~14GB) + BF16 mmproj (~1.2GB) + mtp-gemma-4-26B-A4B-it.gguf (draft-mtp N_MAX4), CTX32768/q8_0 KV/batch2048/ub512.
-      Clean matrix 2026-12-19 (run.py server, ignore-eos, reps3, pp512/tg64, q8_0, BF16 mmproj, gates on, tags gemma-{mtp,nodraft}-np{1,4,8}-ie): np1 MTP 15.80±1.74 vs no-draft 18.49±1.99 t/s (prompt103.2 vs120.8; GTT16273 vs16049MiB); np4 28.70±0.38 vs30.10±1.49 (GTT16761 vs16517MiB); np8 29.43±4.20 vs31.66±0.75 (GTT17377 vs17153MiB). MTP slower at every np.
-      MTP acceptance np1 0.309 (34/110); np4/np8 varies 0-0.92 per stream (some 0/242). Caveat: run.py server uses rotated synthetic SERVER_WORDS raw prose prompt, not chat/code; acceptance is prompt-rotation dependent.
-      Next: test representative chat/code prompts (with actual template) before disabling MTP in GemmaChat; if still loses remove draft (~0.24GiB) and measure Muse/Gemma orchestration via llama-swap disk KV slots.
-      refs: `bench/HANDOFF.md`, `bench/results/`
 - [ ] ![priority: medium](https://img.shields.io/badge/priority-medium-yellow) **Shallow-prefill matmul: Q4_0 `mul_mat_q` ubatch/grid-X sensitivity**
       area: gemma4-prefill · id: q4-mulmat-ubatch
       Evidence (2026-12-17): Q4_0 `mul_mat_q` uses the same kernel/config across `-ub` 256/512/2048; Q4_0 time 1533.5/1565.0/1612.5 ms per 2048 batch (+2.1%/+5.2%); measured d0 e2e ceiling from ub256 is ~+2.3% (962.6 vs 941 t/s), depth share falls to 42% @16K / 12.5% @128K.
