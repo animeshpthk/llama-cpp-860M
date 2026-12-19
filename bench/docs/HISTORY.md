@@ -2560,3 +2560,28 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   already points build-igpu server; llama-swap restarted. Removed resolved
   `muse-vision-projector-support` checklist item; Muse bringup ongoing; Muse
   vision smoke next. HANDOFF refreshed; no GPU job running.
+
+## 2026-12-19 20:02 — Muse vision smoke PASS on rebased baseline; IMAGE_MAX_TOKENS=4096
+
+- Tester ran `run.py server` on rebased build (source d830ee1d3, bench repo
+  HEAD 6a7712971) with Muse Q4 + Q4 mmproj + DFlash2 Q4 n_max7, np1,
+  pp512/tg32, reps1, q8_0/q8_0, env `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`.
+  Both ctx32768 (`smoke-muse-vision-ctx32k`) and ctx131072
+  (`smoke-muse-vision-ctx128k`) healthy rc0 (note: .env BENCH_MODEL is Qwen4,
+  tester passed `--model Muse...`). Logs confirm `loaded multimodal model` and
+  no `unknown projector type`.
+- ctx32K: decode 3.53 t/s wall (per-stream 7.998, prompt83.21; run.py wall
+  prompt47.45), draft acceptance 0.35 (21/60, mean len3.10), GTT peak19363MiB.
+  ctx128K: decode 3.52 t/s wall (per-stream 8.027, prompt82.48; run.py wall
+  47.29), acceptance 0.35 (21/60), GTT peak20084MiB (~2.8GiB headroom).
+- Image path via `llama-mtmd-cli`: without `--jinja` aborted
+  `this custom template is not supported, try using --jinja`; with `--jinja`
+  loaded and encoded 1 image chunk in 3072ms using `--image-max-tokens 4096`,
+  described red circle/blue square/green rectangle and `HELLO 42`. Log
+  `/tmp/opencode/smoke/muse-vision-mtmd-jinja.log`.
+- Server log noted default image max tokens cap 1024 while model supports
+  4096; added wrapper passthrough `IMAGE_MAX_TOKENS` -> `--image-max-tokens`
+  and set MuseChat `IMAGE_MAX_TOKENS=4096`; llama-swap restarted and empty.
+  Updated HANDOFF/checklist; no GPU job running. Next:
+  baseline-revalidate-upstream-075e, then Muse draft n_max7-vs15/no-draft and
+  Gemma MTP scaling.

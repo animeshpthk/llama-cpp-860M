@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 20:05 IST** for compaction.
+Updated **2026-12-19 20:02 IST** for compaction.
 
 ## Live state
 
@@ -75,11 +75,12 @@ a llama-swap-routed catalogue:
     decode path.
   - **Config:** `MuseChat` in `/home/fine/llama-swap/config/config.yaml`
     (CTX131072, batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8,
-    Q4 mmproj **now re-enabled** with rebased server, draft-dflash2 Q4_K_M
-    n_max7, temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot
+    Q4 mmproj re-enabled with rebased server, draft-dflash2 Q4_K_M n_max7,
+    IMAGE_MAX_TOKENS=4096 (wrapper passes --image-max-tokens; server default cap
+    was 1024), temp1.0/top_p0.95/top_k64, reasoning_effort=xhigh, slot
     MuseChat.slot). Wrapper default `build-igpu/bin/llama-server` (now
     d830ee1d3/upstream075e with #35153); llama-swap restarted after config
-    re-enable and lists MuseChat. **Vision smoke on new baseline pending.**
+    change and lists MuseChat. **Vision smoke PASS on new baseline.**
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
     MuseChat added (default model), context131072/output32768, **input
     restored to `text`,`image`** after rebase; variants low/medium/high/xhigh,
@@ -98,14 +99,30 @@ a llama-swap-routed catalogue:
     Gemma with BF16 mmproj+MTP **PASS**: predicted 18.56 t/s, draft acceptance
     **0.212** (14/66, mean len1.82), GTT peak16302MiB;
     `smoke-gemma-server/`. Both rc0, no OOM.
-  - **Muse vision blocker RESOLVED by rebase:** old baseline 98ab422e0 lacked
-    merged PR #35153 (`b4db4eb`); loading mmproj failed `unknown projector
-    type: muse-glimmer-1.5`. New baseline HEAD d830ee1d3 includes b4db4eb and
-    libmtmd knows `muse-glimmer-1.5`; MMPROJ_FILE and opencode image re-enabled.
-    Vision/image smoke still must be run on new build. Meta guide also uses
-    `--image-max-tokens 4096`, draft-dflash n_max15, and (open PR #35154)
-    hybrid KV `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16`; our config keeps
-    q8_0 KV/n_max7 until measured.
+  - **Muse vision smoke PASS on rebased baseline 2026-12-19**
+    (`smoke-muse-vision-ctx32k`, `-ctx128k`, reps1, np1, pp512/tg32,
+    q8_0/q8_0, env GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, mmproj Q4 + DFlash2
+    n_max7; runs under `$BENCH_ROOT/results/runs/`):
+    - ctx32768: server healthy (rc0), log `loaded multimodal model` for
+      `mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf`, no `unknown projector type`;
+      decode **3.53 t/s** aggregate wall (per-stream predicted 7.998 t/s,
+      prompt 83.21 t/s; run.py prompt wall47.45), draft acceptance **0.35**
+      (21/60, mean len3.10), GTT peak **19363MiB** (base145, tail17479).
+    - ctx131072: rc0 and fits, decode **3.52 t/s** aggregate wall (per-stream
+      8.027 t/s, prompt82.48; run.py wall47.29), acceptance **0.35** (21/60),
+      GTT peak **20084MiB** (base224, tail19064; ~2.8GiB headroom of 22.35GiB).
+    - Image path via `llama-mtmd-cli --jinja` (first run without `--jinja`
+      aborted `this custom template is not supported`): `n_chunks=1`, image
+      encoded in 3072 ms, `--image-max-tokens 4096`, answer described red
+      circle, blue square, green rectangle and text `HELLO 42`. Log
+      `/tmp/opencode/smoke/muse-vision-mtmd-jinja.log`.
+  - **Muse vision blocker RESOLVED:** old baseline 98ab422e0 lacked merged
+    PR #35153 (`b4db4eb`); loading mmproj failed `unknown projector type:
+    muse-glimmer-1.5`. New baseline d830ee1d3 includes b4db4eb and libmtmd
+    knows `muse-glimmer-1.5`; server and CLI vision paths verified. Meta guide
+    also uses draft-dflash n_max15 and (open PR #35154) hybrid KV
+    `-ctk/-ctv q4_1 --cache-type-k-swa/v-swa f16`; config keeps q8_0 KV/n_max7
+    until measured; IMAGE_MAX_TOKENS=4096 now set.
 - **Parallel swarm — Gemma4-26B-A4B QAT Q4_K_XL** (`gemma-26b-swarm-serving`,
   high backlog; files present): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
@@ -140,8 +157,8 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft smoke
-  passed; baseline rebased with projector support, vision smoke pending.
+- **Active/ongoing:** `muse-glimmer-15-bringup` (high) — text+draft and vision
+  smoke passed on rebased baseline; draft n_max/no-draft tuning remains.
 - **Backlog high:** `baseline-revalidate-upstream-075e` (new baseline build
   KLD/tests/SHAs), `gemma-26b-swarm-serving`, `inkling-attn-indexed-spill`,
   `inkling-nvfp4-moe`.
@@ -221,18 +238,19 @@ a llama-swap-routed catalogue:
    #35153 `b4db4eb` Glimmer1.5 vision; MuseChat MMPROJ_FILE/opencode image
    re-enabled; llama-swap restarted. Baseline revalidation still pending
    (old 98ab422e0 KLD/tests no longer apply).
-4. **Next actionable — Muse vision smoke on new baseline:** run tester
-   `run.py server` np1 with Muse Q4 + Q4 mmproj + DFlash2 draft (ctx131072
-   maybe first ctx32768 if GTT tight) to verify `muse-glimmer-1.5` projector
-   loads and image request works (`--image-max-tokens 4096` via extra args if
-   needed); record GTT/draft acceptance. Then compare draft n_max7 vs15/no-draft
-   and consider optional open PR #35154 hybrid KV flags only if pursuing deep
-   context. Re-check current config q8_0 KV vs mmproj ~19–20GiB GTT.
-5. **Baseline revalidate (`baseline-revalidate-upstream-075e` high):** run
-   same-binary KLD control / FLASH_ATTN_EXT tests and verify shipped gates
-   `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; record new executable+impl SHAs and
-   update verification section; no GPU while other work runs. `igpu` origin
-   branch not pushed/tagged; script dry run left worktree in place.
+4. **Muse vision smoke done (2026-12-19):** ctx32K/128K server loaded
+   `muse-glimmer-1.5` Q4 mmproj + DFlash2; decode 3.53/3.52 t/s wall,
+   acceptance0.35, GTT peak 19363/20084MiB; image CLI path passed with
+   `--jinja` and described test image. `IMAGE_MAX_TOKENS=4096` added to
+   MuseChat/wrapper. Next: compare draft n_max7 vs15/no-draft and consider
+   optional open PR #35154 hybrid KV flags only if pursuing deeper context;
+   re-check GTT headroom (ctx128K ~2.8GiB) before adding workload.
+5. **Next actionable — baseline revalidate (`baseline-revalidate-upstream-075e`
+   high):** run same-binary KLD control / FLASH_ATTN_EXT `--test` and verify
+   shipped gates `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`; record new
+   executable+impl SHAs and update verification section; no GPU while other
+   work runs. `igpu` origin branch not pushed/tagged; script dry run left
+   worktree in place.
 6. **Catalogue/operations:** llama-swap config `/home/fine/llama-swap/config/config.yaml`
    (MuseChat vision re-enabled, GemmaChat MTP, Groot removed; Nanbeige/Groot
    files deleted; backups `/tmp/opencode/*.before-20261219`); wrapper points

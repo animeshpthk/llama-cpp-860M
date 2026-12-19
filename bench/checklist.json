@@ -400,10 +400,12 @@
       "notes": [
         "Smoke pre-rebase 2026-12-19: Muse base pp2048@d0 102.91 t/s, pp2048@d16384 91.75 t/s, tg128@d16384 5.23 t/s; Gemma base 453.61/258.48/25.09 t/s (reps1, q8_0/q8_0, batch2048/ub512). Muse text+DFlash2 server pass: predicted8.094t/s, acceptance0.35 (21/60), GTT18213MiB; Gemma mmproj+MTP pass: predicted18.56t/s, acceptance0.212, GTT16302MiB.",
         "Baseline rebased 2026-12-19 to upstream master 075e6c75d9 (+6 patches; source HEAD d830ee1d3, build13526): includes PR #35153/b4db4eb `muse-glimmer-1.5` projector support and #35195 BF16 accumulation; build succeeded; b4db4eb ancestor verified; libmtmd strings include muse-glimmer-1.5. MMPROJ_FILE re-enabled in MuseChat and opencode MuseChat input restored to text+image; llama-swap restarted.",
-        "Next: after compaction, smoke Muse server with mmproj (vision projector load) on new baseline; verify image input and GTT; then measure DFlash2 draft n_max7 vs15/no-draft, pp/tg config; compare Gemma MTP/no-draft and np scaling."
+        "Vision smoke PASS on rebased baseline 2026-12-19 (run.py server, reps1 np1 pp512/tg32, q8_0/q8_0, env GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1, Q4 mmproj + DFlash2 n_max7): ctx32768 healthy/rc0, decode 3.53 t/s wall (per-stream 7.998 t/s), prompt83.21, acceptance0.35 (21/60), GTT peak19363MiB; ctx131072 healthy/rc0 and fits, decode3.52 t/s wall, acceptance0.35, GTT peak20084MiB (~2.8GiB headroom). Logs confirm loaded multimodal model, no unknown projector type. Image path llama-mtmd-cli --jinja (no --jinja aborts custom template): n_chunks1, image encoded 3072ms with --image-max-tokens 4096, described red circle/blue square/green rectangle/HELLO 42; log /tmp/opencode/smoke/muse-vision-mtmd-jinja.log. IMAGE_MAX_TOKENS=4096 added to wrapper+MuseChat.",
+        "Next: measure DFlash2 draft n_max7 vs15/no-draft, vision latency and draft acceptance; optional open PR #35154 hybrid KV only if pursuing deeper context; then broader Muse/Gemma orchestration."
       ],
       "refs": [
-        "bench/HANDOFF.md"
+        "bench/HANDOFF.md",
+        "bench/results/"
       ]
     },
     {
