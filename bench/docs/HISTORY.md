@@ -2434,3 +2434,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   enable native q8_0-q5_1 pair afterwards (expected easy). Checklist restored
   to active `nanbeige-gqa6-decode-attn`; `native-q5-1-fa-vec` high backlog next
   after iter28. HANDOFF compaction block updated for iter28 plan.
+
+## 2026-12-19 15:25 — iter28 plan ready: GQA-grouped q8_0/q8_0 decode attention
+
+- Planner wrote `bench/results/TUNING-PLAN-iter28.md`: default-off RDNA3.5
+  host gate `GGML_CUDA_FA_GQA_VEC=0/1` in `fattn.cu`, new generic GQA-grouped
+  decode vector kernel specialization (one new TU) for D128 Q8_0/Q8_0: one
+  block per KV head group ≤8 query heads, stages raw q8_0 K/V tile once in LDS,
+  preserves each head's exact baseline fattn-vec arithmetic; no existing kernel
+  bodies edited; ineligible shapes fallback exact baseline.
+- Stage-0 FLASH_ATTN_EXT GQA6 Q=1 q8_0/q8_0 kv=16384/65536, both >=1.08x
+  interleaved, GQA4/GQA8 dispatch-invariant controls, F16 drift control.
+  Numeric floor classified as same-binary control floor (per-head arithmetic
+  preserved). KLD --ub1 ctx4096 + prefill guard + 12K PPL, then e2e tg128
+  d0/16K/64K/128K and trace. Prior art checked (#31234 already baseline,
+  #35041 Q=1 unchanged, Metal/CPU/OpenCL GQA vec precedent; no HIP vec GQA
+  implementation). Implementer next: fresh `$BENCH_SRC/llama-iter28` from
+  `98ab422e0`, Tier0 ancestry/build/off-path static checks; tester GPU only.
+  Native q5_1 pair remains next immediately after iter28.

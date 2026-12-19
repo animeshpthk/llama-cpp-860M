@@ -414,9 +414,9 @@
       "area": "nanbeige-decode",
       "title": "Nanbeige GQA6 q8_0 decode attention: GQA-sharing / tile path",
       "notes": [
-        "OWNER ORDER 2026-12-19: optimize q8_0/q8_0 GQA6 decode attention FIRST; then enable native q8_0-q5_1 pair afterwards ('pretty easy to enable').",
-        "Diagnostic 2026-12-19 (NANBEIGE-DECODE-KV-2026-12-19.md): q8_0/q8_0 d0 15.21 t/s is at memory roof (loop=2 active weights ~5.81GB/tok; Q6_K/Q8_0 matvec 94.8/94.4GB/s vs 94/102GB/s roofs). 16K 7.39 t/s: flash_attn_ext_vec<128,1,Q8_0,Q8_0> 63.92 ms/tok = 49.4% of 129.38ms, ~4x 1.57GB single-read KV floor; likely GQA6 reread across query heads. 64K 1.75 t/s.",
-        "Next action: iter28 planner prior-art + generic Stage-0 probe for D128 GQA6 Q8_0 decode attention (Q=1 kv=16384/65536; no model constants); floor classification required; target ~12 t/s 16K / ~8 t/s 64K. Native q5_1 pair follows separately."
+        "OWNER ORDER 2026-12-19: optimize q8_0/q8_0 GQA6 decode attention FIRST; native q8_0-q5_1 pair afterwards.",
+        "Diagnostic 2026-12-19 (NANBEIGE-DECODE-KV-2026-12-19.md): q8_0/q8_0 d0 15.21 t/s is at memory roof (loop=2 active weights ~5.81GB/tok; Q6_K/Q8_0 matvec 94.8/94.4GB/s vs 94/102GB/s roofs). 16K 7.39 t/s: flash_attn_ext_vec<128,1,Q8_0,Q8_0> 63.92 ms/tok = 49.4% of 129.38ms, ~4x 1.57GB single-read KV floor; 64K 1.75 t/s.",
+        "iter28 plan written: bench/results/TUNING-PLAN-iter28.md — default-off RDNA3.5 host gate GGML_CUDA_FA_GQA_VEC in fattn.cu; new generic GQA-grouped vec kernel D128 Q8_0/Q8_0 (new TU, preserve per-head arithmetic exactly), Stage-0 FLASH_ATTN_EXT GQA6 Q=1 kv=16384/65536 both >=1.08x, exact-control numeric floor, KLD/PPL/e2e/trace. Next: implementer worktree $BENCH_SRC/llama-iter28 from 98ab422e0; q5_1 pair remains next after iter28."
       ],
       "refs": [
         "bench/results/NANBEIGE-DECODE-KV-2026-12-19.md",

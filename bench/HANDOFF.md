@@ -1,6 +1,6 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 14:05 IST**.
+Updated **2026-12-19 15:25 IST**.
 
 ## Live state
 
@@ -145,7 +145,7 @@ Updated **2026-12-19 14:05 IST**.
   `tester` subagent touches the GPU via `bench/run.py`; never mention upstream
   PR/issue numbers in commit messages (docs only).
 
-## Compaction block — 2026-12-19 14:05 IST — decode diagnostic done; next GQA6 q8 decode attention
+## Compaction block — 2026-12-19 15:25 IST — iter28 plan ready; implement GQA6 q8 decode attention
 
 - **Current truth:** baseline `98ab422e0`; iter26/iter27 rejected and cleaned;
   Nanbeige decode KV diagnostic complete
@@ -167,7 +167,8 @@ Updated **2026-12-19 14:05 IST**.
     93.45ms (q5_1 68.94 + q8_0 24.51) + F16/F16 vec attention 410.57ms (72.2%)
     = 4.39x slower; 64K 0.38 vs 1.75 t/s (4.6x). Immediate mitigation: switch
     production KV to q8_0/q8_0 (+0.14GiB GTT 16K / +0.9GiB 64K). Native q5_1
-    FA pair is medium backlog (`native-q5-1-fa-vec`), only ~17% KV bytes gain.
+    FA pair is high backlog after iter28 (`native-q5-1-fa-vec`), owner expects
+    easy enable; keeps trained mixed-KV memory savings.
   - F16/F16 d16K 4.09 t/s (flash_attn_tile 181ms/tok) — not a solution.
 - **Owner order update (2026-12-19): q8_0/q8_0 GQA6 decode attention FIRST,
   native q8_0-q5_1 pair afterwards.** Mixed KV remains the intended production
@@ -175,39 +176,42 @@ Updated **2026-12-19 14:05 IST**.
   Gemma/Qwen). Native q5_1 pair is queued high immediately after iter28 and
   expected easy (generic code exists, default quant list excludes pair).
 - **Next task (iter28): `nanbeige-gqa6-decode-attn` (active/high).**
-  Planner should write `bench/results/TUNING-PLAN-iter28.md`:
-  - Prior art first (upstream PRs/issues, strix, merged history, verify
-    ancestry in baseline worktree) for GQA decode attention on RDNA3.5,
-    existing compiled kernels/config rows (`flash_attn_ext_vec<128,1,Q8_0,Q8_0>`,
-    `flash_attn_tile`, `GGML_CUDA_FA_TILE_DECODE` and its exact selection
-    order/short-circuit), GQA-sharing vector/tile/MMA mechanisms.
-  - Generic host-only or compile-time mechanism, no model/layer constants;
-    default off/unchanged off path with zero codegen/symbol diffs for device
-    kernels if host-only, or explicit build-option rationale if new compiled
-    variants needed; prior art may justify reuse before new kernel.
-  - Stage-0 decisive decode-attention ops: FLASH_ATTN_EXT D128 GQA6 Q=1
-    q8_0/q8_0 KV at kv=16384 and 65536 (e.g. hsk=128,hsv=128,nh=8,
-    nr23=[6,1],kv=...,nb=1; verify exact existing fixture/filter), current
-    gate0 `flash_attn_ext_vec<128,1,Q8_0,Q8_0>` 63.92ms/tok at16K vs ~17ms
-    traffic floor; include GQA4/GQA8 and q8_0/q8_0 controls for dispatch
-    invariance/no regression; pre-registered stop bar.
-  - Numeric gate: classify explicitly (same per-head arithmetic/bit-exact
-    control floor if only scheduling/sharing changes; re-association floor only
-    if mathematically exact reduction order changes; approximate work reduction
-    rejected). Exact KLD/PPL shapes exercising decode + full-vocab gate.
-  - If Stage-0 passes: fixed KV q8_0/q8_0 KLD/PPL, decode guard, e2e tg128
-    d0/16K/64K/128K (expect d0 unchanged; 16K toward ~12 t/s; 64K toward ~8),
-    trace mechanism (vec attention ms drop; matvec unchanged at roof; no new
-    spills/scratch/fallback).
-  - Do not bundle native q5_1 FA, Groot or Inkling into iter28; prefill
-    unchanged. On accept, then immediate next task native q8_0-q5_1 pair.
+  **iter28 plan written** `bench/results/TUNING-PLAN-iter28.md`:
+  - Mechanism: default-off RDNA3.5 host gate `GGML_CUDA_FA_GQA_VEC=0/1` in
+    `fattn.cu`; new generic GQA-grouped decode vector kernel specialization
+    (new TU) for D128 Q8_0/Q8_0, one block per KV head group ≤8 heads, staging
+    raw q8_0 K/V tile once in LDS and running each head's exact baseline
+    `fattn-vec` arithmetic (same q8_1 Q quant, same KQ dot/int8 reduction,
+    same V dequant/accum order, 128-row chunks, grid.y, combine). No existing
+    device kernel bodies edited; ineligible shapes fallback exact baseline.
+  - Stage-0: FLASH_ATTN_EXT D128 GQA6 Q=1 q8_0/q8_0 kv=16384 and kv=65536;
+    gate 1 >=1.08x faster on both in both interleaved directions (paired CI
+    rule) with GQA4/GQA8 tile dispatch-invariant and F16 GQA6 drift <=1%.
+    Interleaved tags must be unique (`i28-s0-16k-r${i}-g${g}`).
+  - Numeric floor: same-binary control floor (mean KLD~0, max <=~4.3e-5,
+    top-p100%, identical PPL) because per-head arithmetic preserved; not
+    re-association floor. KLD `--ub 1 --ctx 4096` + prefill512 guard + decode
+    12K PPL; hard reject on drift.
+  - If pass: e2e tg128 d0/16K/64K/128K order-reversed same-binary; d0/prefill
+    non-regression, 16K/64K >=+2% paired; trace mechanism (vec attention drop,
+    matvec unchanged); Tier5 patch/manifest/docs after accept.
+  - Next: implementer creates fresh worktree `$BENCH_SRC/llama-iter28`
+    (`/var/home/fine/llama-swap/bench/direct/src/llama-iter28`, branch
+    `iter28-fa-vec-gqa-decode`) from `98ab422e0`, runs Tier0 ancestry checks
+    (planner shell denied: verify #31234 true, #32741 false/patches present,
+    #35041 absent), build `/tmp/opencode/iter28-build`, static/off-path
+    codegen contract (172 existing objects unchanged + 1 new TU; new kernel
+    0 spills/0 private), then reviewer; tester only runs GPU. Do not bundle
+    native q5_1 pair/Groot/Inkling into iter28; native q5_1 pair immediately
+    after accept or fail.
 - **After iter28 (ranked):** Groot BF16 decode trace
   (`groot-bf16-kv-decode-trace`, high); Inkling indexed-bias D128 attention
   spill (`inkling-attn-indexed-spill`, high); Inkling NVFP4 MoE
   (`inkling-nvfp4-moe`, high); then D256 spills, Q4_0 etc.
-- **Artifacts:** `NANBEIGE-DECODE-KV-2026-12-19.md`; raw `diag-nanbeige-*`;
-  scratch `/tmp/opencode/diag-tester/`; `TUNING-PLAN/VERDICT/EVIDENCE-iter27`
-  and iter26; `MODEL-ISA-AUDIT-2026-12-19.md`; raw `phase2-*`, `i27-*`,
+- **Artifacts:** `TUNING-PLAN-iter28.md`; `NANBEIGE-DECODE-KV-2026-12-19.md`;
+  raw `diag-nanbeige-*`; scratch `/tmp/opencode/diag-tester/`;
+  `TUNING-PLAN/VERDICT/EVIDENCE-iter27` and iter26;
+  `MODEL-ISA-AUDIT-2026-12-19.md`; raw `phase2-*`, `i27-*`,
   `/tmp/opencode/iter27.diff`. `run.py` supports `--ctk/--ctv`;
   `trace_bins.py --no-bins` and `--marker k_bin_bcast --decode --steps 128`.
 
