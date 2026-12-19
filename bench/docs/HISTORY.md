@@ -2340,3 +2340,15 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `q4-mulmat-ubatch` to medium backlog, tightened notes/actions on serving,
   cache-policy, release, and gate-on KLD items. Active list is now one task:
   Nanbeige Q6_K forced-MMQ threshold probe at ub512.
+
+
+## 2026-12-19 12:30 — HANDOFF refreshed for compaction; next task iter27 Q6_K
+
+- Rewrote HANDOFF live state/compaction block to match current truth after iter26
+  rejection and checklist atomization: baseline 98ab422e0, only active item
+  `nanbeige-q6k-mmq-ub512`, audit outcome and atomic backlog, NVFP4/dequant
+  conclusions, attention ceiling/floor strategy, and iter27 planner contract.
+- Next task: Nanbeige Q6_K forced-MMQ threshold probe at ub512
+  (`bench/results/TUNING-PLAN-iter27.md`), with prior art first, generic
+  host-only default-off env gate, Stage-0 MUL_MAT shapes, and explicit numeric
+  floor classification (MMQ q8_1 vs dequant+hipBLAS is not merely re-association).
