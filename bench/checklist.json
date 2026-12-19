@@ -339,33 +339,18 @@
       ]
     },
     {
-      "id": "muse-profile-depth",
-      "status": "ongoing",
-      "priority": "high",
-      "area": "muse-profile",
-      "title": "Muse runtime profile: depth sweep 0/64K/256K/384K",
-      "notes": [
-        "After ISA audit (bench/results/MUSE-ISA-2026-12-19.md): profile baseline MuseChat depth 0/64K/256K/384K with text-only/no-draft controls; measure prefill q8_0->F16 conversion vs D128 WMMA spill/time (13 global vs 39 SWA) and decode tile attention vs global KV growth; decode quantize_q8_1/MMVQ launch share.",
-        "Candidates from ISA (MUSE-ISA-2026-12-19.md): (1) prefill attention conversion + WMMA <128,128,8,8> 72 VGPR/19 SGPR spills vs direct q8_0 tile or smaller ncols1; no source change until real trace/e2e share is material. (2) Decode Q4_K MMVQ clean 25 VGPR/0 spills; FQ gate declines Muse ne10 6656/19968 or wo rows>2048; standard quantize_q8_1+MMVQ path is memory-bound.",
-        "GPU via tester/run.py only; no build/CPU-heavy jobs during arms. If a candidate lever clears real trace/e2e + Stage-0 + exact KLD/PPL, hand to planner/reviewer; otherwise record no-lever verdict."
-      ],
-      "refs": [
-        "bench/results/MUSE-ISA-2026-12-19.md",
-        "bench/results/CAPACITY-ROLES-2026-12-19.md",
-        "bench/results/FIT-MUSE-2026-12-19.md",
-        "bench/results/DRAFT-BENEFIT-2026-12-19.md"
-      ]
-    },
-    {
       "id": "muse-profile-dflash",
       "status": "backlog",
       "priority": "high",
       "area": "muse-profile",
       "title": "Muse runtime profile: DFlash pipeline breakdown",
       "notes": [
-        "Profile draft-block decode vs target verify vs feature injection vs DFlash2 lattice readback at shallow and 384K; pursue cache/pipeline changes only if material."
+        "Depth profile baseline (MUSE-PROFILE-2026-12-19.md): decode d0/d16K/d64K 5.34/5.25/5.00 t/s log; matvec 179.4 ms/tok flat (98.2→91.3%, ~83 GB/s on 14.92 GB/tok), flash tile 0.73→4.86→14.37 ms/tok (0.4→2.6→7.3%; global 13 layers 3.12→12.63 ms/tok, SWA 1.6 flat), quantize_q8_1 0.39 ms/tok (0.2%).",
+        "Profile DFlash2 pipeline at shallow and 384K via tester/run.py: draft-block decode vs target verify vs feature injection vs DFlash2 lattice readback/host sync, plus cache/slot restore behavior; only pursue cache/pipeline change if material against Stage-0 + real trace/e2e + KLD."
       ],
       "refs": [
+        "bench/results/MUSE-ISA-2026-12-19.md",
+        "bench/results/MUSE-PROFILE-2026-12-19.md",
         "bench/HANDOFF.md"
       ]
     },
@@ -408,6 +393,21 @@
       ],
       "refs": [
         "bench/HANDOFF.md"
+      ]
+    },
+    {
+      "id": "muse-prefill-attn-plan",
+      "status": "ongoing",
+      "priority": "high",
+      "area": "muse-prefill",
+      "title": "Muse prefill attention: plan probe for WMMA spill / direct q8_0 tile",
+      "notes": [
+        "MUSE-PROFILE 2026-12-19: timed prefill batch 20.23/22.68/29.48 s at d0/16K/64K; flash_attn_ext_f16<128,128,8,8> 3.5/14.1/33.7% (projected ~65/74% at256/384K), global13 linear, SWA flat0.95s; q8_0->F16 conversion only0.22%; MMQ flat ~18.1s (89.8→61.4%).",
+        "ISA audit: selected WMMA kernel 256 VGPR/72 VGPR+19 SGPR spills/292B private/166 scratch; direct q8_0 tile<128,128,8,8> spill-free (216 VGPR/0 spills/33.8KB LDS) but dispatcher rejects at Q*GQA>64; smaller ncols1 variants spill less. Needs planner prior-art first, then Stage-0 at deep+shallow shapes, real trace/e2e, exact KLD/PPL before patch."
+      ],
+      "refs": [
+        "bench/results/MUSE-PROFILE-2026-12-19.md",
+        "bench/results/MUSE-ISA-2026-12-19.md"
       ]
     }
   ]

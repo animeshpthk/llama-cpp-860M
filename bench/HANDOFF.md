@@ -1,11 +1,11 @@
 # HANDOFF — current state
 
-Updated **2026-12-19 22:05 IST** after Muse ISA audit (compaction-ready).
+Updated **2026-12-19 23:07 IST** after Muse ISA/depth profile (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through `45349a505`; Muse ISA audit docs commit on
-  top (pushed same session). Clean except untracked stale
+- **Repo:** `main` pushed through `e41732355`; Muse depth profile docs commit
+  on top (pushed same session). Clean except untracked stale
   `bench/results/TUNING-PLAN-iter23.md` and stray `master.pid`. Local
   `upstream/master` is **`075e6c75d9`** (fetched 2026-12-19).
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
@@ -89,6 +89,39 @@ Updated **2026-12-19 22:05 IST** after Muse ISA audit (compaction-ready).
     quantize/launch only if trace shows share; Stage-0 alone not sufficient,
     exact KLD/PPL + real trace/e2e required. No source change. Checklist
     `muse-isa-*` removed; next active `muse-profile-depth` (high/ongoing).
+- **Muse Glimmer 1.5 depth profile COMPLETE (measured d0/16K/64K; d256/384
+  projections):** `bench/results/MUSE-PROFILE-2026-12-19.md`; raw runs
+  `$BENCH_ROOT/results/runs/muse-prof-{explore-d0,d0,d16k,d64k,tg-d0,tg-d16k,
+  tg-d64k}/`, host logs `/tmp/opencode/muse-prof-*.log`. r3 gpu-first, q8_0
+  KV, ub512, batch2048; marker `softcap_f32` once per batch/token.
+  - Prefill trace-log `pp2048`: **101.08±0.73 t/s d0 → 90.13±0.01 d16K →
+    69.33±0.13 d64K**; timed batch 20,226→22,676→29,484 ms: `mul_mat_q<Q4_K,
+    128>` 18.15/18.10/18.11 s (89.8→79.8→61.4%), `flash_attn_ext_f16<
+    128,128,8,8>` 0.714/3.186/9.938 s (3.5→14.1→33.7%), q8_0→F16 dequant
+    4.0/21.9/66.2 ms (0.02→0.22%), other ~1.37 s flat. In flash: SWA 39 layers
+    156 calls/batch flat ~0.95 s (16K 943.8 ms / 64K 946.5 ms); global 13
+    layers 52 calls/batch 43.12→172.92 ms/call = **2.24→8.99 s/batch**
+    (4.01× for 4× depth). Conversion is small; WMMA global attention drives
+    depth. Linear fit ≥16K: flash_ms≈935.5+0.13737*depth → projected 256K
+    batch ~56.5 s/~36.3 t/s, 384K ~74.5 s/~27.5 t/s; flash share ~65/~74%.
+    (256K/384K not measured: fill ~85/~156 min; do not quote as measured.)
+  - Decode trace-log `tg128`: **5.34±0.03 t/s d0 → 5.25±0.01 d16K → 5.00±0.00
+    d64K**; kernel 182.55→186.87→196.46 ms/tok. `mul_mat_vec_q<Q4_K,1>` flat
+    **179.4 ms/tok** (98.2→96.0→91.3%; fused gate/up `<...,true,...>` 52
+    calls/tok 1,777.9µs =92.45ms; other `<...,false,...>` 313 calls/tok
+    277.8µs =86.94ms); active bytes 14.9167 GB/tok ⇒ **83.2 GB/s** effective
+    (bandwidth-bound). FQ wide kernel absent; `quantize_q8_1<float>` 105
+    calls/tok×3.69µs = **0.388 ms/tok (0.2%)**; other ~2.69 ms. Tile
+    `flash_attn_tile<128,128,1,8,Q8_0,Q8_0>` 0.73/4.86/14.37 ms/tok
+    (0.4→2.6→7.3% of kernel); SWA 39 calls flat 1.60 ms/tok, global 13 calls
+    0.240→0.971 ms/call =3.12→12.63 ms/tok (linear 4.04×). Projected no-draft
+    wall ~4.2 t/s at256K, ~3.8 t/s at384K (projection).
+  - Verdict: shallow prefill = Q4_K MMQ; deep prefill = global prefill
+    attention WMMA (ISA 72+19 spills), conversion/decode-quantize below 0.3%
+    each; decode is matvec-bandwidth-bound through64K. Next high backlog
+    `muse-prefill-attn-plan` (planner/prior art + deep/shallow Stage-0 +
+    trace/e2e + exact KLD/PPL) and `muse-profile-dflash`. No source/config
+    change.
 
 ## Model-catalogue direction (owner, 2026-12-19)
 
@@ -285,10 +318,11 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `muse-profile-depth` (high) — runtime depth sweep
-  0/64K/256K/384K on MuseChat baseline after ISA audit; measure prefill
-  q8_0→F16 conversion vs D128 WMMA spill/time (global vs SWA), decode tile vs
-  global KV growth, and quantize_q8_1/MMVQ launch share.
+- **Active/ongoing:** `muse-prefill-attn-plan` (high) — next work item:
+  planner/prior-art for Muse prefill global WMMA spills vs spill-free direct
+  q8_0 tile; measured only-material depth lever (33.7% of prefill at d64K,
+  ~65/74% projected at256/384K), with deep+shallow Stage-0 + trace/e2e +
+  exact KLD/PPL gates. No GPU job active now.
 - **Backlog high:** `muse-profile-dflash` (DFlash pipeline breakdown: draft
   decode vs target verify vs feature injection vs DFlash2 lattice readback).
 - **Backlog medium:** `qwen-config-smoke` (QwenChat183552/QwenVision98304),
@@ -309,6 +343,21 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Muse Glimmer depth profile** (`MUSE-PROFILE-2026-12-19.md`, r3 gpu-first,
+  q8_0 KV, ub512/batch2048, marker softcap_f32): prefill pp2048 101.08→90.13→
+  69.33 t/s at d0/16K/64K; timed batch 20.23→22.68→29.48 s; `mul_mat_q<Q4_K,
+  128>` flat 18.1 s (89.8→79.8→61.4%); `flash_attn_ext_f16<128,128,8,8>`
+  0.714→3.186→9.938 s (3.5→14.1→33.7%); q8_0→F16 dequant 4.0→21.9→66.2 ms
+  (≤0.22%). SWA 39 layers flat ~0.95 s/batch; global 13 layers 43.12→172.92
+  ms/call (2.24→8.99 s/batch, linear); d256/384 projected batch ~56.5/74.5 s
+  (~36/27.5 t/s; ~65/74% flash), not measured (~85/156 min fill). Decode
+  tg128 5.34→5.25→5.00 t/s at d0/16K/64K; kernel 182.6→186.9→196.5 ms/tok;
+  matvec flat179.4 ms/tok (98.2→91.3%; 14.9167 GB active/tok=83.2 GB/s;
+  fused gate/up 52 calls 1,778 µs, other313 calls278 µs); `quantize_q8_1`
+  0.388 ms/tok (0.2%), no FQ wide kernel; tile 0.73→4.86→14.37 ms/tok
+  (SWA flat1.60, global13 calls3.12→12.63 ms/tok). Decode matvec-bandwidth
+  bound; prefill depth lever is global WMMA prefill attention (ISA spills),
+  not conversion.
 - **Muse Glimmer ISA audit** (`MUSE-ISA-2026-12-19.md`, CPU-only 2026-12-19):
   GGUF has 418 Q4_K tensors + 313 F32, **no Q6_K**; 39 SWA-2048 + 13 global
   D128 GQA16 layers. Q4_K prefill MMQ `<Q4_K,128,false,...>` is spill-free
@@ -324,8 +373,8 @@ a llama-swap-routed catalogue:
   384 MiB F16 write + ~204 MiB q8 read per ubatch (13 layers ≈5.2 GB write /
   ~2.8 GB read). Direct q8_0 tile `<128,128,8,8,Q8_0,Q8_0>` is spill-free
   (216/41, 33,792 B LDS) but dispatch declines at `Q*GQA>64`. No cache
-  modifiers in inspected kernels. Next `muse-profile-depth` measures runtime
-  share; no source change/GPU run in ISA stage.
+  modifiers in inspected kernels. Runtime shares measured in
+  `MUSE-PROFILE-2026-12-19.md`; no source change/GPU run in ISA stage.
 - **Nanbeige decode diagnostic** (`NANBEIGE-DECODE-KV-2026-12-19.md`): 22
   physical blocks looped ×2 => ~5.81GB active weights/token despite 3.72GB file;
   d0 q8_0/q8_0 15.21 t/s = 63.80 ms/tok, Q6_K matvec 50.89ms=94.8GB/s and
@@ -390,16 +439,20 @@ a llama-swap-routed catalogue:
    private, 166 scratch); direct q8_0 tile/direct variants are compiled but
    declined by `Q*GQA>64`. No matmul/cache-hint lever; candidates ranked in
    result doc. No GPU run, no source/patch change.
-3. **Next focus — `muse-profile-depth` (high, active/ongoing; GPU via
-   tester/run.py only):** profile Muse at depth 0/64K/256K/384K (shallow/deep,
-   global-vs-SWA attention vs matmul/KV read) on current Q4_K_XL baseline;
-   measure prefill q8_0→F16 conversion + WMMA spill/time, decode tile vs
-   global KV growth, and quantize_q8_1/MMVQ launch share. Only pursue a
-   generic exact candidate if real trace/e2e + Stage-0 + KLD/PPL clear; if
-   structural, stop kernel spend and keep Muse at 128–256K typical / 384K for
-   long tasks with KV-slot restore + Qwen routing. Do not use scratch one-off
-   benchmark scripts. Then `muse-profile-dflash` for draft decode/verify/
-   feature-injection/lattice breakdown.
+3. **Muse depth profile DONE (measured d0/16K/64K, 2026-12-19):**
+   `bench/results/MUSE-PROFILE-2026-12-19.md`; raw runs
+   `$BENCH_ROOT/results/runs/muse-prof-*`. Prefill pp2048 101.08/90.13/69.33
+   t/s at d0/16K/64K; timed batch 20.23/22.68/29.48 s; MMQ flat18.1 s
+   (89.8→61.4%); flash WMMA 0.71/3.19/9.94 s (3.5→14.1→33.7%), SWA flat
+   0.95 s, global 13 layers linear; dequant only ≤0.22%. Decode tg128
+   5.34/5.25/5.00 t/s; matvec flat179.4 ms/tok (98.2→91.3%; 83.2 GB/s on
+   14.92 GB/tok); tile attention 0.73/4.86/14.37 ms/tok; quantize0.2%.
+   d256/d384 projected ~36.3/27.5 t/s prefill (~65/74% flash) and no-draft
+   decode ~4.2/3.8 t/s (not measured; ~85/156 min fill). Only material
+   prefill depth lever is global WMMA attention (ISA spills); conversion and
+   FQ are sub-0.3%. Active next: `muse-prefill-attn-plan` (planner/prior
+   art then deep/shallow Stage-0 + trace/e2e + exact KLD/PPL); backlog high:
+   `muse-profile-dflash`. No source/config change.
 4. **Pending ops smokes (small, after/alongside focus):** QwenChat new
    `CTX=183552` sysfs load smoke; QwenVision `CTX=98304`/UB256 smoke; Muse
    image request at `CTX=393216` (Q4 mmproj + DFlash15 +
@@ -433,10 +486,11 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-8. **Key artifacts:** `bench/results/{MUSE-ISA,CAPACITY-ROLES,FIT-MUSE,
-   FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
-   `bench/server_prompts.json`, raw runs `$BENCH_ROOT/results/runs/{smoke-*,
-   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
+8. **Key artifacts:** `bench/results/{MUSE-PROFILE,MUSE-ISA,CAPACITY-ROLES,
+   FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,GEMMA4-NP2-CONTEXT}-
+   2026-12-19.md`, `bench/server_prompts.json`, raw runs
+   `$BENCH_ROOT/results/runs/{muse-prof-*,smoke-*,baseline075e-*,gemma-*,
+   muse-*,muse-fit-*,fit-*}`, scratch
    `/tmp/opencode/{draft-benefit,fit-probe,muse-fit,smoke,muse-isa-audit}`;
    backups under `/tmp/opencode/*.before-20261219*`.
 

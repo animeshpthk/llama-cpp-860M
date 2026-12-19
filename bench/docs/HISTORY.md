@@ -2825,3 +2825,43 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Checklist updated: removed `muse-isa-matmul`, `muse-isa-attention`,
   `muse-isa-verdict`; promoted `muse-profile-depth` to ongoing/high with ISA
   candidates; kept `muse-profile-dflash` backlog high. HANDOFF refreshed.
+
+
+## 2026-12-19 23:07 — Muse depth profile (measured d0/16K/64K; d256/384 projected)
+
+- Tester-only GPU profile through `bench/run.py p`, baseline build13526 /
+  source `d830ee1d3`, gpu-first, q8_0/q8_0 KV, ub512/batch2048, `-r 3`,
+  `GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1`, marker `softcap_f32` (observed once
+  per 2048-token batch / decode token; `--tokens 2048` labels fill chunks).
+  Runs: `muse-prof-explore-d0` (r1 inventory 55.6s), `muse-prof-d0` (99s),
+  `muse-prof-d16k` (277s), `muse-prof-d64k` (924s, --allow-deep-trace),
+  `muse-prof-tg-d0` (97s), `muse-prof-tg-d16k` (270s), `muse-prof-tg-d64k`
+  (901s, --allow-deep-trace). Doc `bench/results/MUSE-PROFILE-2026-12-19.md`;
+  raw runs under `$BENCH_ROOT/results/runs/muse-prof-*`. No source/config
+  change; no GPU job active after.
+- Prefill pp2048 trace-log: **101.08±0.73 t/s d0, 90.13±0.01 d16K, 69.33±0.13
+  d64K**; timed batch 20,226.3 / 22,676.3 / 29,483.9 ms. `mul_mat_q<Q4_K,
+  128,false>` flat 18,154/18,097/18,108 ms (89.8/79.8/61.4%);
+  `flash_attn_ext_f16<128,128,8,8,F16>` 713.6/3,186.2/9,938.4 ms
+  (3.5/14.1/33.7%); q8_0→F16 dequant 4.01/21.94/66.19 ms (0.02/0.10/0.22%).
+  SWA 39 layers flat ~0.95 s/batch; global 13 layers 43.12→172.92 ms/call
+  (2.24→8.99 s/batch, 4.01× for 4× context). Projection from measured linear
+  global slope ≥16K: flash≈935.5+0.13737*depth ms per batch, giving ~36.3 t/s
+  at256K and ~27.5 t/s at384K (~65/74% flash) — not measured (depth fills
+  ~85/156 min). Conversion is sub-0.3%; ISA conversion concern is second-order
+  vs spilled WMMA global-attention compute.
+- Decode tg128 trace-log: **5.34±0.03 t/s d0, 5.25±0.01 d16K, 5.00±0.00
+  d64K**; kernel 182.55/186.87/196.46 ms/tok. `mul_mat_vec_q<Q4_K,1>` flat
+  179.4 ms/tok (98.2/96.0/91.3%; fused gate/up `has_fusion=true` 52 calls/tok
+  1,777.9µs =92.45 ms; other 313 calls/tok 277.8µs =86.94 ms); active bytes
+  14.9167 GB/tok ⇒ 83.2 GB/s effective (memory roof; no FQ wide kernel,
+  `quantize_q8_1` 0.388 ms/tok=0.2%). Tile `flash_attn_tile<128,128,1,8,
+  Q8_0,Q8_0>` 0.731/4.857/14.374 ms/tok (0.4/2.6/7.3%; SWA 39 calls flat
+  ~1.60 ms/tok, global13 calls 3.12→12.63 ms/tok). Projected no-draft wall
+  decode ~4.2 t/s at256K, ~3.8 t/s at384K (projection).
+- Verdict: shallow prefill Q4_K MMQ-bound, deep prefill global WMMA attention
+  bound; decode Q4_K matvec bandwidth-bound through64K; conversion/FQ/quantize
+  overheads sub-0.3%. Checklist: removed `muse-profile-depth`, added
+  `muse-prefill-attn-plan` (ongoing/high; planner/prior-art for WMMA spill
+  vs direct q8_0 tile, deep+shallow Stage-0, trace/e2e, exact KLD/PPL), kept
+  `muse-profile-dflash` high backlog. HANDOFF updated.
