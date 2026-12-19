@@ -2475,3 +2475,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   maybe faster but likely below Qwen4 overall); Mistral5 Nano 95B-A7B ~50GB
   not feasible on22GiB GTT/30GiB host even with NVMe streaming; Inkling
   squeezed. HANDOFF refreshed; no GPU work running.
+
+## 2026-12-19 18:50 — HANDOFF refreshed for compaction
+
+- Rewrote HANDOFF to current truth: repo pushed through 69e287b1f, baseline
+  source/worktree vs build path correction, no active GPU/code iteration,
+  atomized checklist state (Cascade waiting-external, Muse high backlog,
+  Inkling backlog, q5_1/Groot parked), catalogue direction (Muse master
+  candidate/GGUF absent, Gemma A4B swarm, Qwen4 fast, Cascade watch, Mistral5
+  Nano impractical, Nanbeige/Groot likely deleted).
+- Preserved measured truth (Nanbeige d0 memory roof, q8/q5_1 fallback, iter26/
+  27/28 rejections including Tier4 e2e reversal lesson), artifacts/raw paths,
+  trees, and traps including Stage-0-not-sufficient and op case regex/literal
+  constraints. Next moves: bounded Muse/Gemma bring-up when files available;
+  no Nanbeige work; Cascade only when GGUF exists.
