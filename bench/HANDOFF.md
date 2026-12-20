@@ -1,38 +1,50 @@
 # HANDOFF — current state
 
-Updated **2026-12-20** after enabling CAP_PERFMON and closing the debugfs/VM
-question. **Task in focus (owner directive 2026-12-20): PMU DRAM read/write
-byte profiling.**
+Updated **2026-12-20** after completing the PMU DRAM read/write byte profile
+(24 tester runs, result doc `bench/results/PMU-DRAM-PROFILE-2026-12-20.md`).
 
-## Task in focus — PMU DRAM byte profiling (2026-12-20)
+## Completed task (2026-12-20) — PMU DRAM byte profiling
 
-- **Checklist:** `pmu-dram-byte-profile` (high, **ongoing/active**).
-  `muse-adaptive-draft-length` is paused to backlog high: its iter34 plan,
-  worktree `llama-iter34`, branch `iter34-muse-adaptive-draft`, state
-  `/tmp/opencode/iter34/state.json` and scoped `reviewer-iter34` remain
-  prepared untouched.
-- **Access:** CAP_PERFMON works via `/home/fine/bin/python3.15-perf`
-  (`cap_perfmon=ep`, `BENCH_PERF_PYTHON` in `.env`/`.env.example`).
-  `bench/tools/dram_counters.py --probe` opened `amd_df` type 11 channel 0
-  (idle 0.5 s count 2,127,466 beats); `amd_umc_0..3` and `amd_l3` PMUs are
-  exposed. `/sys/kernel/debug/dri` is absent even via `run0`, so
-  debugfs/UMR/RGP/shader counters are unavailable; integrated APU means no
-  GPU-passthrough debugfs VM and no DKMS is needed or useful.
-- **Next action:** wire `amd_df` read/write byte sampling into the named
-  measurement flow (optional `run.py` sampling or `dram_counters.py` via the
-  tester) and collect real DRAM read/write bytes and GB/s on current
-  Qwen4/Gemma/Muse decode and prefill against the measured 102–128 GB/s
-  roofline and prior byte-removal claims. PMU counters are diagnostic hardware
-  data, not a standalone speed gate; all GPU runs remain on the tester,
-  `gpu-first`, `MemoryMax=27G`, no busy package/CPU jobs. No GPU job started.
+- **Outcome:** `bench/run.py b/suite --dram read|write [--dram-idle S]` and
+  `--model` are wired (`bench/tools/dram_counters.py` `PmuGroup`, commit
+  `c45dccc75`); all 24 runs on Qwen4, Gemma4-26B and Muse at `pp2048`/`tg128`
+  d0/d16K exited 0 by the tester under `gpu-first`. Checklist item
+  `pmu-dram-byte-profile` removed; result doc
+  `bench/results/PMU-DRAM-PROFILE-2026-12-20.md`; raw runs
+  `$BENCH_ROOT/results/runs/pmu-*`.
+- **Headlines:** prefill is not DRAM-bound (clean timed raw total 30.2–47.5
+  GB/s, net 27.4–43.7; depth lowers t/s without raising bandwidth). Decode
+  net read bytes/token match GGUF active weights within 1.2–2.4 % at d0
+  (Qwen 2.690 GB vs 2.659; Gemma 2.242 vs 2.190; Muse 15.210 vs 14.917);
+  Muse decode runs at 83.3–83.7 GB/s raw read / 81.0 net (~80 % of the
+  102.3 GB/s practical ceiling), Qwen/Gemma lower due host-gap/launch
+  efficiency not DRAM saturation. 16K decode extra read bytes vs d0:
+  Qwen +0.152 GB/tok (5.7 %), Gemma +0.380 GB/tok (14.5 %), Muse +0.124
+  GB/tok (0.8 %) — caps KV/sparse byte-removal gains. Phase cutting is
+  mandatory: whole-process counters include 78–217 GB read load/init,
+  warmup and 704–7143 GB depth fill; whole-process/timed ratio 2.1–11.0×.
+- **Access / limits:** CAP_PERFMON via `/home/fine/bin/python3.15-perf`
+  (`BENCH_PERF_PYTHON` in `.env`/`.env.example`), `dram_counters.py --probe`
+  opens `amd_df` type 11 channel 0; `amd_umc_0..3`/`amd_l3` exposed.
+  `/sys/kernel/debug/dri` is absent even via `run0`, so debugfs/UMR/RGP/shader
+  counters remain unavailable; integrated APU means no GPU-passthrough
+  debugfs VM and no DKMS path. Counters are platform-wide (not GPU/kernel
+  attribution); idle baseline varied 2.0–4.8 GB/s read and 0.7–2.9 GB/s
+  write; raw + net both recorded.
+- **Next:** no active/ongoing checklist item or GPU job. Next queued high
+  `iter14-gemma-recovery-plan`; `muse-adaptive-draft-length` is paused high
+  with iter34 plan/worktree `llama-iter34`/branch
+  `iter34-muse-adaptive-draft`/state `/tmp/opencode/iter34/state.json` and
+  scoped `reviewer-iter34` prepared untouched.
 
 ## Live state
 
-- **Repo:** `main` pushed through this host-stage profiling commit (on top of
-  info-sweep doc/checklist `469aae182` and task-state `8f2b1aed1`; no stale
-  untracked files). Local `upstream/master` was fetched to **`cd2112da8`**
-  (2026-12-20); baseline worktree remains `d830ee1d3` (upstream `075e6c75d9` +
-  6 patches) — no rebase yet.
+- **Repo:** local `main` includes PMU harness commit `c45dccc75` and the
+  PMU closeout commit; **not pushed** (no stale untracked files). Earlier local
+  commits: host-stage profiling, info-sweep doc/checklist, task-state. Local
+  `upstream/master` was fetched to **`cd2112da8`** (2026-12-20); baseline
+  worktree remains `d830ee1d3` (upstream `075e6c75d9` + 6 patches) — no rebase
+  yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -448,11 +460,14 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing (task in focus):** `pmu-dram-byte-profile` (high) — wire
-  `amd_df` read/write byte sampling into measurement flow and profile
-  Qwen4/Gemma/Muse decode+prefill; CAP_PERFMON via
-  `/home/fine/bin/python3.15-perf` (`BENCH_PERF_PYTHON`), probe ok, debugfs
-  `/sys/kernel/debug/dri` absent (no VM/DKMS path). No GPU job started.
+- **Active/ongoing:** none. PMU DRAM byte profile completed 2026-12-20
+  (`PMU-DRAM-PROFILE-2026-12-20.md`); checklist item `pmu-dram-byte-profile`
+  removed; no GPU job active.
+- **Next queued high:** `iter14-gemma-recovery-plan` (focused plan to restore
+  iter14 A1 sparse q8_0 KV tile without Gemma 128K regression; stacks with
+  current `_fq` + `GET_ROWS_RAW` decode and optional unmeasured A2 threshold).
+  `muse-adaptive-draft-length` is paused in high backlog with iter34 plan/
+  worktree/state prepared; choose between these two next, no GPU job started.
 - **Backlog high (paused, prepared):** `muse-adaptive-draft-length` was active
   during 2026-12-20; iter34 plan written
   (`TUNING-PLAN-iter34.md`: default-off generic per-position acceptance-EMA
@@ -492,8 +507,8 @@ a llama-swap-routed catalogue:
 - **Next queued high:** `iter14-gemma-recovery-plan` (focused plan to restore
   iter14 A1 sparse q8_0 KV tile without Gemma 128K regression; stacks with
   current `_fq` + `GET_ROWS_RAW` decode and optional unmeasured A2 threshold).
-  Active/ongoing `pmu-dram-byte-profile`; muse iter34 plan is prepared but
-  paused in backlog high. No GPU job started.
+  No active/ongoing item; muse iter34 plan is prepared but paused in backlog
+  high. No GPU job active.
 - **Backlog high:** none otherwise.
 - **Backlog medium:** `iter20-mask-bounds-stack` (revalidate iter20 exact FA
   mask bounds on current stack + missing guards; prefill stack with
@@ -712,16 +727,19 @@ a llama-swap-routed catalogue:
    `MUL_MAT_ID` token count and debug removed; re-run fired 15,350 prefetch
    calls (18.1% traced kernel time) but untraced tg128@d0 regressed -9.10%
    both directions; no patch, worktree deleted, checklist item removed.
-   **Task in focus (owner directive 2026-12-20): `pmu-dram-byte-profile`
-   (high/ongoing)** — CAP_PERFMON works via
-   `/home/fine/bin/python3.15-perf` (`BENCH_PERF_PYTHON`);
-   `dram_counters.py --probe` opens `amd_df` channel 0 (2,127,466 beats/0.5s);
-   debugfs `/sys/kernel/debug/dri` absent even via run0, so no UMR/RGP/shader
-   counters and no GPU-passthrough debugfs VM/DKMS path on this integrated
-   APU. Next: wire real DRAM read/write byte sampling into measurement flow
-   and profile Qwen4/Gemma/Muse decode+prefill. `muse-adaptive-draft-length`
+   **PMU DRAM byte profile DONE 2026-12-20**
+   (`bench/results/PMU-DRAM-PROFILE-2026-12-20.md`): harness
+   `run.py b/suite --dram read|write --model` at `c45dccc75`; 24 tester runs
+   all exit 0. Prefill 30.2–47.5 GB/s raw total (27.4–43.7 net), not
+   DRAM-bound; decode net read bytes/token matches GGUF active weights within
+   1.2–2.4 % (Qwen 2.690 vs 2.659 GB, Gemma 2.242 vs 2.190, Muse 15.210 vs
+   14.917), Muse decode 83.3–83.7 GB/s raw read / 81.0 net (~80 % practical
+   ceiling); 16K decode KV deltas Qwen +0.152 GB/tok, Gemma +0.380, Muse
+   +0.124; phase cutting mandatory (load/init 78–217 GB read, depth fill
+   704–7143 GB; whole-process/timed 2.1–11.0×). Checklist item removed.
+   `muse-adaptive-draft-length`
    paused to backlog high with iter34 plan/worktree/prepared state intact;
-   next queued high `iter14-gemma-recovery-plan`. Rebased
+   next queued high `iter14-gemma-recovery-plan`. No active GPU job. Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max

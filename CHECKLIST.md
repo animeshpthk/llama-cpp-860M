@@ -11,25 +11,6 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
-## Active
-
-- [ ] **Wire amd_df PMU DRAM bytes into measurements and profile workloads**
-  - **Priority:** `high` · **Area:** `benchmarks` · **ID:** `pmu-dram-byte-profile`
-
-  <details><summary>2 notes · 4 refs</summary>
-
-  **Notes**
-  - CAP_PERFMON is live: `BENCH_PERF_PYTHON=/home/fine/bin/python3.15-perf` (cap_perfmon=ep) opens `amd_df` channel 0 (`dram_counters.py --probe` ok, idle 0.5s count 2,127,466 beats). `/sys/kernel/debug/dri` is absent even via run0 -> no debugfs/UMR/RGP/shader counters; integrated APU, no VM/DKMS path.
-  - Task: add optional `amd_df` read/write byte sampling to the measurement flow (named `run.py` option or `dram_counters.py` wrapper via tester), collect real DRAM read/write bytes and GB/s on Qwen4/Gemma/Muse decode+prefill, compare against roofline/byte claims; counters are diagnostic, not a lone speed gate.
-
-  **Refs**
-  - `bench/docs/PROFILING.md`
-  - `bench/tools/dram_counters.py`
-  - `bench/results/DECODE-BUDGET-2026-12-14.md`
-  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-
-  </details>
-
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**

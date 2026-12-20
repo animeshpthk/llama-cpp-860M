@@ -3230,3 +3230,31 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `BENCH_PERF_PYTHON`, debugfs unavailable). `muse-adaptive-draft-length`
   paused to backlog high with iter34 plan/worktree/state intact; HANDOFF
   updated with the task-in-focus block.
+- PMU DRAM byte profiling implemented and measured 2026-12-20
+  (`PMU-DRAM-PROFILE-2026-12-20.md`; harness commit `c45dccc75`):
+  `tools/dram_counters.py` gained `PmuGroup`/`sample_idle`; `run.py b/suite`
+  gained `--model`, `--dram read|write`, `--dram-idle` (re-execs under
+  `BENCH_PERF_PYTHON` for CAP_PERFMON), cuts `llama-bench --progress` phases
+  with live counter reads, samples 2 s idle before/after, and writes
+  `dram-*.json` (`timed_marker_bounded` excludes teardown). README/METHOD/
+  PROFILING updated. Tester ran 24 sequential commands (Qwen4 IQ4_XS,
+  Gemma4-26B Q4_0/F32, Muse Q4_K_XL; pp2048/tg128 at d0/d16K; read and write
+  separate passes; `-r 2`, q8_0 KV, `MMVQ_FQ=2`/`LLAMA_IDX_K_RAW=1`,
+  `gpu-first`, 2266.8 s total); all exit 0, raw runs `$BENCH_ROOT/results/runs/pmu-*`.
+- PMU results: prefill clean timed raw total 30.2–47.5 GB/s (net 27.4–43.7),
+  well below 102.3 GB/s practical ceiling; depth cuts t/s without raising
+  bandwidth; not DRAM-bound. Decode d0 net read bytes/token match GGUF active
+  weights within 1.2–2.4 % (Qwen 2.690 vs 2.659 GB/tok; Gemma 2.242 vs 2.190;
+  Muse 15.210 vs 14.917); Muse decode 83.3–83.7 GB/s raw read / 81.0 net
+  (~80 % practical ceiling), Qwen/Gemma ~61–68 GB/s net read due host-gap/
+  launch efficiency. Decode writes net 0.4–2.7 GB/s (near idle). 16K extra
+  read vs d0: Qwen +0.152 GB/tok (5.7 %), Gemma +0.380 (14.5 %), Muse +0.124
+  (0.8 %) — caps KV/sparse byte-removal gains. Whole-process counters are
+  dominated by load+init (78–217 GB read, 51–156 GB write) and depth fill
+  (704–7143 GB read), 2.1–11.0× timed traffic; phase cutting mandatory.
+  Caveats: platform-wide counters (GPU+CPU+background), idle varied
+  2.0–4.8 GB/s read / 0.7–2.9 GB/s write, quote raw+net; no per-kernel/GPU-only
+  attribution or debugfs counters. Checklist item `pmu-dram-byte-profile`
+  removed; no active GPU job; next queued high `iter14-gemma-recovery-plan`,
+  `muse-adaptive-draft-length` iter34 plan/worktree/state intact. Baseline
+  `d830ee1d3` unchanged; no source/patch change.

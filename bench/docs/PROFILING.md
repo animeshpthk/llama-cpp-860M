@@ -47,9 +47,11 @@ capture without the exact pipeline variant is not actionable.
 Covered now: `bench/run.py p` kernel traces (64K+ with `--allow-deep-trace`
 only; 16K cap default), `bench/run.py host` (runtime/kernel/sys trace + /proc
 sampler CPU/faults/I/O/GGUF RSS/sclk, `bench/tools/host_profile.py` wall-vs-kernel
-bins), in-band `op` sclk, `run.py server --spec-profile/--trace`, llama-bench
-and server end-to-end, static ISA/objdump metadata (`RDNA35-ISA-ROOFLINE`,
-`MODEL-ISA-AUDIT`, `MUSE-ISA`), `amdgpu_top`, and independent
+bins), `bench/run.py b/suite --dram read|write` (`amd_df` PMU DRAM bytes with
+llama-bench progress phase markers and idle baseline), in-band `op` sclk,
+`run.py server --spec-profile/--trace`, llama-bench and server end-to-end,
+static ISA/objdump metadata (`RDNA35-ISA-ROOFLINE`, `MODEL-ISA-AUDIT`,
+`MUSE-ISA`), `amdgpu_top`, and independent
 `VK_KHR_pipeline_executable_properties` (not yet wired into the harness).
 
 Remaining gaps:
@@ -61,14 +63,17 @@ Remaining gaps:
   perturbed/absorbed by pending prefill and need source-timestamp or default-off
   phase timers. Continuous llama-server/llama-swap request paths, tokenization,
   scheduler, slot restore/checkpoint and image/audio host costs are unprofiled.
-- **DRAM PMU wired into `run.py`; no GPU shader/stall counters:** `amd_df`
-  / `amd_umc_0..3` PMUs are exposed and work through a CAP_PERFMON Python copy
-  (`BENCH_PERF_PYTHON`, `~/bin/python3.15-perf`; `dram_counters.py --probe`
-  opens channel 0). `run.py b/suite --dram read|write` now samples
-  data-beat bytes with `llama-bench --progress` phase markers and idle
-  baseline (artifact `dram-*.json`, README/METHOD). It reports read/write
-  bytes/GB/s for real workloads, not per-kernel or GPU-only attribution.
-  Debugfs `/sys/kernel/debug/dri` is absent even for admin, so UMR/RGP and deep
+- **DRAM PMU wired into `run.py` and profiled; no GPU shader/stall counters:**
+  `amd_df` / `amd_umc_0..3` PMUs are exposed and work through a CAP_PERFMON
+  Python copy (`BENCH_PERF_PYTHON`, `~/bin/python3.15-perf`;
+  `dram_counters.py --probe` opens channel 0). `run.py b/suite --dram
+  read|write` samples data-beat bytes with `llama-bench --progress` phase
+  markers and idle baseline (artifact `dram-*.json`, README/METHOD). First
+  workload profile done (`PMU-DRAM-PROFILE-2026-12-20.md`; Qwen4/Gemma4-26B/
+  Muse d0/d16K qwen prefill+decode, 24 runs). It counts platform-wide DRAM
+  (GPU+CPU+background) and cannot give per-kernel or GPU-only attribution;
+  idle baseline varies by phase/session, so read raw and net. Debugfs
+  `/sys/kernel/debug/dri` is absent even for admin, so UMR/RGP and deep
   SQ/TCC/shader counters are unavailable; a debugfs GPU VM is not viable on
   this integrated APU. `amdgpu_top` remains whole-run time-filtered rates.
   Vulkan rootless `VK_KHR_performance_query` is available in principle but not
@@ -79,7 +84,8 @@ Remaining gaps:
 - **Serving/workload coverage:** Gemma 4×128K decode is warm-cache; uncached
   concurrent prefill, multi-stream async isolation, checkpoint restore and
   multimodal (Muse/Gemma/E4B) serving are not profiled. Qwen host traces at
-  depth and Gemma-26B runtime profiles are incomplete; Gemma SWA decode q8_0
+  depth and Gemma-26B per-kernel runtime traces are incomplete (its DRAM byte
+  profile is in `PMU-DRAM-PROFILE-2026-12-20.md`); Gemma SWA decode q8_0
   share and D=256 WMMA spill path (static audit only) need targeted profiles.
 - **Power/thermal attribution:** sclk is sampled; package power/temperature
   per phase are not in `run.py`, so shared 65 W CPU/GPU throttling can be seen
@@ -88,6 +94,7 @@ Remaining gaps:
 Useful docs/references: `HARDWARE-gfx1152.md`, `ROOFLINE.md`, `METHOD.md`,
 `RDNA35-ISA-ROOFLINE-2026-12-18.md`, `MODEL-ISA-AUDIT-2026-12-19.md`,
 `MUSE-ISA-2026-12-19.md`, `HOST-STAGE-PROFILE-2026-12-20.md`,
+`PMU-DRAM-PROFILE-2026-12-20.md`,
 `DECODE-BUDGET-2026-12-14.md`, `GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `MUSE-PROFILE-2026-12-19.md`, `PP2048-0-16K-PROFILE-2026-12-15.md`,
 `FUSION-INVENTORY-2026-12-13.md`, `OPTIMIZATION-STRATEGY-SYNTHESIS-2026-12-17.md`,
