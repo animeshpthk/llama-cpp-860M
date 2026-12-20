@@ -3134,3 +3134,10 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   and `build-igpu/bin` untouched; checklist `qwen4-ple-host-profile`
   removed; next queued high `qwen4-decode-smallweight-prefetch`, which was
   moved to active (ongoing) the same day with iter33 planner launched.
+- iter33 plan written (`bench/results/TUNING-PLAN-iter33.md`): default-off
+  generic `GGML_CUDA_DECODE_WEIGHT_PREFETCH` side-stream L2 prefetch of small
+  decode weights (`ggml-cuda.cu`/`common-context.cuh` + llama-context proc
+  hook; adapted from strix `e59e505d` + `28caec64`); Stage-0 d0 trace/quick
+  tg128 screen with pre-registered stop rules, then exactness gates and paired
+  d0/16K/64K `pp2048`/`tg128` matrix; expected +0-2% (20-25% chance ≥2%),
+  no below-bar exception because prefetch adds work and returns no capacity.

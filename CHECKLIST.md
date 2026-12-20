@@ -16,13 +16,14 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Port strix Qwen4 small decode-weight L2 prefetch**
   - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-decode-smallweight-prefetch`
 
-  <details><summary>2 notes · 4 refs</summary>
+  <details><summary>2 notes · 5 refs</summary>
 
   **Notes**
-  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP; Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
-  - Not in baseline; test on our IQ4_XS with paired 0/16K/64K decode, prefill guard, exact outputs/KLD.
+  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP (e59e505d + 28caec64 / PR #347); Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
+  - iter33 plan (`TUNING-PLAN-iter33.md`): default-off `GGML_CUDA_DECODE_WEIGHT_PREFETCH` generic side-stream prefetch in `ggml-cuda` + llama-context proc hook; Stage-0 d0 trace + quick tg128 screen then exactness gates and paired d0/16K/64K prefill+decode; est +0-2%, 20-25% chance ≥2%.
 
   **Refs**
+  - `bench/results/TUNING-PLAN-iter33.md`
   - `bench/results/INFO-SWEEP-2026-12-20.md`
   - `https://github.com/halo-box/strix-llama.cpp/commit/e59e505d24e3bfcf8bf6cd0cd88f1191a600af63`
   - `https://github.com/halo-box/strix-llama.cpp/commit/28caec6484b312a96eb876beacdb34c52dc05b87`

@@ -426,7 +426,13 @@ a llama-swap-routed catalogue:
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
 - **Active/ongoing:** `qwen4-decode-smallweight-prefetch` (high) moved to
-  active 2026-12-20 after iter32 rejection; planner iter33 launched.
+  active 2026-12-20 after iter32 rejection; iter33 plan written
+  (`bench/results/TUNING-PLAN-iter33.md`): default-off generic
+  `GGML_CUDA_DECODE_WEIGHT_PREFETCH` side-stream L2 prefetch of small decode
+  weights (strix `e59e505d` + `28caec64`), adapted to baseline concurrent-
+  event/internal-async machinery; Stage-0 d0 trace + quick tg128 screen then
+  gates and paired d0/16K/64K prefill+decode; implementer next. No GPU job
+  active.
   `qwen4-ple-host-profile` (high) was activated
   2026-12-20, implemented as the host-only `LLAMA_PLE_ADVISE` probe (worktree
   `llama-iter32`/branch `iter32-ple-advise`, diff `/tmp/opencode/iter32.diff`),
