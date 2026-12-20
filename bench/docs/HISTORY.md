@@ -3115,3 +3115,8 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   Stage-0 host-trace/ablation then tier-1 paired d0/16K/64K prefill+decode;
   strix `fd9dde00` adaptive-advice prior art adopted, async ring (`ace2e7b8`)
   and PR #33976 hot-row cache deferred as separate mechanisms.
+- iter32 implemented (host-only `src/llama-impl.cpp` +112/-1 in worktree
+  `llama-iter32` at `d830ee1d3`, diff `/tmp/opencode/iter32.diff`, canonical
+  dual build rc0, device objects unchanged static proof) and reviewer
+  accepted (`bench/results/TUNING-VERDICT-iter32.md`); tester launched for
+  Tier-0 matrix.
