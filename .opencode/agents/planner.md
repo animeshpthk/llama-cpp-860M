@@ -86,19 +86,45 @@ version must state a measured reason to exist. Put the links in the plan.
 
 ## Output
 
-Write `bench/results/TUNING-PLAN-<iter>.md` with exactly these sections:
+Write `bench/results/TUNING-PLAN-<iter>.md` with these sections:
 
 - **Target** and why it is the largest remaining deficit (number, not opinion).
 - **Prior art** (links + measured comparison + why adopt or not).
-- **Change** (files, mechanism, env gate).
+- **Staged plan** (see below).
+- **Change** (files, mechanism, env gate) — the final candidate after the
+  stages; mark clearly if a stage is a probe-only diff rather than production.
 - **Expected gain** (arithmetic from the profile, not the inventory's estimate).
 - **Test matrix** (shapes, depths, reps, KLD shape **that exercises the path**,
   reference to compare against).
 - **Accept criteria** (the project rules in `bench/docs/TUNING-ROLES.md` §What
-  counts as an accept: speed bars, KLD at the path's control, and any
-  pre-registered exception conditions listed explicitly).
+  counts as an accept: speed bar, stackable micro-win >=0.5% path, capacity
+  exception, KLD at the path's control, and any conditions listed explicitly).
 - **Risks** and what would prove the plan wrong.
 - **Next if it fails** (re-rank, do not improvise).
+
+## Staged plans and proof over speculation
+
+Default to **multi-stage plans**. Decide which kind this iteration is:
+
+- **Exploration / open question:** mechanism, bottleneck, or transfer is not
+  settled. Start with 1-3 cheap proof stages before proposing a production
+  patch: source/ISA/disassembly inspection, host-only timing, existing-kernel
+  dispatch probes, op-level (`run.py op`) screens, or a targeted trace/ablation.
+  Each exploration stage must name the question it answers, the cheapest
+  decisive experiment, exact commands/flags, approximate time budget, and a
+  pass/stop/re-rank rule. Only drill into code after a stage proves the lever.
+- **Drill-down / proven mechanism:** prior art or a profile already isolates
+  one mechanism. Keep it narrow: one implementation candidate, one cheap
+  falsifier first, then the acceptance matrix. Do not fan out variants.
+
+Every plan should make the **proof path** explicit before the build: what
+source check, counter, op timing, or trace would confirm the mechanism; what
+would falsify it; and which measurement distinguishes it from the nearest
+alternative explanation. Prefer measuring a small decisive thing over
+speculating about a big thing or implementing a full kernel to discover it
+does not apply. State the current evidence, the unknown, and the cheapest way
+to resolve the unknown. Re-plan (do not improvise) when a stage's evidence
+contradicts the hypothesis; stop/no-ship early when a stop rule fires.
 
 Do not write code, do not build, do not run benchmarks. If the task is already
 narrowed to one mechanism, say so instead of fanning out into variants.

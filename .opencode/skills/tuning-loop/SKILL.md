@@ -17,15 +17,30 @@ gate, accept rules). This skill is the short map; that contract owns the details
 
 | role | reads | writes | does |
 |---|---|---|---|
-| planner | handoff, method, evidence, source, prior art | `bench/results/TUNING-PLAN-<iter>.md` | target, change, matrix, accept criteria, falsifier |
+| planner | handoff, method, evidence, source, prior art | `bench/results/TUNING-PLAN-<iter>.md` | target, staged proof plan, matrix, accept criteria, falsifier |
 | implementer | plan, handoff, worktree | code + build + correctness | code only; no benchmark/KLD/GPU timing |
-| reviewer | plan, diff, evidence | `bench/results/TUNING-VERDICT-<iter>.md` | accept/revise/reject with findings |
+| reviewer | plan, diff, evidence | **only** its assigned `bench/results/TUNING-VERDICT-<iter>.md` | accept/revise/reject with findings |
 | tester | plan matrix only | raw runs under `$BENCH_ROOT/results/runs/` + evidence | run `bench/run.py`; no analysis/verdict |
 
 Only the tester touches the GPU, and the tester is the only GPU owner: spawn the
 `tester` subagent (or one dedicated fresh context) for the approved matrix; the
 main context does not run the measurements itself. Never run a bench beside
 another GPU process, a build, or a CPU-heavy job.
+
+**Staged, proof-first planning:** plans default to multiple stages. Exploration
+plans start with cheap proofs (source/ISA/disasm, host-only, op-level,
+dispatch/ablation probes) gated by explicit stop/continue rules before a
+production build; drill-down plans stay narrow with one cheap falsifier first.
+State the proof path and what evidence would falsify the mechanism instead of
+speculating. The reviewer writes its verdict directly to its one assigned file
+(permissions allow edit only to `bench/results/TUNING-VERDICT-*.md`); it must
+not touch any other file.
+
+**Acceptance (`TUNING-ROLES.md` §What counts as an accept):** speed bar, the
+stackable micro-win path below the bar (same-binary exact/control-floor quality,
+order-reversed pair both directions positive, paired mean ≥0.5%, trace-proven
+strictly less work, no guard cell regression beyond noise, measured against the
+current cumulative stack), or the neutral-speed capacity exception.
 
 ## Routing (state machine)
 

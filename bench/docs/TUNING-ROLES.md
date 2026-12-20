@@ -8,7 +8,7 @@ Artifacts (under `bench/results/`; raw runs under
 
 | artifact | owner | content |
 |---|---|---|
-| `TUNING-PLAN-<iter>.md` | planner | target, change, test matrix, accept criteria, risks |
+| `TUNING-PLAN-<iter>.md` | planner | target, staged plan, change, test matrix, accept criteria, risks |
 | the diff in the plan's worktree (default `$BENCH_SRC/llama-fork-dual`, iteration branch) | implementer | code + build + correctness |
 | `TUNING-VERDICT-<iter>.md` | reviewer | accept / revise / reject with evidence |
 | `TUNING-EVIDENCE-<iter>.md` + raw `summary.tsv`/logs | tester | raw A/B, KLD, tests, per-op |
@@ -16,9 +16,11 @@ Artifacts (under `bench/results/`; raw runs under
 Only the tester touches the GPU, and the tester role is run as the `tester`
 subagent (or one dedicated fresh context): the main context must not run the
 approved measurement matrix itself. The tester runs `bench/run.py` and records;
-the planner does the analysis. The reviewer checks the plan and the diff; the
-planner checks the verdict and the evidence. The worktrees and current baseline
-are listed in `bench/HANDOFF.md` (`## Trees`).
+the planner does the analysis. The reviewer writes **only** its one assigned
+verdict file (`bench/results/TUNING-VERDICT-<iter>.md`) and edits nothing else;
+its config grants edit permission exactly to `bench/results/TUNING-VERDICT-*.md`.
+The planner checks the verdict and the evidence. The worktrees and current
+baseline are listed in `bench/HANDOFF.md` (`## Trees`).
 
 ## Pre-PR gate: code-review skill
 
@@ -228,6 +230,29 @@ Rules:
   MMA sparse path (231 t/s) that PR #32741 beat (245 t/s) and was exact where
   ours was not.
 
+## Staged plans and proof over speculation (2026-12-20)
+
+Plans default to **multiple stages**. Distinguish the two jobs:
+
+- **Exploration** (open bottleneck, unproven transfer, candidate mechanism
+  unknown): the early stages are cheap probes that *prove or falsify* the lever
+  before implementation — source/ISA/disassembly inspection, host-only timing,
+  existing-kernel dispatch probes, op-level (`run.py op`) screens, single-shape
+  traces or targeted ablations. A stage should name its question, the cheapest
+  decisive experiment, exact commands/flags, approximate budget, and its
+  stop/continue/re-rank rule. Do not implement a full kernel on speculation when
+  a smaller probe can rule the idea out.
+- **Drill-down** (prior art or profile already isolates one mechanism): stay
+  narrow — one candidate, one cheap falsifier first, then the acceptance matrix.
+  Do not fan out into variants.
+
+For every plan state the **proof path**: the evidence already in hand, the
+unknown, what observation distinguishes the proposed mechanism from the nearest
+alternative, what would falsify it, and where a stage must stop and return to
+the planner. Prefer measuring a small decisive thing over arguing about a large
+uncertain thing. The plan's stages feed `TUNING-PLAN-<iter>.md`, and each stage
+has its own pass/stop gate; only proceed to a build when the probe justifies it.
+
 ## Planner (high effort)
 
 Read, in order: `AGENTS.md`, `bench/HANDOFF.md`, `CHECKLIST.md`,
@@ -240,12 +265,16 @@ correct roofline (compute vs bandwidth, not raw TOPS). Write
 - the target op and shape, and its current share / achieved / roofline;
 - **prior art**: upstream PRs/issues and the RDNA3.5 forks that already do this,
   with links, and either a measured comparison or the reason it does not fit;
-- the proposed change, with the files and the expected mechanism;
+- a **staged plan**: exploration and/or drill-down stages per the section above,
+  each with proof path, commands, budget, and stop/continue rules;
+- the proposed change, with the files and the expected mechanism (or the
+  probe-only diff for an exploration stage);
 - the expected end-to-end gain and the confidence;
 - the test matrix: shapes, depths, reps, interleaved arms, the KLD shape that
   actually exercises the path (see `bench/docs/METHOD.md`), `test-backend-ops`;
-- the accept criteria: speed bars and the exact exception conditions from
-  `What counts as an accept` above, plus KLD/tests/generic requirements;
+- the accept criteria: speed bar, stackable micro-win (>=0.5% path), and
+  capacity exception conditions from `What counts as an accept` above, plus
+  KLD/tests/generic requirements;
 - the risks and what would prove the plan wrong, and the next target if it fails.
 
 Do not code, build or bench.
@@ -282,9 +311,14 @@ Read the plan, the diff, `AGENTS.md`, `bench/HANDOFF.md`, and
    or the pre-registered exception conditions from `What counts as an accept`),
    and the test matrix is sufficient.
 6. The next target in the plan is the largest deficit, not the easiest op.
+7. Staged plans: each stage has a proof path, a cheapest decisive experiment,
+   explicit stop/continue criteria, and a budget; exploration does not jump to
+   a production patch without proving the lever.
 
-Write `bench/results/TUNING-VERDICT-<iter>.md` with accept / revise / reject,
-each issue with the evidence, and the next target. Do not code or bench.
+Write the complete verdict to your **one assigned verdict file**
+(`bench/results/TUNING-VERDICT-<iter>.md`; your permission config allows edits
+only to `bench/results/TUNING-VERDICT-*.md` and nothing else): accept / revise /
+reject, each issue with the evidence, and the next target. Do not code or bench.
 
 ## Tester (reasoning off/low)
 

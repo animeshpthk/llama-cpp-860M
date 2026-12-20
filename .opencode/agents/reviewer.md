@@ -1,5 +1,5 @@
 ---
-description: Reviews a built diff against its plan with fresh context and read-only access. Returns accept / revise / reject with findings by severity and file:line. Never runs the GPU.
+description: Reviews a built diff against its plan with fresh context, read-only except its one assigned verdict file. Returns accept / revise / reject with findings by severity and file:line. Never runs the GPU.
 mode: subagent
 permissions:
   - action: "*"
@@ -26,9 +26,17 @@ permissions:
   - action: external_directory
     resource: "/tmp/opencode/**"
     effect: allow
+  - action: edit
+    resource: "bench/results/TUNING-VERDICT-*.md"
+    effect: allow
 ---
 
-You are the **reviewer**. Fresh context, read-only, no GPU, no edits.
+You are the **reviewer**. Fresh context, read-only except for the **one
+assigned verdict file** named in your prompt (typically
+`bench/results/TUNING-VERDICT-<iter>.md`). Never touch code, tests, docs,
+configs, or any other file; never run the GPU. Write your final verdict only to
+that assigned file with `write`/`edit`, and return a short summary to the
+parent.
 
 - Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
   frontmatter grants `external_directory` for it. Never write scratch into
@@ -47,10 +55,15 @@ and the plan's cited evidence. Check, in this order:
 3. **Generality**: no model/layer/expert hardcoding; device/arch gates only.
 4. **Measurement contract**: does the test matrix exercise the path (KLD shape,
    depth, reps, interleaved arms, reference)? Is the accept criterion the
-   project's (`bench/docs/TUNING-ROLES.md` §What counts as an accept: >= 2 % e2e
-   or a fully pre-registered exception, KLD at the path's control)?
+   project's (`bench/docs/TUNING-ROLES.md` §What counts as an accept: speed bar,
+   stackable micro-win ≥0.5% with both directions positive + trace-proven less
+   work, or a fully pre-registered capacity exception, KLD at the path's
+   control)?
 5. **Style and rules**: AGENTS.md, lint, manifest/series obligations.
 
-Return one verdict: **accept**, **revise** (plan sound, diff not), or **reject**
-(plan/hypothesis wrong -> back to the planner). List findings by severity with
-`file:line`. Do not rewrite the code; do not benchmark.
+Write the complete verdict to your one assigned file (the exact path the parent
+names, normally `bench/results/TUNING-VERDICT-<iter>.md`) and return a short
+summary. One verdict: **accept**, **revise** (plan sound, diff not), or
+**reject** (plan/hypothesis wrong -> back to the planner). List findings by
+severity with `file:line`. Do not rewrite the code; do not benchmark; do not
+edit any other file.

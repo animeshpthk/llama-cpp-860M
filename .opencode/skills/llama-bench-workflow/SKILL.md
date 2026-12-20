@@ -34,17 +34,24 @@ measured comparison in the plan. (iter9 lost two days to skipping this.)
 
 ## 3. The loop (do not skip a state)
 
-1. **Plan**: write `bench/results/TUNING-PLAN-<iter>.md` with target, change,
-   mechanism, expected gain, matrix, accept criteria, risks, next-if-fail, and
-   what would prove the plan wrong. Use the `planner` subagent(s).
+1. **Plan**: write `bench/results/TUNING-PLAN-<iter>.md` with target,
+   prior art, **staged proof plan**, change/mechanism (or probe-only diff),
+   expected gain, matrix, accept criteria, risks, and what would prove it
+   wrong. Default to multiple stages: exploration gets cheap decisive probes
+   with explicit stop/continue rules and a budget before any full build;
+   drill-down stays one mechanism with a cheap falsifier first. Make the proof
+   path explicit (source/ISA/disasm/counter/op/trace evidence that confirms or
+   falsifies the mechanism) instead of speculating. Use the `planner` subagent(s).
 2. **Implement**: one `implementer` subagent per disjoint file set; env-gated
    (`GGML_CUDA_FUSE_<name>` / `GGML_GDN_CHUNK` style), lint, build, correctness
    only. No benchmarks, no KLD.
-3. **Review**: a fresh-context `reviewer` (read-only). Accept / revise / reject.
-   Only an accepted diff goes to the GPU.
+3. **Review**: a fresh-context `reviewer`; it may write **only** its one assigned
+   verdict file (`bench/results/TUNING-VERDICT-<iter>.md`; permission allows edit
+   only to `bench/results/TUNING-VERDICT-*.md`) and must not touch any other
+   file. Accept / revise / reject. Only an accepted diff goes to the GPU.
 4. **Test**: the `tester` is the **only GPU owner**, run alone. It runs the
    approved matrix through `bench/run.py` and returns raw evidence; it does not
-   interpret. The planner re-plans from the evidence.
+   interpret. The planner interprets each stage and decides continue/stop/re-plan.
 
 If the measurement contradicts the hypothesis, go **implement -> plan**: stop,
 report the snag, do not improvise a new direction.
@@ -84,15 +91,17 @@ gated on 256 tokens. Measure the reference path's own delta before judging.
 
 ## 6. Accept / reject
 
-Accept a prefill change at **>= 2 % e2e** (or a decode win with no prefill
-loss) with KLD no worse than the path's control, or under the conditions in
-`bench/docs/TUNING-ROLES.md` §What counts as an accept (bit-exact/removed work/
-capacity, or a plan's pre-registered exception as in
-`bench/results/TUNING-EVIDENCE-iter16.md`). Otherwise reject, delete the
-experiment, and record the numbers, the prior art, and the cause in
-`bench/results/<QUESTION>-<date>.md` + `bench/docs/HISTORY.md`. Update
-`BENCHMARKS.md` and the README headline in the same session for anything that
-ships.
+Accept per `bench/docs/TUNING-ROLES.md` §What counts as an accept: the plan's
+speed bar (e.g. **>= 2 % e2e** with KLD no worse than the path's control), or
+the **stackable micro-win** path below the bar (same-binary exact/control-floor
+quality, order-reversed pair both directions positive and paired mean
+**>= 0.5 %**, trace/source-proven strictly less work, no guard cell regression
+beyond noise, measured incrementally on the current cumulative stack), or the
+capacity exception (bit-exact + removed work + freed capacity). Otherwise
+reject, delete the experiment, and record the numbers, the prior art, and the
+cause in `bench/results/<QUESTION>-<date>.md` + `bench/docs/HISTORY.md`.
+Update `BENCHMARKS.md` and the README headline in the same session for anything
+that ships.
 
 Never: push or comment upstream without explicit approval; put numbers in
 `CHECKLIST.md`; keep a rejected experiment "just in case".

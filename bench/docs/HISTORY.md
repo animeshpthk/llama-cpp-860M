@@ -3174,3 +3174,14 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   capacity return required. Existing speed-bar and capacity-exception paths
   kept. Rationale: large isolated jumps are scarce and exact small
   work-removal wins can compound; quality gates unchanged.
+- Reviewer + planning contract update (2026-12-20): reviewer permission now
+  allows edit only to its one assigned verdict file
+  (`bench/results/TUNING-VERDICT-*.md`; cannot edit code/docs/other files) and
+  writes the complete verdict there directly (`TUNING-ROLES.md`, reviewer
+  agent, tuning-loop and llama-bench-workflow skills). Plans default to
+  multi-stage proof-first structure: exploration stages use cheapest decisive
+  probes (source/ISA/disasm/host/op/dispatch/ablation) with explicit
+  stop/continue rules and budgets before production code; drill-down stays
+  narrow with a cheap falsifier; every plan states its proof path and what
+  evidence would falsify it (`TUNING-ROLES.md` new section + planner agent +
+  skills).
