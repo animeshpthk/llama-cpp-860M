@@ -3224,3 +3224,9 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   uncore PMUs in-tree). `PROFILING.md` updated: DRAM PMU usable but not yet
   wired into `run.py` summaries; next data use is real DRAM read/write bytes
   during Qwen4/Gemma/Muse decode and prefill.
+- Task in focus set 2026-12-20: added high/ongoing checklist item
+  `pmu-dram-byte-profile` (wire `amd_df` read/write bytes into measurement
+  flow and profile Qwen4/Gemma/Muse; CAP_PERFMON via
+  `BENCH_PERF_PYTHON`, debugfs unavailable). `muse-adaptive-draft-length`
+  paused to backlog high with iter34 plan/worktree/state intact; HANDOFF
+  updated with the task-in-focus block.

@@ -13,21 +13,20 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
-  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+- [ ] **Wire amd_df PMU DRAM bytes into measurements and profile workloads**
+  - **Priority:** `high` · **Area:** `benchmarks` · **ID:** `pmu-dram-byte-profile`
 
-  <details><summary>2 notes · 5 refs</summary>
+  <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
-  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
-  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
+  - CAP_PERFMON is live: `BENCH_PERF_PYTHON=/home/fine/bin/python3.15-perf` (cap_perfmon=ep) opens `amd_df` channel 0 (`dram_counters.py --probe` ok, idle 0.5s count 2,127,466 beats). `/sys/kernel/debug/dri` is absent even via run0 -> no debugfs/UMR/RGP/shader counters; integrated APU, no VM/DKMS path.
+  - Task: add optional `amd_df` read/write byte sampling to the measurement flow (named `run.py` option or `dram_counters.py` wrapper via tester), collect real DRAM read/write bytes and GB/s on Qwen4/Gemma/Muse decode+prefill, compare against roofline/byte claims; counters are diagnostic, not a lone speed gate.
 
   **Refs**
-  - `bench/results/TUNING-PLAN-iter34.md`
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/ggml-org/llama.cpp/issues/34109`
-  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
+  - `bench/docs/PROFILING.md`
+  - `bench/tools/dram_counters.py`
+  - `bench/results/DECODE-BUDGET-2026-12-14.md`
+  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
 
   </details>
 
@@ -242,6 +241,24 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   </details>
 
 ## Backlog
+
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+
+  <details><summary>2 notes · 5 refs</summary>
+
+  **Notes**
+  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
+
+  **Refs**
+  - `bench/results/TUNING-PLAN-iter34.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
+
+  </details>
 
 - [ ] **Plan restoring iter14 sparse-KV tile without Gemma regression**
   - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `iter14-gemma-recovery-plan`
