@@ -138,7 +138,15 @@ measured net bytes match nominal 1999×768 MiB within 0.5–0.9 %. Same-run
 `peak_ops` op proxy is 94.38–94.61 GB/s (0.7–1.0 % above the PMU net ceiling).
 The earlier 102.3 GB/s proxy was a dated measurement at different conditions;
 use the same-session 93.7 GB/s PMU mixed ceiling for the 2026-12-20 profile.
-Details and commands: `PMU-DRAM-PROFILE-2026-12-20.md` §Same-session practical
-DRAM ceiling calibration. Caveat: 2-read/1-write stream, not a pure-read roof;
-the `peak_ops` clock fields read `?` (card0 sysfs path), only `gpu-first`
-profile state was confirmed.
+
+Then measured pure directions because actual model traffic is not 2:1 (prefill
+is 2.3–11:1 read:write raw; decode is ≥15:1): `dram_read` (`ggml_sum_rows` over
+256 MiB) **101.37 GB/s net** (raw 103.49; proxy 103.64–103.84; nominal
+−0.56 %), `dram_write` (`ggml_fill_inplace`, 256 MiB) **93.02 GB/s net** (raw
+93.79; proxy 92.28–92.34; nominal −0.12 %). Pure read is ~8 % faster than
+mixed/pure write; use 101.4 GB/s pure-read for decode roof claims (Muse decode
+81.0 GB/s net = ~80 %, Qwen 60–61 %, Gemma 66–67 %). Details and commands:
+`PMU-DRAM-PROFILE-2026-12-20.md` §Same-session practical DRAM ceilings:
+mixed and pure directions. Caveats: `peak_ops` clock fields read `?` (card0
+sysfs path), only `gpu-first` profile state was confirmed; streams are ggml
+kernels, not hand-tuned microbenchmarks.

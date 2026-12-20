@@ -25,7 +25,7 @@ sanity bound; measured numbers are the denominator.
 | FP32 | 6.14 TF | TechPowerUp | 3.23–3.61 TF | 52–59% | 4096³/2048³, ~2.9 GHz |
 | FP16 | 12.29 TF | TechPowerUp | 4.26–4.34 TF | 35% | 4096³ |
 | int8 | 12.29 TOPS | TechPowerUp | 4.89–5.47 TF | 40–44% | q8_0 MMQ; not a pure dot |
-| DRAM | 128 GB/s | `amdgpu_top` | 102.3 GB/s | 80% | f32 add |
+| DRAM | 128 GB/s | `amdgpu_top` | 93.7 mixed / 101.4 read / 93.0 write GB/s (PMU 2026-12-20); 102.3 f32 add (2026-12-11 proxy) | 73–79% | `dram_add`/`dram_read`/`dram_write` |
 
 The 3.072/6.144 FP32/FP16 set is disproven: f32 measures 3.23 TF at 2.9 GHz,
 already above 3.072. The 24.6 int8 figure was 2x the TechPowerUp 12.29 TOPS.

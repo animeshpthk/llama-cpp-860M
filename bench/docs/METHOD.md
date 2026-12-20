@@ -152,13 +152,16 @@ background) and cannot split GPU from host traffic; the idle baseline is an
 estimate and background varies by ~1–3 GB/s on this desktop, so quote raw and
 net, the shape, model, KV, exact command and base/peak clocks, and use it
 together with traces/op timings. To calibrate a practical mixed ceiling with
-the same counters, wrap the `dram_add` stream (`peak_ops_hip 1 1` control and
+the same counters, wrap the `dram_add` (2r:1w), `dram_read` (`ggml_sum_rows`)
+or `dram_write` (`ggml_fill_inplace`) streams (`peak_ops_hip 1 1` control and
 `2000 1` target) in `dram_counters.py --group read|write` with idle seconds
 before/after and subtract setup/background. Because the CAP_PERFMON
 interpreter runs in secure-exec mode, glibc strips an outer `LD_LIBRARY_PATH`;
-pass `env LD_LIBRARY_PATH=<rocm>/lib PEAK_CASE=dram_add
+pass `env LD_LIBRARY_PATH=<rocm>/lib PEAK_CASE=dram_add|dram_read|dram_write
 GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 <peak_ops_hip> ...` as the child command after
-`--`. Marker boundaries are polled every 5 ms, so
+`--`. Actual model traffic is not 2:1: prefill is 2.3–11:1 read:write raw and
+decode is ≥15:1 (pure read), so use the pure-read ceiling for decode and
+directional ceilings for prefill. Marker boundaries are polled every 5 ms, so
 each phase boundary carries only that window's tiny traffic drift; phase totals
 for multi-second phases are well below 1 %. When `-d > 0` and `-r > 1`, the
 cached-depth restore between reps is included in the preceding timed phase

@@ -3275,3 +3275,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   mixed roof, no pure-read roof; `peak_ops` clocks printed `?`. Updated
   `PMU-DRAM-PROFILE-2026-12-20.md`, `MEMORY-BW-SOURCES-2026-12-13.md`
   addendum, `METHOD.md`, `HANDOFF.md`; no source/model/patch change.
+- PMU directional ceiling follow-up 2026-12-20: actual model read:write mix is
+  not 2:1 (prefill 2.3–11:1 raw, decode ≥15:1 raw). Added `dram_read`
+  (`ggml_sum_rows` [4096,16384] f32, 256 MiB) and `dram_write`
+  (`ggml_fill_inplace`, 256 MiB) cases to `bench/tools/peak_ops.cpp`, rebuilt
+  `peak_ops_hip` in `/tmp`, ran control 1 rep + target 2000 reps with
+  `dram_counters.py --group read|write`, 2 s idle before/after. Pure read
+  **101.37 GB/s net** (raw 103.49; proxy 103.64–103.84; nominal −0.56 %,
+  net-vs-nominal reflects idle over-subtraction), pure write **93.02 GB/s net**
+  (raw 93.79; proxy 92.28–92.34; nominal −0.12 %); mixed 2:1 93.71 GB/s net
+  stands. Pure read ~8 % above mixed/write. Corrects mixed-roof comparisons:
+  against pure-read 101.4 net / 103.5 raw, Muse decode 83.3–83.7 raw read /
+  81.0 net = ~80 % (not 86–90 % of mixed); Qwen 60–61 % net / 62–63 % raw;
+  Gemma 66–67 % net / 67–68 % raw. Prefill read ≤40 % / write ≤11 % of
+  pure-direction ceilings (total ≤43 % pure-read / ≤47 % pure-write), still
+  not DRAM-bound. Updated `PMU-DRAM-PROFILE-2026-12-20.md`,
+  `MEMORY-BW-SOURCES-2026-12-13.md`, `HARDWARE-gfx1152.md`, `ROOFLINE.md`,
+  `METHOD.md`, `HANDOFF.md`; `peak_ops.cpp` tool source changed, baseline
+  `d830ee1d3` unchanged.

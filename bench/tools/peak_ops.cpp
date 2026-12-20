@@ -1,7 +1,9 @@
 // Peak-op microbenchmark for ggml + Vulkan on gfx1152.
 //
-// Measures achieved f32/f16 GEMM, q8_0/q5_K/q6_K MMQ and DRAM add throughput.
-// No model, no llama.cpp graph; one op per context, warmups + reps, median.
+// Measures achieved f32/f16 GEMM, q8_0/q5_K/q6_K MMQ and DRAM add/read/write
+// throughput. Pure read uses ggml_sum_rows over [4096,16384] f32; pure write
+// uses ggml_fill_inplace. No model, no llama.cpp graph; one op per context,
+// warmups + reps, median.
 //
 // Build: ./build_peak_ops.sh
 // Run:   ./peak_ops > ../results/logs/peak-ops-$(date +%F).jsonl
@@ -211,6 +213,79 @@ static bool run_dram_add(ggml_backend_t backend, int64_t n, int reps) {
     return true;
 }
 
+static bool run_dram_read(ggml_backend_t backend, int64_t n, int reps) {
+    ggml_init_params ip = { 16u * 1024u * 1024u, nullptr, true };
+    ggml_context * ctx = ggml_init(ip);
+    const int64_t row = 4096;
+    ggml_tensor * a = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, row, n / row);
+    ggml_tensor * d = ggml_sum_rows(ctx, a);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    if (!buf) { ggml_free(ctx); return false; }
+
+    std::vector<float> h((size_t)n);
+    fill_f32(h, n, 0.5f, -0.25f);
+    ggml_backend_tensor_set(a, h.data(), 0, ggml_nbytes(a));
+
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, d);
+    if (!ggml_backend_supports_op(backend, d)) {
+        std::printf("{\"case\":\"dram_read\",\"skipped\":\"unsupported\"}\n");
+        ggml_backend_buffer_free(buf); ggml_free(ctx); return true;
+    }
+    for (int i = 0; i < 3; ++i) { ggml_backend_graph_compute(backend, gf); ggml_backend_synchronize(backend); }
+
+    std::vector<double> t;
+    for (int i = 0; i < reps; ++i) {
+        const int64_t t0 = ggml_time_us();
+        ggml_backend_graph_compute(backend, gf);
+        ggml_backend_synchronize(backend);
+        t.push_back((double)(ggml_time_us() - t0));
+    }
+    std::sort(t.begin(), t.end());
+    const double med = t[t.size() / 2];
+    const double bytes = (double)n * sizeof(float);
+    const double gbps = bytes / (med * 1e-6) / 1e9;
+    std::printf("{\"case\":\"dram_read\",\"n\":%" PRId64 ",\"reps\":%d,\"median_us\":%.1f,\"gbps\":%.2f}\n",
+                n, reps, med, gbps);
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    return true;
+}
+
+static bool run_dram_write(ggml_backend_t backend, int64_t n, int reps) {
+    ggml_init_params ip = { 16u * 1024u * 1024u, nullptr, true };
+    ggml_context * ctx = ggml_init(ip);
+    ggml_tensor * a = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n);
+    ggml_tensor * d = ggml_fill_inplace(ctx, a, 0.5f);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    if (!buf) { ggml_free(ctx); return false; }
+
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, d);
+    if (!ggml_backend_supports_op(backend, d)) {
+        std::printf("{\"case\":\"dram_write\",\"skipped\":\"unsupported\"}\n");
+        ggml_backend_buffer_free(buf); ggml_free(ctx); return true;
+    }
+    for (int i = 0; i < 3; ++i) { ggml_backend_graph_compute(backend, gf); ggml_backend_synchronize(backend); }
+
+    std::vector<double> t;
+    for (int i = 0; i < reps; ++i) {
+        const int64_t t0 = ggml_time_us();
+        ggml_backend_graph_compute(backend, gf);
+        ggml_backend_synchronize(backend);
+        t.push_back((double)(ggml_time_us() - t0));
+    }
+    std::sort(t.begin(), t.end());
+    const double med = t[t.size() / 2];
+    const double bytes = (double)n * sizeof(float);
+    const double gbps = bytes / (med * 1e-6) / 1e9;
+    std::printf("{\"case\":\"dram_write\",\"n\":%" PRId64 ",\"reps\":%d,\"median_us\":%.1f,\"gbps\":%.2f}\n",
+                n, reps, med, gbps);
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    return true;
+}
+
 int main(int argc, char ** argv) {
     const int reps = argc > 1 ? std::atoi(argv[1]) : 10;
 #ifdef PEAK_HIP
@@ -272,6 +347,12 @@ int main(int argc, char ** argv) {
     }
     if (!only || strcmp(only, "dram_add") == 0) {
         run_dram_add(backend, 64ll * 1024 * 1024, reps);
+    }
+    if (!only || strcmp(only, "dram_read") == 0) {
+        run_dram_read(backend, 64ll * 1024 * 1024, reps);
+    }
+    if (!only || strcmp(only, "dram_write") == 0) {
+        run_dram_write(backend, 64ll * 1024 * 1024, reps);
     }
 
     const std::string sclk1 = read_clock("/sys/class/drm/card0/device/pp_dpm_sclk");

@@ -28,7 +28,7 @@ Derived from 512 SP at 3.0 GHz. The previous `METHOD.md` values
 | FP16 | 12.29 TFLOPS | TechPowerUp | 4.26–4.34 TF (4096³) | 35% |
 | int8 dot | 12.29 TOPS | TechPowerUp | 4.89–5.47 TF (q8_0 MMQ, 2048³/4096³) | 40–44%; q8_0×f32 is not a pure int8 dot |
 | int4 | 24.58 TOPS | TechPowerUp | not measured | — |
-| DRAM | 128 GB/s (128-bit LPDDR5, 8 Gb/s effective) | `amdgpu_top` | 102.3 GB/s (f32 add) | 80% |
+| DRAM | 128 GB/s (128-bit LPDDR5, 8 Gb/s effective) | `amdgpu_top` | 102.3 GB/s (f32 add, 2026-12-11); 2026-12-20 PMU: 101.4 read / 93.0 write / 93.7 mixed net | 73–79% | same-session PMU ceilings in `PMU-DRAM-PROFILE-2026-12-20.md` |
 
 The 3.072 FP32 / 6.144 FP16 set was derived from 2 FLOP/SP and is **wrong**:
 the measured f32 GEMM is 3.23 TF at 2.9 GHz, already above 3.072. The earlier
