@@ -146,9 +146,12 @@
       "area": "multimodal",
       "title": "Video/audio mmproj work",
       "notes": [
-        "Capacity-bound, not kernel-bound."
+        "Capacity-bound, not kernel-bound.",
+        "Single-request PMU: Gemma image +25.1GB/+0.89s prompt, Muse image +55.8GB/+3.84s, E4B audio +5.19GB/+1.03s (decode unchanged); repeated cached media, multi-image/video and real serving mix unmeasured."
       ],
-      "refs": []
+      "refs": [
+        "bench/results/PROFILING-GAPS-2026-12-20.md"
+      ]
     },
     {
       "id": "npu-offload-xdna",
@@ -224,10 +227,12 @@
       "area": "serving",
       "title": "Gemma uncached/multistream serving profile",
       "notes": [
-        "Profile uncached concurrent prefill, cold start and peak GTT if serving becomes target."
+        "Profile uncached concurrent prefill, cold start and peak GTT if serving becomes target.",
+        "PMU coverage now has Gemma np1/np4 no-draft/MTP cached reps (np4 cuts bytes/output ~49%; MTP np4 −36% bytes/+11–12% speed) plus slot restore0.93GB/0.10s; real llama-swap mix, uncached prefill, multi-image/video still unmeasured."
       ],
       "refs": [
-        "bench/results/SERVING-KVU-2026-12-16.md"
+        "bench/results/SERVING-KVU-2026-12-16.md",
+        "bench/results/PROFILING-GAPS-2026-12-20.md"
       ]
     },
     {
@@ -375,14 +380,16 @@
       "title": "Evaluate Muse DFlash adaptive draft length at long context",
       "notes": [
         "Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.",
-        "iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared."
+        "iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.",
+        "Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57–5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0–2.3×. Need paired deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2×."
       ],
       "refs": [
         "bench/results/TUNING-PLAN-iter34.md",
         "bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md",
         "bench/results/INFO-SWEEP-2026-12-20.md",
         "https://github.com/ggml-org/llama.cpp/issues/34109",
-        "https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp"
+        "https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp",
+        "bench/results/PROFILING-GAPS-2026-12-20.md"
       ]
     },
     {
@@ -462,14 +469,16 @@
       "title": "Plan restoring iter14 sparse-KV tile without Gemma regression",
       "notes": [
         "Focused plan to bring back iter14 A1 (read q8_0 K/V directly in sparse tile): bit-exact, removes 20 conversions/token, +1.1-1.4% @16K/64K and +1.9-2.5% @8K on top of `_fq`; dropped at iter22 for Gemma 128K q8_0 decode regression (split-TU fix rejected).",
-        "Plan must diagnose the Gemma regression (codegen/split-TU vs shared-path fix, no shape hardcoding), then re-measure cumulative decode stack (`_fq` + GET_ROWS_RAW + A1, optional unmeasured A2 threshold) with Gemma 128K guard and KLD/PPL floor."
+        "Plan must diagnose the Gemma regression (codegen/split-TU vs shared-path fix, no shape hardcoding), then re-measure cumulative decode stack (`_fq` + GET_ROWS_RAW + A1, optional unmeasured A2 threshold) with Gemma 128K guard and KLD/PPL floor.",
+        "PMU depth data raises depth payoff: Gemma KV+attention is 32% of read bytes at 64K and 45.6% at 128K (3.211→4.024 GB/tok net, 16.17±0.15 t/s at128K); 64K/128K guards mandatory; Qwen sparse bytes stay flat (+1.2% 16K→64K)."
       ],
       "refs": [
         "bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md",
         "bench/results/TUNING-PLAN-iter14.md",
         "bench/results/TUNING-EVIDENCE-iter14.md",
         "bench/results/TUNING-EVIDENCE-iter22.md",
-        "bench/results/TUNING-VERDICT-iter22-final.md"
+        "bench/results/TUNING-VERDICT-iter22-final.md",
+        "bench/results/PROFILING-GAPS-2026-12-20.md"
       ]
     },
     {
@@ -503,6 +512,69 @@
         "bench/results/Q8-PROD-QUANT-2026-12-14.md",
         "bench/results/INFO-SWEEP-2026-12-20.md",
         "bench/docs/STACK.md"
+      ]
+    },
+    {
+      "id": "muse-dflash-depth-paired",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "muse-decode",
+      "title": "Measure paired Muse DFlash depth curve (16K/32K/64K/128K)",
+      "notes": [
+        "Existing: shallow real-chat DFlash2 2.0–2.3× (acceptance43.5%); one unpaired 64K DFlash15 arm ~5.57–5.9 t/s vs no-draft cross-run 5.0 (acceptance12.15%, draft10.9% wall, target verify87.2%); 16K/32K/128K DFlash unmeasured.",
+        "Use same server/model/prompt pairs no-draft vs DFlash15 (and adaptive widths if iter34) at d16K/d64K/d128K with exact prompt/N lengths; report t/s, acceptance, net PMU GB/output token; feeds iter34 acceptance decision."
+      ],
+      "refs": [
+        "bench/results/PROFILING-GAPS-2026-12-20.md",
+        "bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md",
+        "bench/results/MUSE-PROFILE-2026-12-19.md"
+      ]
+    },
+    {
+      "id": "hip-host-gap-attribution",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "benchmarks",
+      "title": "Attribute host-gap DRAM bytes and CPU phases",
+      "notes": [
+        "Qwen d0 gap16.2% wall carries10.5% PMU bytes (busy64.9/gap39.3 GB/s); Gemma9.8% wall/7.6% bytes; platform-wide PMU mixes CPU/PLE/copies/background and 0.5ms timeline still blurs <1ms edges.",
+        "Add default-off named host phase timers or finer PMU+stack sampling aligned to trace anchors to split PLE/graph splits/copies from GPU work; no HIP per-kernel counters until debugfs/rootless path."
+      ],
+      "refs": [
+        "bench/results/PROFILING-GAPS-2026-12-20.md",
+        "bench/results/HOST-STAGE-PROFILE-2026-12-20.md",
+        "bench/tools/host_profile.py"
+      ]
+    },
+    {
+      "id": "vk-perf-query-backend-wiring",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "benchmarks",
+      "title": "Wire rootless VK perf counters into Vulkan dispatch attribution",
+      "notes": [
+        "Standalone vk_perf_query validates RADV 16 counters: VRAM read exact (+0.0004%), waves/cycles exact, L2 hit33.33%; VRAM write1.50× expected needs calibration; multi-counter queries hit passes=2 stall (single counter per query ~0.05s).",
+        "Next: calibrate write/cache semantics and instrument actual llama Vulkan backend dispatches (hooks/layer) for GPU-only per-kernel attribution; not yet wired."
+      ],
+      "refs": [
+        "bench/results/PROFILING-GAPS-2026-12-20.md",
+        "bench/tools/vk_perf_query.cpp",
+        "bench/tools/vk_stream.comp"
+      ]
+    },
+    {
+      "id": "longctx-prefill-384k-pmu",
+      "status": "parked",
+      "priority": "low",
+      "area": "benchmarks",
+      "title": "PMU profile long-context prefill and 384K decode",
+      "notes": [
+        "Have decode PMU d64K (Qwen/Gemma/Muse) and d128K Gemma only; timed prefill PMU at depth and 384K decode unmeasured.",
+        "Fills cost 219s Qwen64K, 358s Gemma64K, 800s Muse64K, 1489s Gemma128K; 384K/Qwen128K likely hours and GTT-tight — run only when a long-context change needs a guard."
+      ],
+      "refs": [
+        "bench/results/PROFILING-GAPS-2026-12-20.md",
+        "bench/results/MUSE-PROFILE-2026-12-19.md"
       ]
     }
   ]

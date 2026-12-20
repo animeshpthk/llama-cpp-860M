@@ -52,6 +52,38 @@ Updated **2026-12-20** after closing the PMU profiling-gap follow-up pass
   multimodal, real llama-swap concurrency, HIP per-kernel counters, VK backend
   wiring, power/temperature attribution.
 
+## Direction readout and open profiling gaps (2026-12-20)
+
+- **Decode:** Qwen sparse bytes flat to64K (2.690→2.875 GB/tok; root cause
+  host16.2 % wall/10.5 % bytes + launch/kernel efficiency, pure-read roof61 %);
+  Gemma global KV linear (2.242→3.211→4.024 GB/tok at d0/64K/128K, KV+attention
+  32 %→45.6 % read bytes, 16.17±0.15 t/s at128K; bytes-bound); Muse dense
+  weights15GB/tok (81 GB/s ≈80 % pure-read roof at64K; KV only+5.2 %).
+  Matvec kernel roof ~99–102 GB/s; model gap is other kernels/host/launch.
+- **Spec/concurrency:** Gemma MTP −31 % bytes/+36 % cached speed np1; np4
+  concurrency itself −49 % bytes/tok, MTP np4 −36 % bytes but only+11–12 %
+  speed (draft/launch lowers achieved BW49 vs69 GB/s). Muse DFlash shallow
+  2.0–2.3× (acceptance43.5 %), deep64K one unpaired arm ~5.57–5.9 t/s vs
+  no-draft cross-run5.0 (acceptance12.15 %, draft10.9 % wall, verify87.2 %)
+  → adaptive width is a few-% deep gain, bounded; paired deep curve missing.
+- **Prefill/multimodal/slots:** prefill not DRAM-bound (≤43 % pure-read roof);
+  stay on exact work removal. Vision/audio costs are prompt/projector-side
+  (Gemma image +25.1GB/+0.89s, Muse image +55.8GB/+3.84s, E4B audio
+  +5.19GB/+1.03s; decode t/s unchanged); slot restore0.93GB/0.104s not a
+  bottleneck. VK perf query validated standalone but not wired into Vulkan
+  dispatches (write1.5× calibration, single-counter only).
+- **Focus order:** 1) high `iter14-gemma-recovery-plan` — depth payoff now
+  proven by Gemma KV share, must revalidate 64K/128K guards; 2) high
+  `muse-adaptive-draft-length` — run paired deep curve (`muse-dflash-depth-
+  paired`) before implementing/bounding upside; 3) Qwen decode host/launch/
+  fusion (`qwen4-shortrow-q8-matvec`, `strix-decode-fusion-sweep`) and Gemma
+  fixed-overhead (`gemma-swa-decode-profile`, `gemma-q8-producer-fq-overlap`);
+  4) prefill exact stack (`iter20-mask-bounds-stack`, `gdn-chunk-fusion-v2`,
+  `wmma-d256-spill-probe`); 5) medium profiling enablers
+  `muse-dflash-depth-paired`, `hip-host-gap-attribution`,
+  `vk-perf-query-backend-wiring`; low/parked `longctx-prefill-384k-pmu`.
+  No active GPU job; baseline `d830ee1d3` unchanged.
+
 ## Completed task (2026-12-20) — PMU DRAM byte profiling
 
 - **Outcome:** `bench/run.py b/suite --dram read|write [--dram-idle S]` and
@@ -103,12 +135,13 @@ Updated **2026-12-20** after closing the PMU profiling-gap follow-up pass
 
 ## Live state
 
-- **Repo:** local `main` includes PMU harness commit `c45dccc75` and the
-  PMU closeout commit; **not pushed** (no stale untracked files). Earlier local
-  commits: host-stage profiling, info-sweep doc/checklist, task-state. Local
-  `upstream/master` was fetched to **`cd2112da8`** (2026-12-20); baseline
-  worktree remains `d830ee1d3` (upstream `075e6c75d9` + 6 patches) — no rebase
-  yet.
+- **Repo:** local `main` includes PMU harness commit `c45dccc75`, PMU ceiling
+  commit `fd5723b0e`, pure-read/write ceiling `77ef5804c`, profiling-gaps
+  closeout `55607e897`, and this checklist/handoff sync; **not pushed** (no
+  stale untracked files). Earlier local commits: host-stage profiling,
+  info-sweep doc/checklist, task-state. Local `upstream/master` was fetched to
+  **`cd2112da8`** (2026-12-20); baseline worktree remains `d830ee1d3`
+  (upstream `075e6c75d9` + 6 patches) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -574,26 +607,32 @@ a llama-swap-routed catalogue:
   No active/ongoing item; muse iter34 plan is prepared but paused in backlog
   high. No GPU job active.
 - **Backlog high:** none otherwise.
-- **Backlog medium:** `iter20-mask-bounds-stack` (revalidate iter20 exact FA
-  mask bounds on current stack + missing guards; prefill stack with
-  `gdn-chunk-fusion-v2` and Gemma decode stack with upstream #34122),
-  `gemma-q8-producer-fq-overlap` (check whether carried `_fq` shadows
-  upstream #34122 producer q8_1 on Gemma4-26B), `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
-  `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K, target
-  ~1-3% prefill / 0% decode), `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
-  short-row, bit-identical), `strix-decode-fusion-sweep` (grouped
-  matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
-  `qwen-config-smoke` (QwenChat183552/QwenVision98304),
-  `muse-image-384k-smoke` (also deep64K+vision+DFlash GTT peak headroom42.7
-  MiB caution), `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (PR #31746
-  prior with exactness caveat), `gate-on-kld-table`, `next-igpu-release`
-  (baseline now upstream075e/6 patches; upstream master fetched cd2112da8),
+- **Backlog medium:** `muse-dflash-depth-paired` (paired no-draft/DFlash
+  deep16K/32K/64K/128K curve; shallow2–2.3× vs unpaired64K ~1.1–1.2×),
+  `hip-host-gap-attribution` (phase timers/finer PMU to split CPU/PLE/copies/
+  background in gap bytes), `vk-perf-query-backend-wiring` (calibrate write1.5×
+  and wire rootless VK counters into Vulkan dispatches), `iter20-mask-bounds-stack`
+  (revalidate exact FA mask bounds on current stack + missing guards),
+  `gemma-q8-producer-fq-overlap` (check whether carried `_fq` shadows upstream
+  #34122 producer q8_1 on Gemma4-26B), `gdn-chunk-fusion-v2` (strix override-map
+  + LDS-staged `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K,
+  target ~1-3% prefill / 0% decode), `qwen4-shortrow-q8-matvec` (strix
+  fixed-grid Q8_0 short-row, bit-identical), `strix-decode-fusion-sweep`
+  (grouped matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
+  `qwen-config-smoke` (QwenChat183552/QwenVision98304), `muse-image-384k-smoke`
+  (also deep64K+vision+DFlash GTT peak headroom42.7 MiB caution),
+  `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (PR #31746 prior with
+  exactness caveat), `gate-on-kld-table`, `next-igpu-release` (baseline now
+  upstream075e/6 patches; upstream master fetched cd2112da8),
   `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
 - **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
-  `gemma-serving-uncached`, `isa-cache-policy-probe`, `engram-page-faults`,
-  `shallow-nonmatmul-overhead`, `video-audio-mmproj`.
+  `gemma-serving-uncached` (np4/np1 PMU now measured; real llama-swap/uncached
+  prefill/multi-media remain), `isa-cache-policy-probe`, `engram-page-faults`,
+  `shallow-nonmatmul-overhead`, `video-audio-mmproj` (single-request
+  vision/audio PMU deltas measured; repeated cached/multi-image/video remain),
+  `longctx-prefill-384k-pmu` (parked: multi-hour fills/GTT; run only as guard).
 - **Parked/blocked:** `gemma-d512-tile`, `gemma-swa-mask-bounds`, upstream
   follow-ups (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`,
   `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
@@ -786,7 +825,14 @@ a llama-swap-routed catalogue:
    exact, graphics counters exact; write 1.5× needs calibration; standalone
    only). 384K/long prefill/repeated media/HIP per-kernel remain unmeasured.
    No active GPU job; next high `iter14-gemma-recovery-plan`, muse iter34
-   prepared.
+   prepared. Direction readout: Gemma long-context KV/attention (32 %→45.6 %
+   bytes 64K→128K) raises `iter14-gemma-recovery-plan`; Muse DFlash shallow
+   2–2.3× vs unpaired deep64K ~1.1–1.2× (acceptance12.15 %, draft10.9 % wall)
+   bounds adaptive-width upside → run `muse-dflash-depth-paired` first; Qwen
+   decode host/launch (16.2 % wall gap/10.5 % bytes); prefill stays exact work
+   removal. New medium items `muse-dflash-depth-paired`,
+   `hip-host-gap-attribution`, `vk-perf-query-backend-wiring`; parked low
+   `longctx-prefill-384k-pmu`.
 1. **No active GPU job. `host-stage-profile-method` DONE 2026-12-20** (added
    `run.py host`, `tools/host_profile.py`, `op` in-band sclk; first Qwen4 PLE
    d0 captures in `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`: prefill

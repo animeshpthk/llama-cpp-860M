@@ -3316,3 +3316,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   multi-counter passes2 stalls; standalone tool not wired into Vulkan backend.
   Updated README/METHOD/PROFILING/HANDOFF; no model/source patch; no active job;
   next high `iter14-gemma-recovery-plan`; muse iter34 prepared.
+- Profiling direction/checklist sync 2026-12-20: added medium
+  `muse-dflash-depth-paired` (paired deep16K/32K/64K/128K DFlash vs no-draft;
+  shallow2–2.3× vs unpaired deep64K ~5.57–5.9 vs5.0 t/s, acceptance12.15 %,
+  draft10.9 % wall), `hip-host-gap-attribution` (named phase timers/finer PMU
+  to split gap bytes CPU/PLE/copies/background), `vk-perf-query-backend-wiring`
+  (calibrate write1.5× and instrument llama Vulkan dispatches), parked low
+  `longctx-prefill-384k-pmu`; updated `iter14-gemma-recovery-plan` (Gemma
+  KV+attention32 %→45.6 % read bytes at64K/128K; 4.024 GB/tok/16.17 t/s at
+  128K), `muse-adaptive-draft-length` (adaptive upside few-% deep, bound by
+  draft10.9 % wall), `gemma-serving-uncached`, `video-audio-mmproj`. HANDOFF
+  adds direction readout/focus order: iter14 Gemma long-context KV first, deep
+  DFlash curve before adaptive draft, Qwen host/launch/fusion, prefill exact
+  work removal; no active GPU job; baseline `d830ee1d3` unchanged.
