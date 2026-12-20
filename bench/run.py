@@ -531,6 +531,245 @@ class HostSampler(threading.Thread):
             json.dump(data, f)
 
 
+DRAM_BEAT_BYTES = 64
+CAP_PERFMON = 38
+DRAM_PROGRESS_RE = re.compile(r"^llama-bench: benchmark \d+/\d+: (.+?)\s*$")
+
+
+def _perfmon_effective() -> bool:
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("CapEff:"):
+                    return bool(int(line.split()[1], 16) & (1 << CAP_PERFMON))
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
+
+
+def ensure_dram_perfmon() -> None:
+    """`--dram` opens uncore perf fds, so run under the CAP_PERFMON interpreter."""
+    if _perfmon_effective():
+        return
+    perf_py = benv.get("BENCH_PERF_PYTHON")
+    if not perf_py or not os.path.exists(perf_py):
+        die(
+            "--dram needs CAP_PERFMON: set BENCH_PERF_PYTHON to a Python copy with "
+            "cap_perfmon+ep (see bench/docs/PROFILING.md)"
+        )
+    if os.environ.get("BENCH_DRAM_REEXEC") == "1":
+        die(f"{perf_py} does not grant CAP_PERFMON (check getcap)")
+    env = dict(os.environ, BENCH_DRAM_REEXEC="1")
+    os.execve(perf_py, [perf_py, os.path.abspath(__file__), *sys.argv[1:]], env)
+
+
+def _dram_tools():
+    tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import dram_counters
+
+    return dram_counters
+
+
+class DramWatcher(threading.Thread):
+    """Cut llama-bench `--progress` phases against live DRAM counter counts.
+
+    Reads the progress markers from the redirected log and records the current
+    PMU byte count at each marker. `read_bytes()` while enabled returns the
+    running count without resetting it. Sampling is diagnostic: it does not
+    change the run, only adds millisecond-scale boundary reads.
+    """
+
+    def __init__(self, log_path: str, group, poll: float = 0.005) -> None:
+        super().__init__(daemon=True)
+        self.log_path = log_path
+        self.group = group
+        self.poll = poll
+        self.stop_flag = threading.Event()
+        self.events: list[dict] = []
+
+    @staticmethod
+    def marker(line: str) -> str | None:
+        m = DRAM_PROGRESS_RE.match(line.strip())
+        if not m:
+            return None
+        rest = m.group(1).strip()
+        if rest == "starting":
+            return "load+init"
+        for prefix in (
+            "warmup prompt run",
+            "warmup generation run",
+            "depth run",
+            "prompt run",
+            "generation run",
+        ):
+            if rest.startswith(prefix):
+                return rest
+        return None
+
+    def _record(self, label: str) -> None:
+        t = time.monotonic()
+        raw = self.group.read_bytes()
+        self.events.append({"label": label, "t": t, "bytes": raw})
+
+    def _read_lines(self, f) -> None:
+        while True:
+            line = f.readline()
+            if line:
+                label = self.marker(line)
+                if label:
+                    self._record(label)
+                continue
+            if self.stop_flag.is_set():
+                break
+            time.sleep(self.poll)
+
+    def run(self) -> None:
+        deadline = time.monotonic() + 5.0
+        while True:
+            try:
+                with open(self.log_path) as f:
+                    self._read_lines(f)
+                return
+            except FileNotFoundError:
+                if self.stop_flag.is_set() or time.monotonic() > deadline:
+                    return
+                time.sleep(0.002)
+
+
+def _timed_summary(phases: list[dict], pp: int, tg: int, only_clean: bool) -> dict:
+    chosen = [p for p in phases if p["timed"] and not (only_clean and p["ends_process"])]
+    raw = sum(p["raw_bytes"] for p in chosen)
+    net = sum(p["net_bytes"] for p in chosen)
+    sec = sum(p["seconds"] for p in chosen)
+    tokens = 0
+    for p in chosen:
+        tokens += pp if p["phase"].startswith("prompt run") else tg
+    return {
+        "phases": len(chosen),
+        "seconds": round(sec, 4),
+        "raw_bytes": raw,
+        "net_bytes": round(net),
+        "raw_gbps": round(raw / sec / 1e9, 3) if sec > 0 else None,
+        "net_gbps": round(net / sec / 1e9, 3) if sec > 0 else None,
+        "tokens": tokens,
+        "raw_bytes_per_token": round(raw / tokens, 1) if tokens else None,
+        "net_bytes_per_token": round(net / tokens, 1) if tokens else None,
+    }
+
+
+def build_dram_report(
+    *,
+    tag: str,
+    shape: str,
+    group: str,
+    device: str,
+    model: str,
+    binary: str,
+    pp: int,
+    tg: int,
+    reps: int,
+    events: list[dict],
+    t0: float,
+    t_end: float,
+    final_bytes: int,
+    idle_before: dict | None,
+    idle_after: dict | None,
+) -> dict:
+    """Phase table + timed totals, with the measured idle rate subtracted."""
+    idle_samples = [s for s in (idle_before, idle_after) if s]
+    idle_sec = sum(s["seconds"] for s in idle_samples)
+    idle_bytes = sum(s["bytes"] for s in idle_samples)
+    idle_gbps = idle_bytes / idle_sec / 1e9 if idle_sec > 0 else 0.0
+    rate_bps = idle_gbps * 1e9
+
+    pts = [(t0, "launch", 0)]
+    last_t, last_b = t0, 0
+    for ev in events:
+        t = min(max(ev["t"], last_t), t_end)
+        b = min(max(ev["bytes"], last_b), final_bytes)
+        pts.append((t, ev["label"], b))
+        last_t, last_b = t, b
+    pts.append((t_end, None, final_bytes))
+
+    phases: list[dict] = []
+    for k in range(len(pts) - 1):
+        t_a, label_a, b_a = pts[k]
+        t_b, _, b_b = pts[k + 1]
+        sec = max(t_b - t_a, 0.0)
+        raw = max(b_b - b_a, 0)
+        net = raw - rate_bps * sec
+        timed = label_a.startswith(("prompt run", "generation run"))
+        phases.append(
+            {
+                "phase": label_a,
+                "start_s": round(t_a - t0, 4),
+                "seconds": round(sec, 4),
+                "raw_bytes": raw,
+                "net_bytes": round(net),
+                "raw_gbps": round(raw / sec / 1e9, 3) if sec > 0 else None,
+                "net_gbps": round(net / sec / 1e9, 3) if sec > 0 else None,
+                "timed": timed,
+                "ends_process": k == len(pts) - 2,
+            }
+        )
+    total_sec = max(t_end - t0, 0.0)
+    return {
+        "tag": tag,
+        "shape": shape,
+        "group": group,
+        "device": device,
+        "model": os.path.basename(model),
+        "bin": os.path.basename(binary),
+        "sha": bin_sha(binary),
+        "pp": pp,
+        "tg": tg,
+        "reps": reps,
+        "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "idle": {
+            "before": idle_before,
+            "after": idle_after,
+            "seconds": round(idle_sec, 4),
+            "combined_gbps": round(idle_gbps, 3) if idle_sec > 0 else None,
+        },
+        "process": {
+            "seconds": round(total_sec, 4),
+            "raw_bytes": final_bytes,
+            "net_bytes": round(final_bytes - rate_bps * total_sec),
+            "raw_gbps": round(final_bytes / total_sec / 1e9, 3) if total_sec > 0 else None,
+            "net_gbps": round((final_bytes - rate_bps * total_sec) / total_sec / 1e9, 3)
+            if total_sec > 0
+            else None,
+        },
+        "timed": _timed_summary(phases, pp, tg, only_clean=False),
+        "timed_marker_bounded": _timed_summary(phases, pp, tg, only_clean=True),
+        "phases": phases,
+    }
+
+
+def dram_note(report: dict) -> str:
+    t = report["timed_marker_bounded"]
+    if t["tokens"] == 0:
+        t = report["timed"]
+    if t["raw_gbps"] is None:
+        return f"dram={report['group']} (no timed phase)"
+    parts = [
+        f"dram={report['group']}",
+        f"raw={t['raw_gbps']:.1f}GB/s",
+        f"net={t['net_gbps']:.1f}GB/s",
+        f"idle={report['idle']['combined_gbps']:.2f}GB/s"
+        if report["idle"]["combined_gbps"] is not None
+        else "idle=-",
+    ]
+    if t["raw_bytes_per_token"] is not None:
+        parts += [
+            f"raw_bpt={t['raw_bytes_per_token'] / 1e9:.3f}GB",
+            f"net_bpt={t['net_bytes_per_token'] / 1e9:.3f}GB",
+        ]
+    return " ".join(parts)
+
+
 def bin_sha(binary: str) -> str:
     d = os.path.dirname(os.path.abspath(binary))
     while d != "/" and not os.path.exists(os.path.join(d, ".git")):
@@ -771,36 +1010,65 @@ def cmd_bench(args) -> None:
     kv_note = (
         f" kv={kv_label(args)}" if getattr(args, "ctk", None) or getattr(args, "ctv", None) else ""
     )
+    model = getattr(args, "model", MODEL)
+    dram = getattr(args, "dram", None)
+    dram_idle = float(getattr(args, "dram_idle", 2.0))
+    if dram and dram_idle < 0:
+        die("--dram-idle must be >= 0")
+    dc = _dram_tools() if dram else None
+    model_note = f" model={os.path.basename(model)}" if dram else ""
 
-    def one(binary: str, label: str, run: int) -> tuple[str, str, GttSampler | None]:
+    def one(binary: str, label: str, run: int) -> tuple[str, str, GttSampler | None, dict | None]:
         log = os.path.join(d, f"{label}-{shape}-{run}.log")
+        idle_before = dc.sample_idle(dram, dram_idle) if dram and dram_idle > 0 else None
         sampler = ClockSampler()
         sampler.start()
         gtt = GttSampler() if getattr(args, "gtt_trace", False) else None
         if gtt is not None:
             gtt.start()
+        group = None
+        watcher = None
+        t0 = t_end = None
+        final_bytes = 0
+        rc = None
         try:
-            rc = execute(
-                log,
-                [
-                    binary,
-                    "-m",
-                    MODEL,
-                    *lb_flags(
-                        args.depth,
-                        args.pp,
-                        args.tg,
-                        args.dev,
-                        args.reps,
-                        ctk,
-                        args.ub,
-                        args.batch,
-                        ctv=ctv,
-                    ),
-                ],
-                runtime=runtime,
-                extra_env=extra,
-            )
+            argv = [
+                binary,
+                "-m",
+                model,
+                *lb_flags(
+                    args.depth,
+                    args.pp,
+                    args.tg,
+                    args.dev,
+                    args.reps,
+                    ctk,
+                    args.ub,
+                    args.batch,
+                    ctv=ctv,
+                ),
+            ]
+            if dram:
+                argv.append("--progress")
+                Path(log).write_text("")
+                try:
+                    group = dc.PmuGroup(dram).open()
+                except OSError as e:
+                    die(f"dram PMU open failed: {e} (see bench/docs/PROFILING.md)")
+                watcher = DramWatcher(log, group)
+                watcher.start()
+                t0 = time.monotonic()
+                group.enable()
+            try:
+                rc = execute(log, argv, runtime=runtime, extra_env=extra)
+            finally:
+                if group is not None:
+                    t_end = time.monotonic()
+                    group.disable()
+                    final_bytes = group.read_bytes()
+                    watcher.stop_flag.set()
+                    watcher.join(timeout=2)
+                    group.close()
         finally:
             sampler.stop_flag.set()
             sampler.join(timeout=2)
@@ -816,16 +1084,47 @@ def cmd_bench(args) -> None:
             )
         if rc != 0:
             die(f"run failed, see {log}")
-        return sampler.result(), log, gtt
+        dram_report = None
+        if dram:
+            idle_after = dc.sample_idle(dram, dram_idle) if dram_idle > 0 else None
+            dram_report = build_dram_report(
+                tag=args.tag,
+                shape=shape,
+                group=dram,
+                device=args.dev,
+                model=model,
+                binary=binary,
+                pp=args.pp,
+                tg=args.tg,
+                reps=args.reps,
+                events=watcher.events,
+                t0=t0,
+                t_end=t_end,
+                final_bytes=final_bytes,
+                idle_before=idle_before,
+                idle_after=idle_after,
+            )
+            art = os.path.join(d, f"dram-{label}-{shape}-{run}-{dram}.json")
+            dram_report["artifact"] = art
+            with open(art, "w") as f:
+                json.dump(dram_report, f, indent=1)
+        return sampler.result(), log, gtt, dram_report
 
     if args.mode == "abs":
-        clk, log, gtt = one(args.bins[0], "abs", 1)
+        clk, log, gtt, dram_report = one(args.bins[0], "abs", 1)
         v, sd = parse_lb(log)
         gtt_note = f" {gtt.note()}" if gtt is not None else ""
+        dram_note_txt = ""
+        if dram_report is not None:
+            dram_note_txt = (
+                f" {dram_note(dram_report)} artifact={os.path.basename(dram_report['artifact'])}"
+            )
         print(
             f"{args.tag} {shape} {args.dev} reps={args.reps} {clk}"
             f"{'' if gtt is None else ' ' + gtt.note()} -> {v:.2f} ± {sd:.2f}"
         )
+        if dram_report is not None:
+            print(f"  {dram_note(dram_report)} artifact={dram_report['artifact']}")
         append_summary(
             d,
             date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -839,7 +1138,7 @@ def cmd_bench(args) -> None:
             bin=os.path.basename(args.bins[0]),
             sha=bin_sha(args.bins[0]),
             sclk=clk,
-            note=(args.note or "") + kv_note + gtt_note,
+            note=(args.note or "") + kv_note + model_note + gtt_note + dram_note_txt,
         )
         return
 
@@ -857,6 +1156,22 @@ def cmd_bench(args) -> None:
         f"{args.tag} {shape}: A {a1:.2f}/{a2:.2f}  B {b1:.2f}/{b2:.2f}  "
         f"paired {d1:+.2f}% / {d2:+.2f}%  mean {(d1 + d2) / 2:+.2f}%"
     )
+    dram_note_txt = ""
+    if dram:
+        bits = []
+        arts = []
+        for key in (("A", 1), ("B", 1), ("B", 2), ("A", 2)):
+            rep = runs[key][3]
+            t = (
+                rep["timed_marker_bounded"]
+                if rep["timed_marker_bounded"]["tokens"]
+                else rep["timed"]
+            )
+            val = t["net_gbps"]
+            bits.append(f"{key[0]}{key[1]}={val:.2f}" if val is not None else f"{key[0]}{key[1]}=-")
+            arts.append(os.path.basename(rep["artifact"]))
+        dram_note_txt = f" dram={dram} net_gbps[{','.join(bits)}] artifacts={','.join(arts)}"
+        print(f"  dram={dram} net_gbps {', '.join(bits)}")
     append_summary(
         d,
         date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -870,7 +1185,7 @@ def cmd_bench(args) -> None:
         bin=f"{os.path.basename(args.bins[0])}/{os.path.basename(args.bins[1])}",
         sha=f"{bin_sha(args.bins[0])}/{bin_sha(args.bins[1])}",
         sclk=runs[("A", 1)][0],
-        note=(args.note or "") + kv_note,
+        note=(args.note or "") + kv_note + model_note + dram_note_txt,
     )
 
 
@@ -981,6 +1296,9 @@ def cmd_suite(args) -> None:
                 container=b.get("container", False),
                 bundle=b.get("bundle", False),
                 env=b.get("env"),
+                model=b.get("model", getattr(args, "model", MODEL)),
+                dram=getattr(args, "dram", None),
+                dram_idle=getattr(args, "dram_idle", 2.0),
                 note=f"{b['label']} {b.get('note', '')}".strip(),
             )
             cmd_bench(ns)
@@ -1006,6 +1324,9 @@ def cmd_suite(args) -> None:
                     container=b.get("container", False),
                     bundle=b.get("bundle", False),
                     env=b.get("env"),
+                    model=b.get("model", getattr(args, "model", MODEL)),
+                    dram=getattr(args, "dram", None),
+                    dram_idle=getattr(args, "dram_idle", 2.0),
                     note=f"{b['label']} decode".strip(),
                 )
                 cmd_bench(ns)
@@ -3741,6 +4062,20 @@ def main() -> None:
             help="logical batch (-b); 0 = binary default (2048); keep >= --ub",
         )
         p.add_argument("--note", default="")
+        p.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+        p.add_argument(
+            "--dram",
+            choices=("read", "write"),
+            default=None,
+            help="sample amd_df PMU DRAM bytes for this direction (needs CAP_PERFMON; "
+            "read/write are separate passes because the DF PMU has four counters)",
+        )
+        p.add_argument(
+            "--dram-idle",
+            type=float,
+            default=2.0,
+            help="idle DRAM baseline seconds sampled before/after the run (0 disables)",
+        )
 
     b = sub.add_parser("b", help="llama-bench: abs or order-reversed pair")
     b_sub = b.add_subparsers(dest="mode", required=True)
@@ -3768,6 +4103,19 @@ def main() -> None:
     su.add_argument("--env", action="append", metavar="K=V")
     su.add_argument("--only", help="prefill,tg,logits,pairs (default all)")
     su.add_argument("--note", default="")
+    su.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+    su.add_argument(
+        "--dram",
+        choices=("read", "write"),
+        default=None,
+        help="sample amd_df PMU DRAM bytes for each row (single direction)",
+    )
+    su.add_argument(
+        "--dram-idle",
+        type=float,
+        default=2.0,
+        help="idle DRAM baseline seconds sampled before/after each row (0 disables)",
+    )
 
     p = sub.add_parser("p", help="rocprofv3 kernel trace + ubatch bins")
     p.add_argument("tag")
@@ -4057,6 +4405,8 @@ def main() -> None:
     bu.add_argument("--arch", default="gfx1152")
 
     a = ap.parse_args()
+    if getattr(a, "dram", None):
+        ensure_dram_perfmon()
     if a.cmd == "b":
         if a.mode == "abs":
             if a.depth is None:

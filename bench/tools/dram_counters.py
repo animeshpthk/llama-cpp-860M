@@ -4,14 +4,15 @@
 What: opens the `amd_df` PMU (one event per DRAM channel) with the read/write
 "data beats" events from the Zen 5 tables in the Linux kernel
 (`tools/perf/pmu-events/arch/x86/amdzen5/data-fabric.json`), runs a command, and
-reports bytes moved and GB/s. Each beat is 64 bytes.
+reports bytes moved and GB/s. Each beat is 64 bytes. `PmuGroup` is the reusable
+reader behind `run.py b/suite --dram read|write`.
 
 Why: the roofline's DRAM number was an op proxy (`peak_ops` dram_add: 2 reads +
 1 write). These counters separate the directions and, unlike the proxy, can
 measure DRAM traffic inside a real run.
 
-When: to calibrate the proxy, or to answer "is this op bandwidth-bound" for a
-shape the proxy cannot isolate.
+When: to calibrate the proxy, to measure bytes moved by a real workload, or to
+answer "is this op bandwidth-bound" for a shape the proxy cannot isolate.
 
 Not for: gate decisions on its own (it does not change numerics), and it needs
 `CAP_PERFMON`. Uncore PMUs are privileged: as uid 1000 with
@@ -19,7 +20,8 @@ Not for: gate decisions on its own (it does not change numerics), and it needs
 capability to the interpreter once (`sudo setcap cap_perfmon+ep $(readlink -f
 $(command -v python3))`) or, if the perf docs hold for this kernel, relax the
 sysctl (`sudo sysctl -w kernel.perf_event_paranoid=-1`). `--probe` says which
-case you are in.
+case you are in. On this host `BENCH_PERF_PYTHON` points at the capability copy
+(`~/bin/python3.15-perf`); `run.py --dram` re-execs itself under it.
 
 Usage:
     bench/tools/dram_counters.py --probe
@@ -29,11 +31,15 @@ Usage:
 
 One group per invocation: the DF PMU has four counters here, and read+write
 needs eight events, so the command is run twice instead of multiplexing.
+`run.py b abs TAG BIN DEPTH --dram read|write` samples one direction per run
+with phase boundaries from `llama-bench --progress` and subtracts an idle
+baseline; the raw numbers live in `dram-*.json` under the run directory.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import json
 import os
@@ -122,6 +128,89 @@ def read_fd(fd: int) -> int:
     return struct.unpack("Q", buf.raw)[0] if n == 8 else 0
 
 
+def close_counter(fd: int) -> None:
+    with contextlib.suppress(OSError):
+        os.close(fd)
+
+
+class PmuGroup:
+    """One direction (read or write) across all four DRAM channels.
+
+    The four hardware counters are consumed by one group; open a fresh group
+    for each direction (never run read and write simultaneously). `read_bytes`
+    can be called while enabled without resetting the counters (used to cut
+    phase boundaries); `close` releases the fds.
+    """
+
+    def __init__(self, group: str):
+        if group not in ("read", "write"):
+            raise ValueError(f"group must be read or write, not {group!r}")
+        self.group = group
+        self.umask = READ_UMASK if group == "read" else WRITE_UMASK
+        self.fds: list[int] = []
+        self.enabled = False
+
+    def open(self) -> PmuGroup:
+        type_ = df_type()
+        try:
+            for ch in range(CHANNELS):
+                fd, err = open_counter(type_, encode(0x1F + 0x40 * ch, self.umask), 0)
+                if fd is None:
+                    raise OSError(f"amd_df channel {ch}: {err}")
+                self.fds.append(fd)
+        except Exception:
+            self.close()
+            raise
+        return self
+
+    def enable(self) -> None:
+        if not self.enabled:
+            for fd in self.fds:
+                ioctl(fd, IOC_ENABLE)
+            self.enabled = True
+
+    def disable(self) -> None:
+        if self.enabled:
+            for fd in self.fds:
+                ioctl(fd, IOC_DISABLE)
+            self.enabled = False
+
+    def beats(self) -> list[int]:
+        return [read_fd(fd) for fd in self.fds]
+
+    def read_bytes(self) -> int:
+        return sum(self.beats()) * BEAT_BYTES
+
+    def close(self) -> None:
+        if self.enabled:
+            self.disable()
+        for fd in self.fds:
+            close_counter(fd)
+        self.fds = []
+
+
+def sample_idle(group: str, seconds: float) -> dict:
+    """Measure background DRAM traffic for `seconds` with no target running."""
+    pmu = PmuGroup(group).open()
+    try:
+        start = time.monotonic()
+        pmu.enable()
+        time.sleep(seconds)
+        beats = pmu.beats()
+        elapsed = time.monotonic() - start
+        pmu.disable()
+    finally:
+        pmu.close()
+    total = sum(beats) * BEAT_BYTES
+    return {
+        "group": group,
+        "seconds": round(elapsed, 4),
+        "beats": beats,
+        "bytes": total,
+        "gbps": round(total / max(elapsed, 1e-9) / 1e9, 3),
+    }
+
+
 def probe() -> int:
     type_ = df_type()
     print(f"amd_df type={type_} channels={CHANNELS}")
@@ -148,26 +237,24 @@ def probe() -> int:
 
 
 def run_group(group: str, argv: list[str] | None, seconds: float) -> int:
-    type_ = df_type()
-    umask = READ_UMASK if group == "read" else WRITE_UMASK
-    fds: list[int] = []
-    for ch in range(CHANNELS):
-        fd, err = open_counter(type_, encode(0x1F + 0x40 * ch, umask), 0)
-        if fd is None:
-            print(f"channel {ch}: {err}", file=sys.stderr)
-            return 1
-        ioctl(fd, IOC_ENABLE)
-        fds.append(fd)
-    start = time.monotonic()
-    rc = 0
-    if argv:
-        rc = subprocess.run(argv).returncode
-    else:
-        time.sleep(seconds)
-    elapsed = time.monotonic() - start
-    for fd in fds:
-        ioctl(fd, IOC_DISABLE)
-    beats = [read_fd(fd) for fd in fds]
+    try:
+        pmu = PmuGroup(group).open()
+    except OSError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    try:
+        pmu.enable()
+        start = time.monotonic()
+        rc = 0
+        if argv:
+            rc = subprocess.run(argv).returncode
+        else:
+            time.sleep(seconds)
+        elapsed = time.monotonic() - start
+        beats = pmu.beats()
+        pmu.disable()
+    finally:
+        pmu.close()
     total = sum(beats)
     gbs = total * BEAT_BYTES / elapsed / 1e9
     print(

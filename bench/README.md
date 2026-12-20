@@ -26,7 +26,7 @@ a few legacy arm drivers. Measurement protocol and known traps are in
 ## Everyday commands
 
 ```bash
-bench/run.py b abs  TAG BIN DEPTH [--ub N --batch N]  # one number; batch >= ub (llama clamps ub to batch)
+bench/run.py b abs  TAG BIN DEPTH [--ub N --batch N --model M --dram read|write [--dram-idle S]] # one number; batch >= ub
 bench/run.py suite  TAG BIN                # single binary: 0/16K/64K/128K prefill (plan file adds decode + KLD)
 bench/run.py b pair TAG A B DEPTH [--ub N --batch N]  # A B B A, order-reversed (resolves ~3 %)
 bench/run.py p      TAG BIN DEPTH [--tg N] [--ub N --batch N]  # rocprofv3 trace + bins (<= 16K; --tg traces decode)
@@ -213,6 +213,21 @@ bench/run.py suite TAG BIN                      # one binary, 0/16K/64K/128K
 bench/run.py suite TAG --plan bench/suite.json  # the full suite
 ```
 
+`b` and `suite` take `--model PATH` for the other catalogue models, and
+optional `--dram read|write` to sample `amd_df` DRAM data-beat bytes around
+the measured process (CAP_PERFMON is required; `run.py` re-execs itself under
+the interpreter in `BENCH_PERF_PYTHON`, `.env`). Because the DF PMU exposes
+four counters, read and write are separate runs, never multiplexed. With
+`--dram` the target runs with `llama-bench --progress`; a watcher cuts phases
+at those markers (launch, load+init, warmup, depth fill, timed prompt/
+generation reps) and records an idle DRAM baseline for `--dram-idle` seconds
+before and after the run (default 2 s; 0 disables). `$BENCH_ROOT/results/runs/
+<TAG>/dram-<label>-<shape>-<run>-<group>.json` holds per-phase raw/net bytes
+and GB/s, both `timed` and `timed_marker_bounded` (final phase excluded to
+drop process teardown), per-token bytes and the idle samples; the summary note
+carries the compact `dram=...` result. Diagnostic only, not a speed gate; see
+`bench/docs/METHOD.md` §DRAM PMU byte profiling.
+
 `bench/suite.json` is the definition, so the matrix cannot drift per session:
 **upstream master and ours, both dual-backend**, `pp2048` at 0, 16K, 64K and
 128K, `tg128` decode at 0, 16K, 64K and 128K (0 was added to align decode ticks
@@ -312,7 +327,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
 | `charts/plot_depth.py`, `charts/pyproject.toml`, `charts/README.md` | depth-chart renderer (seaborn/matplotlib); style, offline and `--suffix` notes |
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
-| `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
+| `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter reader (`PmuGroup`; `run.py --dram` backend) |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
 | `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |

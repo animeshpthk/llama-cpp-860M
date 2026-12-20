@@ -115,6 +115,52 @@ synchronous stage cost. Reconcile them with `--trace` or a host-stage timeline
 cost. The server trace report calls `set_rows` as the feature-extraction path
 but target-vs-draft attribution remains manual.
 
+## DRAM PMU byte profiling
+
+`amd_df` exposes four general counters for the four DRAM channels, so read
+data beats (umask `0xffe`) and write data beats (umask `0xfff`) are two
+separate runs, never multiplexed; each beat is 64 B and the four channel
+events are summed. The uncore PMU needs `CAP_PERFMON`: run
+`bench/run.py b abs TAG BIN DEPTH ... --dram read` (or `write`); when the
+current process lacks the capability, `run.py` re-execs itself under
+`BENCH_PERF_PYTHON` (the capability copy, `.env`). Without it the command
+fails with the `dram_counters.py --probe` hint. `BENCH_PERF_PYTHON` is a local
+machine path, not a gate knob.
+
+What it does: truncates the run log, starts a watcher on it, enables the PMU
+group immediately before `execute`, passes `--progress` to `llama-bench`, and
+reads the live channel counts at each progress marker (reading while enabled
+does not reset the counters). The markers split launch (process/runtime
+startup), `load+init`, warmup, depth fill (including cached-state markers on
+later reps) and each timed prompt/generation rep; after the target exits the
+counters are disabled and read. A `--dram-idle` baseline (default 2 s; 0
+disables, recorded as `idle.combined_gbps = null`) is sampled before and after
+the target with no workload; `net` values subtract that average rate over each
+interval. The artifact `dram-<label>-<shape>-<run>-<group>.json` records every
+phase (`raw_bytes`, `net_bytes`, `raw_gbps`, `net_gbps`, `seconds`, `timed`,
+`ends_process`) plus:
+
+- `timed`: all prompt/generation phases (tokens = pp/tg per phase);
+- `timed_marker_bounded`: the same excluding the final phase that runs to
+  process exit, so process teardown bytes do not leak into the timed total;
+- `process`: whole target-process window;
+- `idle.before`/`idle.after` raw samples and `idle.combined_gbps`.
+
+`--dram` is a diagnostic byte account, not an accept gate. It counts all DRAM
+reads/writes in the package/system window (GPU, CPU, page cache, desktop
+background) and cannot split GPU from host traffic; the idle baseline is an
+estimate and background varies by ~1-3 GB/s on this desktop, so quote raw and
+net, the shape, model, KV, exact command and base/peak clocks, and use it
+together with traces/op timings. Marker boundaries are polled every 5 ms, so
+each phase boundary carries only that window's tiny traffic drift; phase totals
+for multi-second phases are well below 1 %. When `-d > 0` and `-r > 1`, the
+cached-depth restore between reps is included in the preceding timed phase
+interval (llama-bench emits the next marker after the timed call returns), so
+for a clean depth-phase account use `-r 1` or read `depth run`/`load+init`
+phases separately. The first run to use it was calibration against the
+`peak_ops` proxy in `bench/results/MEMORY-BW-SOURCES-2026-12-13.md`; current
+workload captures live under `$BENCH_ROOT/results/runs/<tag>/`.
+
 ## KLD gate and context cap
 
 **Stock/upstream tool (and any worktree without the streaming patch):** the tool
