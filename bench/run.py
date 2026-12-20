@@ -31,7 +31,10 @@ point must run offline with no install step.
 Output: results/runs/<TAG>/ holds raw logs plus summary.tsv (date, tag, kind,
 shape, device, reps, value, sd, bin, sha, sclk, note). That file is the index to
 compare runs months later, so every run records the in-run mean clock and the
-binary's commit.
+binary's commit. Timed commands also write a `sys-*.json` sidecar with in-run
+0.5 s diagnostic samples of GPU DPM clocks (sclk/mclk/fclk/socclk/dcefclk),
+amdgpu temp/PPT, k10temp and CPU scaling frequency; a compact `sys=` line is
+appended to the note (diagnostic only, never an acceptance gate).
 
 One GPU owner: every command refuses to start while another llama-bench /
 llama-perplexity is running.
@@ -102,6 +105,149 @@ SCLK_F = _drm_attr("pp_dpm_sclk")
 GTT_USED_F = _drm_attr("mem_info_gtt_used")
 GTT_TOTAL_F = _drm_attr("mem_info_gtt_total")
 
+# In-run diagnostic sysfs domains. The run-time read path is deliberately tiny
+# (a few sysfs opens) so the sampler can stay inside every timed command; the
+# sidecar JSON is the record for drift/thermal analysis, never an acceptance gate.
+DRM_CLOCK_F = {
+    name: _drm_attr(f"pp_dpm_{name}") for name in ("sclk", "mclk", "fclk", "socclk", "dcefclk")
+}
+CPU_FREQ_F = "/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq"
+CPU_FREQ_ALT_F = "/sys/devices/system/cpu/cpufreq/policy*/cpuinfo_cur_freq"
+
+
+def _hwmon_dir(name: str) -> str | None:
+    for pattern in (
+        "/sys/class/drm/card*/device/hwmon/hwmon*",
+        "/sys/class/hwmon/hwmon*",
+    ):
+        for base in sorted(glob.glob(pattern)):
+            try:
+                if Path(base, "name").read_text().strip() == name:
+                    return base
+            except OSError:
+                continue
+    return None
+
+
+AMDGPU_HWMON = _hwmon_dir("amdgpu")
+K10TEMP_HWMON = _hwmon_dir("k10temp")
+SENSOR_FIELDS = (
+    ("sclk_mhz", "sclk", "MHz"),
+    ("mclk_mhz", "mclk", "MHz"),
+    ("fclk_mhz", "fclk", "MHz"),
+    ("socclk_mhz", "socclk", "MHz"),
+    ("dcefclk_mhz", "dcefclk", "MHz"),
+    ("gpu_temp_c", "gpuT", "C"),
+    ("gpu_power_w", "PPT", "W"),
+    ("cpu_temp_c", "cpuT", "C"),
+    ("cpu_freq_mhz", "cpuF", "MHz"),
+    ("cpu_freq_max_mhz", "cpuFmax", "MHz"),
+)
+
+
+def _read_float(path: str) -> float | None:
+    try:
+        return float(Path(path).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _read_dpm_mhz(path: str) -> int | None:
+    try:
+        with open(path) as f:
+            for line in f:
+                if "*" in line:
+                    m = re.search(r"(\d+)\s*Mhz", line, re.I)
+                    if m:
+                        return int(m.group(1))
+                    break
+    except OSError:
+        pass
+    return None
+
+
+def _read_cpu_freq_mhz() -> tuple[float | None, float | None]:
+    vals = []
+    for pattern in (CPU_FREQ_F, CPU_FREQ_ALT_F):
+        for path in sorted(glob.glob(pattern)):
+            v = _read_float(path)
+            if v is not None and v > 0:
+                vals.append(v / 1000.0)
+        if vals:
+            break
+    if not vals:
+        return None, None
+    return statistics.mean(vals), max(vals)
+
+
+def sample_sysfs() -> dict[str, float | int | None]:
+    """One in-run diagnostic snapshot: GPU DPM clocks, temps/PPT, CPU freq."""
+    rec: dict[str, float | int | None] = {
+        f"{name}_mhz": _read_dpm_mhz(path) for name, path in DRM_CLOCK_F.items()
+    }
+    if AMDGPU_HWMON:
+        t = _read_float(os.path.join(AMDGPU_HWMON, "temp1_input"))
+        rec["gpu_temp_c"] = None if t is None else t / 1000.0
+        pw = _read_float(os.path.join(AMDGPU_HWMON, "power1_average"))
+        if pw is None:
+            pw = _read_float(os.path.join(AMDGPU_HWMON, "power1_input"))
+        rec["gpu_power_w"] = None if pw is None else pw / 1e6
+    if K10TEMP_HWMON:
+        t = _read_float(os.path.join(K10TEMP_HWMON, "temp1_input"))
+        rec["cpu_temp_c"] = None if t is None else t / 1000.0
+    cpu_mean, cpu_max = _read_cpu_freq_mhz()
+    rec["cpu_freq_mhz"] = cpu_mean
+    rec["cpu_freq_max_mhz"] = cpu_max
+    return rec
+
+
+def summarize_sysfs(samples: list[dict]) -> dict[str, dict[str, float | int]]:
+    out: dict[str, dict[str, float | int]] = {}
+    for key, _, _ in SENSOR_FIELDS:
+        vals = [float(s[key]) for s in samples if s.get(key) is not None]
+        if not vals:
+            continue
+        out[key] = {
+            "n": len(vals),
+            "min": round(min(vals), 2),
+            "mean": round(statistics.mean(vals), 2),
+            "median": round(statistics.median(vals), 2),
+            "max": round(max(vals), 2),
+        }
+    return out
+
+
+def sensors_note(samples: list[dict]) -> str:
+    summary = summarize_sysfs(samples)
+    if not summary:
+        return "sys=-"
+    parts = []
+    for key, short, unit in SENSOR_FIELDS:
+        v = summary.get(key)
+        if not v:
+            continue
+        nd = 1 if unit in ("C", "W") else 0
+        parts.append(f"{short} {v['mean']:.{nd}f}/{v['max']:.{nd}f}{unit}")
+    return "sys=" + " ".join(parts) if parts else "sys=-"
+
+
+def write_sysfs_json(
+    path: str,
+    samples: list[dict],
+    interval_s: float,
+    meta: dict | None = None,
+) -> None:
+    data: dict = {
+        "interval_s": interval_s,
+        "n_samples": len(samples),
+        "summary": summarize_sysfs(samples),
+        "samples": samples,
+    }
+    if meta:
+        data.update(meta)
+    with open(path, "w") as f:
+        json.dump(data, f)
+
 
 # ---------------------------------------------------------------- infrastructure
 
@@ -168,35 +314,46 @@ def gpu_busy() -> list[str]:
 
 
 class ClockSampler(threading.Thread):
-    """In-run sclk. Sampling after a run reads the idle clock and is useless."""
+    """In-run diagnostic sysfs sampler: GPU DPM clocks, temps/PPT, CPU freq.
+
+    Sampling after a run reads idle values and is useless. The full series goes
+    to a per-run sidecar JSON; `result()` keeps the historical `sclk mean/maxMHz`
+    string used in `summary.tsv` for compatibility.
+    """
 
     def __init__(self, interval: float = 0.5) -> None:
         super().__init__(daemon=True)
         self.stop_flag = threading.Event()
-        self.samples: list[int] = []
-        self.sample_times: list[float] = []
+        self.series: list[dict] = []
         self.interval = interval
+        self.started_mono = time.monotonic()
+        self.started_wall = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        self.started_unix = time.time()
 
     def run(self) -> None:
         while not self.stop_flag.is_set():
             now = time.monotonic()
-            try:
-                with open(SCLK_F) as f:
-                    for line in f:
-                        if "*" in line:
-                            m = re.search(r"(\d+)Mhz", line)
-                            if m:
-                                self.samples.append(int(m.group(1)))
-                                self.sample_times.append(now)
-                            break
-            except OSError:
-                pass
+            self.series.append({"t": round(now - self.started_mono, 3), **sample_sysfs()})
             self.stop_flag.wait(self.interval)
 
     def result(self) -> str:
-        if not self.samples:
+        vals = [s["sclk_mhz"] for s in self.series if s.get("sclk_mhz") is not None]
+        if not vals:
             return "sclk -/-"
-        return f"sclk {statistics.mean(self.samples):.0f}/{max(self.samples)}MHz"
+        return f"sclk {statistics.mean(vals):.0f}/{max(vals)}MHz"
+
+    def sensor_note(self) -> str:
+        return sensors_note(self.series)
+
+    def write_json(self, path: str, extra: dict | None = None) -> None:
+        meta = {
+            "started_wall": self.started_wall,
+            "started_unix": self.started_unix,
+            "interval_s": self.interval,
+        }
+        if extra:
+            meta.update(extra)
+        write_sysfs_json(path, self.series, self.interval, meta)
 
 
 class GttSampler(threading.Thread):
@@ -308,8 +465,10 @@ class HostSampler(threading.Thread):
         self.samples: list[dict] = []
         self.pid: int | None = None
         self._smaps_every = max(1, round(0.5 / self.interval)) if smaps else 0
+        self._sensor_every = max(1, round(0.5 / self.interval))
         self._last_gguf: dict[str, dict] = {}
         self._tick = 0
+        self.sensor_samples: list[dict] = []
         self.started_t = time.monotonic()
         self.ended_t = self.started_t
 
@@ -379,16 +538,7 @@ class HostSampler(threading.Thread):
 
     @staticmethod
     def _sclk() -> int | None:
-        try:
-            with open(SCLK_F) as f:
-                for line in f:
-                    if "*" in line:
-                        m = re.search(r"(\d+)Mhz", line)
-                        if m:
-                            return int(m.group(1))
-        except OSError:
-            pass
-        return None
+        return _read_dpm_mhz(SCLK_F)
 
     @staticmethod
     def _status(path: str) -> dict:
@@ -495,6 +645,8 @@ class HostSampler(threading.Thread):
         }
         if self.do_sclk:
             sample["sclk_mhz"] = self._sclk()
+        if (self._tick - 1) % self._sensor_every == 0:
+            self.sensor_samples.append({"t": now, **sample_sysfs()})
         return sample
 
     def run(self) -> None:
@@ -517,6 +669,18 @@ class HostSampler(threading.Thread):
             return "sclk -/-"
         return f"sclk {statistics.mean(vals):.0f}/{max(vals)}MHz"
 
+    def sensor_note(self) -> str:
+        return sensors_note(self.sensor_samples)
+
+    def sensor_summary(self) -> dict[str, dict[str, float | int]]:
+        return summarize_sysfs(self.sensor_samples)
+
+    def write_sensor_json(self, path: str, extra: dict | None = None) -> None:
+        meta = {"interval_s": round(self.interval * self._sensor_every, 3)}
+        if extra:
+            meta.update(extra)
+        write_sysfs_json(path, self.sensor_samples, self.interval * self._sensor_every, meta)
+
     def write_json(self, path: str, extra: dict | None = None) -> None:
         data: dict = {
             "target": self.target,
@@ -525,6 +689,9 @@ class HostSampler(threading.Thread):
             "ended_t": self.ended_t,
             "target_pid": self.pid,
             "samples": self.samples,
+            "sensors_interval_s": round(self.interval * self._sensor_every, 3),
+            "sensors": self.sensor_samples,
+            "sensors_summary": summarize_sysfs(self.sensor_samples),
         }
         if extra:
             data.update(extra)
@@ -1112,7 +1279,9 @@ def cmd_bench(args) -> None:
     dc = _dram_tools() if dram else None
     model_note = f" model={os.path.basename(model)}" if dram else ""
 
-    def one(binary: str, label: str, run: int) -> tuple[str, str, GttSampler | None, dict | None]:
+    def one(
+        binary: str, label: str, run: int
+    ) -> tuple[str, str, GttSampler | None, dict | None, str]:
         log = os.path.join(d, f"{label}-{shape}-{run}.log")
         idle_before = dc.sample_idle(dram, dram_idle) if dram and dram_idle > 0 else None
         sampler = ClockSampler()
@@ -1176,6 +1345,18 @@ def cmd_bench(args) -> None:
                 shape,
                 {"log": log, "note": args.note or ""},
             )
+        sampler.write_json(
+            os.path.join(d, f"sys-{label}-{shape}-{run}.json"),
+            {
+                "tag": args.tag,
+                "shape": shape,
+                "label": label,
+                "run": run,
+                "binary": os.path.basename(binary),
+                "bin_path": binary,
+                "env": extra,
+            },
+        )
         if rc != 0:
             die(f"run failed, see {log}")
         dram_report = None
@@ -1202,10 +1383,10 @@ def cmd_bench(args) -> None:
             dram_report["artifact"] = art
             with open(art, "w") as f:
                 json.dump(dram_report, f, indent=1)
-        return sampler.result(), log, gtt, dram_report
+        return sampler.result(), log, gtt, dram_report, sampler.sensor_note()
 
     if args.mode == "abs":
-        clk, log, gtt, dram_report = one(args.bins[0], "abs", 1)
+        clk, log, gtt, dram_report, sys_note = one(args.bins[0], "abs", 1)
         v, sd = parse_lb(log)
         gtt_note = f" {gtt.note()}" if gtt is not None else ""
         dram_note_txt = ""
@@ -1217,6 +1398,8 @@ def cmd_bench(args) -> None:
             f"{args.tag} {shape} {args.dev} reps={args.reps} {clk}"
             f"{'' if gtt is None else ' ' + gtt.note()} -> {v:.2f} ± {sd:.2f}"
         )
+        if sys_note != "sys=-":
+            print(f"  {sys_note}")
         if dram_report is not None:
             print(f"  {dram_note(dram_report)} artifact={dram_report['artifact']}")
         append_summary(
@@ -1232,7 +1415,12 @@ def cmd_bench(args) -> None:
             bin=os.path.basename(args.bins[0]),
             sha=bin_sha(args.bins[0]),
             sclk=clk,
-            note=(args.note or "") + kv_note + model_note + gtt_note + dram_note_txt,
+            note=(args.note or "")
+            + kv_note
+            + model_note
+            + gtt_note
+            + dram_note_txt
+            + (f" {sys_note}" if sys_note != "sys=-" else ""),
         )
         return
 
@@ -1279,7 +1467,11 @@ def cmd_bench(args) -> None:
         bin=f"{os.path.basename(args.bins[0])}/{os.path.basename(args.bins[1])}",
         sha=f"{bin_sha(args.bins[0])}/{bin_sha(args.bins[1])}",
         sclk=runs[("A", 1)][0],
-        note=(args.note or "") + kv_note + model_note + dram_note_txt,
+        note=(args.note or "")
+        + kv_note
+        + model_note
+        + dram_note_txt
+        + (f" {runs[('A', 1)][4]}" if runs[("A", 1)][4] != "sys=-" else ""),
     )
 
 
@@ -1509,6 +1701,16 @@ def cmd_profile(args) -> None:
     )
     sampler.stop_flag.set()
     sampler.join(timeout=2)
+    sampler.write_json(
+        os.path.join(d, f"sys-trace-{shape}.json"),
+        {
+            "tag": args.tag,
+            "shape": shape,
+            "binary": os.path.basename(args.bin),
+            "bin_path": args.bin,
+            "env": list(args.env or []),
+        },
+    )
     if rc != 0:
         die(f"trace failed, see {log}")
     csv = sorted(
@@ -1568,7 +1770,7 @@ def cmd_profile(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note=f"model={os.path.basename(model)} kv={ctk}/{ctv}",
+        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} {sampler.sensor_note()}",
     )
 
 
@@ -1578,6 +1780,8 @@ def cmd_host(args) -> None:
     Captures what kernel-only traces miss: the period wall between graph
     anchors, GPU-busy union (kernels + copies), GPU-idle host gap split into
     HIP API vs host CPU outside it, and per-window CPU/faults/I/O/GGUF RSS/sclk.
+    Also samples sysfs DPM clocks (sclk/mclk/fclk/socclk/dcefclk), amdgpu
+    temp/PPT, k10temp and CPU scaling_khz at ~0.5 s into the sampler JSON.
     Diagnostic evidence only; tracing and sampling perturb timings.
     """
     model = getattr(args, "model", MODEL)
@@ -1754,7 +1958,7 @@ def cmd_host(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}"
+        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)} {sampler.sensor_note()}"
         + (
             f" dram={dram} timeline={os.path.basename(dram_timeline_path)}"
             if dram_timeline_path
@@ -1783,7 +1987,18 @@ def cmd_op(args) -> None:
     rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
     sampler.stop_flag.set()
     sampler.join(timeout=2)
+    sampler.write_sensor_json(
+        os.path.join(d, f"sys-op-{tag}.json"),
+        {
+            "tag": args.tag,
+            "shape": f"{args.op}{':' + args.case if args.case else ''}",
+            "binary": os.path.basename(args.bin),
+            "bin_path": args.bin,
+            "env": list(args.env or []),
+        },
+    )
     sclk = sampler.result()
+    sys_note = sampler.sensor_note()
     if rc != 0:
         die(f"op bench failed, see {log}")
     if args.test:
@@ -1808,7 +2023,11 @@ def cmd_op(args) -> None:
             bin=os.path.basename(args.bin),
             sha=bin_sha(args.bin),
             sclk=sclk,
-            note="env=" + ",".join(args.env or []) if args.env else "",
+            note=(
+                ("env=" + ",".join(args.env or []) if args.env else "")
+                + (" " if args.env and sys_note != "sys=-" else "")
+                + (sys_note if sys_note != "sys=-" else "")
+            ),
         )
         return
     rows = [ln.strip() for ln in Path(log).read_text().splitlines() if args.op + "(" in ln]
@@ -1837,7 +2056,7 @@ def cmd_op(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sclk,
-        note="",
+        note=sys_note if sys_note != "sys=-" else "",
     )
 
 
@@ -4045,6 +4264,17 @@ def cmd_server(args) -> None:
                 os.unlink(trace_socket)
         sampler.stop_flag.set()
         sampler.join(timeout=2)
+        sampler.write_json(
+            os.path.join(d, f"sys-server-{shape}.json"),
+            {
+                "tag": args.tag,
+                "shape": shape,
+                "binary": os.path.basename(args.bin),
+                "bin_path": args.bin,
+                "model": os.path.basename(args.model),
+                "env": list(args.env or []),
+            },
+        )
         if gtt is not None:
             gtt.stop_flag.set()
             gtt.join(timeout=2)
@@ -4203,6 +4433,9 @@ def cmd_server(args) -> None:
         f"decode {mean_dec:.2f} ± {sd_dec:.2f} t/s  prompt {mean_pp:.2f} t/s  "
         f"max stream latency {max(round_lat):.2f}s  jsonl={jsonl_path}"
     )
+    sys_note = sampler.sensor_note()
+    if sys_note != "sys=-":
+        print(f"  {sys_note}")
     flags = (
         f"kvu={int(args.kvu)} cache_reuse={args.cache_reuse} "
         f"cache_prompt={int(args.cache_prompt)} ignore_eos={int(args.ignore_eos)} "
@@ -4230,6 +4463,7 @@ def cmd_server(args) -> None:
         + slot_note
         + trace_note
         + depth_note
+        + (f" {sys_note}" if sys_note != "sys=-" else "")
     )
     append_summary(
         d,

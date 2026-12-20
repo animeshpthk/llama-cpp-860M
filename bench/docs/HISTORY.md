@@ -3329,3 +3329,17 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   adds direction readout/focus order: iter14 Gemma long-context KV first, deep
   DFlash curve before adaptive draft, Qwen host/launch/fusion, prefill exact
   work removal; no active GPU job; baseline `d830ee1d3` unchanged.
+- Harness sysfs diagnostic sensor sampling added 2026-12-20 (after iter35
+  Stage-1 baseline self-noise showed 64K Gemma q8_0 drift 20.51→20.63→20.90→
+  21.40 t/s (+4.3 %) over 13 min with sclk flat at ~2938–2946 MHz): `run.py`
+  `ClockSampler` now samples every 0.5 s GPU DPM clocks
+  (`sclk`/`mclk`/`fclk`/`socclk`/`dcefclk`), amdgpu edge temp and PPT power,
+  k10temp CPU temp, and CPU per-policy `scaling_cur_freq` mean/max; writes
+  per-run `sys-<label>-<shape>-<run>.json` (`b`), `sys-trace/server/op-*.json`
+  sidecars with summary + raw time series, and appends compact `sys=...` to
+  `summary.tsv` `note`; `HostSampler` (`host`/`op`) records the same series
+  (0.5 s) in `host-sampler-*.json` / `sys-op-*.json`, and `host_profile.py`
+  summarizes it per trace window. Offline idle probe confirmed dynamic
+  `mclk` 800–1000 MHz / `fclk` 1400–1600 MHz while `sclk` 600 MHz idle; host
+  servers/GPU were idle; no model/source patch; baseline `d830ee1d3` unchanged.
+  Updated `bench/README.md`, `bench/docs/METHOD.md`, `bench/docs/PROFILING.md`.

@@ -7,7 +7,7 @@ GPU-busy union (kernels + memory copies), host gap (GPU idle), and how much of
 the idle gap is inside a HIP API call vs host CPU outside HIP API. When a
 host-sampler JSON from `bench/run.py host` is given, it also integrates the
 measured window's host CPU time by thread, page faults, I/O, GGUFS mapping RSS
-(page-cache residency) and in-band sclk.
+(page-cache residency) and in-band sclk plus sysfs clocks/temps/PPT/CPU freq.
 
 When to use it: diagnosing stages that a kernel-only trace cannot see -- CPU
 PLE/engram gather, graph splits, input copies, synchronous waits, short-op
@@ -262,6 +262,43 @@ def _sclk_summary(samples, lo, hi):
     }
 
 
+SENSOR_KEYS = (
+    ("sclk_mhz", "MHz"),
+    ("mclk_mhz", "MHz"),
+    ("fclk_mhz", "MHz"),
+    ("socclk_mhz", "MHz"),
+    ("dcefclk_mhz", "MHz"),
+    ("gpu_temp_c", "C"),
+    ("gpu_power_w", "W"),
+    ("cpu_temp_c", "C"),
+    ("cpu_freq_mhz", "MHz"),
+    ("cpu_freq_max_mhz", "MHz"),
+)
+
+
+def _sensors_summary(sensor_samples, lo, hi):
+    if not sensor_samples:
+        return None
+    out = {}
+    for key, unit in SENSOR_KEYS:
+        vals = [
+            float(s[key])
+            for s in sensor_samples
+            if lo <= _to_float(s.get("t")) <= hi and s.get(key) is not None
+        ]
+        if not vals:
+            continue
+        out[key] = {
+            "unit": unit,
+            "n": len(vals),
+            "mean": round(statistics.mean(vals), 2),
+            "median": round(statistics.median(vals), 2),
+            "min": round(min(vals), 2),
+            "max": round(max(vals), 2),
+        }
+    return out or None
+
+
 def _sampler_summary(sampler_path: str | None, lo_s: float | None, hi_s: float | None):
     if not sampler_path or not os.path.exists(sampler_path):
         return {"available": False, "reason": "no sampler file"}
@@ -330,6 +367,7 @@ def _sampler_summary(sampler_path: str | None, lo_s: float | None, hi_s: float |
     out["rss"] = _rss_summary(samples, lo, hi)
     out["gguf_rss"] = _gguf_rss_summary(samples, lo, hi)
     out["sclk"] = _sclk_summary(samples, lo, hi)
+    out["sensors"] = _sensors_summary(data.get("sensors"), lo, hi)
     # whole-process aggregates still useful context
     whole_lo, whole_hi = t_first, t_last
     out["whole"] = {
@@ -932,6 +970,30 @@ def main():
                 f"  sclk: n={sclk['n']} mean {sclk['mean_mhz']:.0f} median {sclk['median_mhz']:.0f} "
                 f"min {sclk['min_mhz']} max {sclk['max_mhz']} MHz"
             )
+        sensors = sampler.get("sensors")
+        if sensors:
+            clocks = ("sclk_mhz", "mclk_mhz", "fclk_mhz", "socclk_mhz", "dcefclk_mhz")
+            parts = [
+                f"{k.removesuffix('_mhz')} {sensors[k]['mean']:.0f}/"
+                f"{sensors[k]['min']:.0f}/{sensors[k]['max']:.0f}"
+                for k in clocks
+                if k in sensors
+            ]
+            if parts:
+                print("  clocks MHz (mean/min/max): " + " ".join(parts))
+            for key, label, nd in (
+                ("gpu_temp_c", "gpuT", 1),
+                ("gpu_power_w", "PPT", 1),
+                ("cpu_temp_c", "cpuT", 1),
+                ("cpu_freq_mhz", "cpuF", 0),
+                ("cpu_freq_max_mhz", "cpuFmax", 0),
+            ):
+                v = sensors.get(key)
+                if v:
+                    print(
+                        f"  {label}: mean {v['mean']:.{nd}f} median {v['median']:.{nd}f} "
+                        f"min {v['min']:.{nd}f} max {v['max']:.{nd}f} {v['unit']}"
+                    )
     if dram.get("available"):
 
         def _fnum(v, nd=2):

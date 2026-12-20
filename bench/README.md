@@ -203,7 +203,9 @@ It wraps `llama-bench` in `rocprofv3 --runtime-trace` (default; `--trace-mode
 kernel` is the lightest wall-vs-kernel floor without HIP API, `--sys-trace`
 adds HSA API) and runs an in-band `/proc` sampler on the target process
 (shared container PID namespace) recording per-thread CPU, faults, I/O, RSS
-per `.gguf` mapping and sclk at `--sample-interval`. It writes
+per `.gguf` mapping and sclk at `--sample-interval`, plus sysfs clocks
+(`mclk`/`fclk`/`socclk`/`dcefclk`), amdgpu temp/PPT, k10temp and CPU scaling
+frequency at ~0.5 s. It writes
 `host-<shape>.log`, the rocprof CSV set, `host-sampler-<shape>.json`,
 `host-bins-<shape>.tsv` (per anchor bin), `host-report-<shape>.json`,
 `host-<shape>.txt` and a `summary.tsv` row (`kind=host`). `tools/host_profile.py`
@@ -222,9 +224,10 @@ only:** tracing/sampling perturb timings and traced throughput is never e2e
 evidence; the PMU is platform-wide (CPU+GPU+background). Use `-r >= 2` so
 measured bins and their following anchor periods are complete; the final
 anchor bin has no next boundary and is excluded from wall/gap means. `run.py op`
-also records in-band sclk sampled only while the op binary is alive (in the
-`sclk` column; still includes process init/ramp, so use it to reject
-cold-clock runs, not as the steady work clock).
+also records in-band sclk and the sysfs/thermal sensor series sampled only
+while the op binary is alive (`sclk` column plus `sys-op-*.json`; still includes
+process init/ramp, so use it to reject cold-clock runs, not as the steady work
+clock).
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
@@ -323,6 +326,19 @@ ROCm entirely. `p` always uses the container because `rocprofv3` lives there.
 run (`date tag kind shape device reps value sd bin sha sclk note`). That file is
 the index you compare against months later — a number is only quotable if it has
 a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
+
+Every timed command (`b`, `trace`, `op`, `host`, `server`) also writes an in-run
+diagnostic sensor guard to the run directory: `sys-<label>-<shape>-<run>.json`
+for `b`, `sys-<trace|server|op>-*.json` for the other commands (the `host`
+sampler JSON carries the equivalent `sensors` series). The 0.5 s sampler
+records the selected GPU DPM clocks (`sclk`, `mclk`, `fclk`, `socclk`,
+`dcefclk`), amdgpu edge temperature and PPT power, k10temp CPU temperature,
+and per-policy CPU scaling frequency mean/max; each file has `summary` plus the
+raw time series. A compact `sys=...` line is also appended to the `summary.tsv`
+`note`. These values are **diagnostic only** (for drift/thermal analysis and
+guard design), never an acceptance gate or clock normalization; core `sclk`
+remains the `sclk` column. Paths resolve from `/sys/class/drm/card*/device`
+and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 
 ## Hard limits
 

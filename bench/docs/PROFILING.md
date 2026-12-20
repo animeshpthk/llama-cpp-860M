@@ -86,9 +86,14 @@ Remaining gaps:
   per model are measured (`PROFILING-GAPS-2026-12-20.md`); repeated cached
   media, multi-image/video, real-chat np4-vs-np1 across models and Gemma SWA
   decode q8_0 share / D256 WMMA spill targeted profiles remain.
-- **Power/thermal attribution:** sclk is sampled; package power/temperature
-  per phase are not in `run.py`, so shared 65 W CPU/GPU throttling can be seen
-  only as run-to-run noise unless `amdgpu_top` is run separately.
+- **Power/thermal attribution:** timed runs now sample in-run sysfs clocks
+  (`sclk`/`mclk`/`fclk`/`socclk`/`dcefclk`), amdgpu edge temperature/PPT,
+  k10temp CPU temperature and CPU scaling frequency at ~0.5 s into `sys-*.json`
+  (and `host` sampler `sensors`); these are diagnostic, not phase-decomposed
+  package attribution. Named phase power/temperature and clock-normalized or
+  per-phase throttling attribution are still absent; shared 65 W CPU/GPU
+  effects remain visible mainly as run-to-run drift and must be diagnosed from
+  the recorded series (or `amdgpu_top` separately).
 
 Useful docs/references: `HARDWARE-gfx1152.md`, `ROOFLINE.md`, `METHOD.md`,
 `RDNA35-ISA-ROOFLINE-2026-12-18.md`, `MODEL-ISA-AUDIT-2026-12-19.md`,

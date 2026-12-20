@@ -82,9 +82,20 @@ starts or a marker kernel) and reports, per prefill ubatch or decode token:
 - `host_gap = wall - gpu_busy`, split into GPU-idle time inside any HIP API
   interval (`idle_api`) and GPU-idle host time outside HIP API (`idle_host`);
 - the sampler window over the complete measured bins: CPU seconds by thread,
-  minor/major faults, block reads, GGUF mapping RSS, and sclk. GGUF `Rss` is
-  mapped resident PTEs, not the whole page cache: `MADV_WILLNEED`/readahead can
-  raise `read_bytes` without raising `gguf_rss`, so read both.
+  minor/major faults, block reads, GGUF mapping RSS, sclk, and the 0.5 s sysfs
+  diagnostics (`mclk`/`fclk`/`socclk`/`dcefclk`, amdgpu edge temp/PPT,
+  k10temp, CPU scaling frequency). GGUF `Rss` is mapped resident PTEs, not the
+  whole page cache: `MADV_WILLNEED`/readahead can raise `read_bytes` without
+  raising `gguf_rss`, so read both.
+
+Timed `b`/`trace`/`server`/`op` runs write the same diagnostic series to
+`sys-*.json` in the run directory (`summary` + `samples`, with `t` relative to
+sampler start for those files; `host` keeps monotonic `t` aligned to its trace).
+Sampling is read-only sysfs and does not change the work; the series is for
+diagnosing between-run drift (clocks, temperature, PPT, CPU frequency), never
+for normalizing or quoting throughput as e2e evidence. A compact `sys=mean/max`
+summary is appended to the `summary.tsv` `note`; the `sclk` column keeps the
+historical `sclk mean/max` field for compatibility.
 
 Use `-r >= 2` and take the last `reps` prompt/decode runs (`host` computes
 `--keep-last`); the final anchor bin has no next boundary and is excluded from
