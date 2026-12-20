@@ -161,3 +161,6 @@ AGENTS.local.md
 # Local peak-op binaries (built by bench/tools/build_peak_ops.sh)
 /bench/tools/peak_ops
 /bench/tools/peak_ops_hip
+
+# Generated per-iteration reviewer agents (exact one-file verdict scope)
+/.opencode/agents/reviewer-iter*.md

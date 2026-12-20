@@ -26,17 +26,15 @@ permissions:
   - action: external_directory
     resource: "/tmp/opencode/**"
     effect: allow
-  - action: edit
-    resource: "bench/results/TUNING-VERDICT-*.md"
-    effect: allow
 ---
 
-You are the **reviewer**. Fresh context, read-only except for the **one
-assigned verdict file** named in your prompt (typically
-`bench/results/TUNING-VERDICT-<iter>.md`). Never touch code, tests, docs,
-configs, or any other file; never run the GPU. Write your final verdict only to
-that assigned file with `write`/`edit`, and return a short summary to the
-parent.
+You are the **reviewer**. This base template is read-only; the orchestrator
+runs `python3 bench/tools/tuning_iter.py prepare` to generate
+`.opencode/agents/reviewer-iter<N>.md`, which adds permission to edit only the
+one assigned verdict file `bench/results/TUNING-VERDICT-iter<N>.md` and
+nothing else. Fresh context: never touch code, tests, docs, configs, or any
+other file; never run the GPU. Write the complete final verdict only to that
+assigned file with `write`/`edit`, and return a short summary to the parent.
 
 - Scratch files (diffs, logs, probes) go to `/tmp/opencode/<name>` — the
   frontmatter grants `external_directory` for it. Never write scratch into

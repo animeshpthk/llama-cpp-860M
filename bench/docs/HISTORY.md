@@ -3185,3 +3185,23 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   narrow with a cheap falsifier; every plan states its proof path and what
   evidence would falsify it (`TUNING-ROLES.md` new section + planner agent +
   skills).
+- Orchestration lean-up (2026-12-20): `bench/tools/tuning_iter.py`
+  prepares/closes an iteration (worktree from `BENCH_BASELINE`, state
+  `/tmp/opencode/iter<N>/state.json`, generates scoped
+  `.opencode/agents/reviewer-iter<N>.md` with edit permission exactly for
+  `bench/results/TUNING-VERDICT-iter<N>.md`; base reviewer template now
+  read-only); `scribe` subagent owns closeout result doc/HANDOFF/HISTORY
+  bookkeeping (no code/checklist/commit); orchestrator uses short
+  artifact-referencing prompts, lets files carry handoffs, updates checklist
+  status and commits at closeout instead of rewriting docs between roles
+  (`TUNING-ROLES.md` §Lean orchestration; `tuning-loop`/`llama-bench-workflow`
+  skills). `BENCH_BASELINE` added to `.env.example`; generated reviewer files
+  gitignored. Verified generated `reviewer-iter34` exists and is spawnable.
+- iter34 plan written (`bench/results/TUNING-PLAN-iter34.md`): default-off
+  generic per-position acceptance-EMA adaptive DFlash draft width (strix
+  `--spec-draft-adaptive` scaffold, not its accepted-count EMA) with staged
+  proof: Stage -1 source check, Stage 0 no-build fixed 15/5 d16K+d64K probe,
+  Stage 1 build + shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs;
+  acceptance speed bar >=5% deep steady decode-phase or stackable >=0.5% paired
+  (both directions, second block near threshold, less work proof, guard no
+  regression); worktree `llama-iter34` prepared, no GPU job yet.

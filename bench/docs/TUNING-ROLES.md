@@ -1,7 +1,10 @@
 # Tuning roles
 
-Four fresh contexts, file handoff, one GPU owner. Loop:
-**plan -> implement -> review -> test -> plan**.
+Fresh role contexts, file handoff, one GPU owner. Loop:
+**plan -> implement -> review -> test -> plan**; `scribe` runs closeout
+bookkeeping when a stage/iteration closes. The orchestrator routes roles,
+makes stage decisions, and keeps the checklist; it should not be the copy/commit
+typist.
 
 Artifacts (under `bench/results/`; raw runs under
 `$BENCH_ROOT/results/runs/<tag>/`):
@@ -12,15 +15,58 @@ Artifacts (under `bench/results/`; raw runs under
 | the diff in the plan's worktree (default `$BENCH_SRC/llama-fork-dual`, iteration branch) | implementer | code + build + correctness |
 | `TUNING-VERDICT-<iter>.md` | reviewer | accept / revise / reject with evidence |
 | `TUNING-EVIDENCE-<iter>.md` + raw `summary.tsv`/logs | tester | raw A/B, KLD, tests, per-op |
+| result docs + HANDOFF/HISTORY/published docs | scribe (on close) | bookkeeping from artifacts and the orchestrator's decision; no code/GPU/commits |
+| `/tmp/opencode/iter<iter>/state.json` | `bench/tools/tuning_iter.py` | worktree/branch/paths/scoped reviewer agent for the iteration |
 
 Only the tester touches the GPU, and the tester role is run as the `tester`
 subagent (or one dedicated fresh context): the main context must not run the
 approved measurement matrix itself. The tester runs `bench/run.py` and records;
 the planner does the analysis. The reviewer writes **only** its one assigned
 verdict file (`bench/results/TUNING-VERDICT-<iter>.md`) and edits nothing else;
-its config grants edit permission exactly to `bench/results/TUNING-VERDICT-*.md`.
+its per-iteration agent is generated with edit permission exactly to that path.
 The planner checks the verdict and the evidence. The worktrees and current
 baseline are listed in `bench/HANDOFF.md` (`## Trees`).
+
+## Lean orchestration (2026-12-20)
+
+The main context is the **orchestrator**: it routes roles and makes stage
+decisions, not the copy/commit typist. Keep orchestration overhead small:
+
+1. **Prepare once.** `python3 bench/tools/tuning_iter.py prepare --iter N
+   --item <checklist-id> --branch <branch>` creates the iteration worktree from
+   `$BENCH_BASELINE` HEAD, writes
+   `/tmp/opencode/iter<N>/state.json` (worktree, branch, plan/verdict/evidence
+   paths), and generates `.opencode/agents/reviewer-iter<N>.md` from the
+   read-only reviewer template with edit permission **exactly** for
+   `bench/results/TUNING-VERDICT-iter<N>.md`. Spawn `reviewer-iter<N>` for
+   review; do not use a wildcard verdict permission.
+2. **Short artifact-referencing prompts.** Tell each role the iteration number
+   and state/plan path (or worktree/plan path); the role reads `AGENTS.md`,
+   `HANDOFF.md`, the plan, evidence and state itself. Do not paste command
+   lists, matrices, or evidence packs into every prompt when they are already
+   in the plan/state file.
+3. **Let files carry handoffs.** Planner writes the plan and stages/stop rules;
+   implementer leaves the diff in the worktree and reports build/static proof;
+   reviewer writes the verdict file directly; tester writes evidence in the
+   approved form. Between stages, the orchestrator only reads the compact
+   verdict/evidence outcome, makes continue/stop/re-plan decisions, and updates
+   checklist item status/notes with the checklist tools. Avoid rewriting
+   HANDOFF/HISTORY/BENCHMARKS or committing each intermediate artifact; batch
+   narrative docs at closeout.
+4. **Delegate closeout bookkeeping.** On an iteration/stage close, pass the
+   decision and artifact paths to the `scribe` subagent: it writes the result
+   doc and updates `HANDOFF.md`, `HISTORY.md` and (only for accepted/shipped
+   changes) published docs, runs doc/lint checks, and reports files changed.
+   It does not edit code/patches/checklist/plan/verdict/evidence or commit. The
+   orchestrator then updates the checklist (remove dropped item, activate next),
+   runs `tuning_iter.py close --iter N` (removes worktree/branch/scoped
+   reviewer after checking the diff is preserved), runs the repo checks, and
+   makes one commit (or the acceptance commits the contract requires).
+5. **Re-plan on evidence.** Stop/continue/re-rank decisions remain the
+   orchestrator/planner's; the scribe records them after the fact. If a
+   reviewer verdict is revise and the implementer fixes it, keep the same
+   iteration/state; if target/hypothesis is wrong, close and plan the next
+   item.
 
 ## Pre-PR gate: code-review skill
 
@@ -316,9 +362,20 @@ Read the plan, the diff, `AGENTS.md`, `bench/HANDOFF.md`, and
    a production patch without proving the lever.
 
 Write the complete verdict to your **one assigned verdict file**
-(`bench/results/TUNING-VERDICT-<iter>.md`; your permission config allows edits
-only to `bench/results/TUNING-VERDICT-*.md` and nothing else): accept / revise /
-reject, each issue with the evidence, and the next target. Do not code or bench.
+(`bench/results/TUNING-VERDICT-<iter>.md`; the generated per-iteration
+`reviewer-iter<N>` agent's permission allows edit only to that exact path and
+nothing else): accept / revise / reject, each issue with the evidence, and the
+next target. Do not code or bench.
+
+## Scribe (closeout bookkeeping)
+
+When an iteration or stage closes, the `scribe` subagent (fresh context, no
+GPU, no code) receives the orchestrator's decision and artifact paths, writes
+the result doc, updates `bench/HANDOFF.md`, `bench/docs/HISTORY.md` and (only
+if the decision says accepted/shipped) `BENCHMARKS.md`/`README.md`/`STACK.md`,
+runs the allowed doc checks, and returns files changed + check output. It does
+not edit code/patches/checklist/plan/verdict/evidence or commit; the
+orchestrator updates the checklist and commits.
 
 ## Tester (reasoning off/low)
 

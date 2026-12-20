@@ -21,6 +21,7 @@ gate, accept rules). This skill is the short map; that contract owns the details
 | implementer | plan, handoff, worktree | code + build + correctness | code only; no benchmark/KLD/GPU timing |
 | reviewer | plan, diff, evidence | **only** its assigned `bench/results/TUNING-VERDICT-<iter>.md` | accept/revise/reject with findings |
 | tester | plan matrix only | raw runs under `$BENCH_ROOT/results/runs/` + evidence | run `bench/run.py`; no analysis/verdict |
+| scribe | plan/verdict/evidence + orchestrator decision | result doc + HANDOFF/HISTORY (+published docs on accept) | closeout bookkeeping only; no code/GPU/commit |
 
 Only the tester touches the GPU, and the tester is the only GPU owner: spawn the
 `tester` subagent (or one dedicated fresh context) for the approved matrix; the
@@ -32,9 +33,13 @@ plans start with cheap proofs (source/ISA/disasm, host-only, op-level,
 dispatch/ablation probes) gated by explicit stop/continue rules before a
 production build; drill-down plans stay narrow with one cheap falsifier first.
 State the proof path and what evidence would falsify the mechanism instead of
-speculating. The reviewer writes its verdict directly to its one assigned file
-(permissions allow edit only to `bench/results/TUNING-VERDICT-*.md`); it must
-not touch any other file.
+speculating. For review, `bench/tools/tuning_iter.py prepare` generates a
+per-iteration `reviewer-iter<N>` agent with edit permission exactly to
+`bench/results/TUNING-VERDICT-iter<N>.md` (the base reviewer template is
+read-only); spawn that agent and it writes its verdict directly. See
+`TUNING-ROLES.md` §Lean orchestration for the minimal-work routing (short
+artifact-referencing prompts, files carry handoffs, `scribe` handles closeout
+docs, one commit per closeout).
 
 **Acceptance (`TUNING-ROLES.md` §What counts as an accept):** speed bar, the
 stackable micro-win path below the bar (same-binary exact/control-floor quality,

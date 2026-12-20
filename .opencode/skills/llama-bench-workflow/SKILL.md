@@ -45,13 +45,20 @@ measured comparison in the plan. (iter9 lost two days to skipping this.)
 2. **Implement**: one `implementer` subagent per disjoint file set; env-gated
    (`GGML_CUDA_FUSE_<name>` / `GGML_GDN_CHUNK` style), lint, build, correctness
    only. No benchmarks, no KLD.
-3. **Review**: a fresh-context `reviewer`; it may write **only** its one assigned
-   verdict file (`bench/results/TUNING-VERDICT-<iter>.md`; permission allows edit
-   only to `bench/results/TUNING-VERDICT-*.md`) and must not touch any other
-   file. Accept / revise / reject. Only an accepted diff goes to the GPU.
+3. **Review**: prepare the iteration with `bench/tools/tuning_iter.py prepare`
+   (worktree, `/tmp/opencode/iter<N>/state.json`, scoped reviewer agent), and
+   spawn a fresh-context `reviewer-iter<N>` whose only write permission is
+   `bench/results/TUNING-VERDICT-iter<N>.md`. The base `reviewer` template is
+   read-only. Accept / revise / reject; the reviewer writes its verdict file.
+   Only an accepted diff goes to the GPU.
 4. **Test**: the `tester` is the **only GPU owner**, run alone. It runs the
    approved matrix through `bench/run.py` and returns raw evidence; it does not
    interpret. The planner interprets each stage and decides continue/stop/re-plan.
+5. **Closeout**: spawn `scribe` with the decision and artifact paths to write
+   the result doc and update HANDOFF/HISTORY (published docs only if accepted);
+   the orchestrator updates checklist tools, runs `tuning_iter.py close`, and
+   commits once. Keep prompts short: roles read the plan/state/evidence files
+   themselves instead of the orchestrator pasting matrices and evidence.
 
 If the measurement contradicts the hypothesis, go **implement -> plan**: stop,
 report the snag, do not improvise a new direction.

@@ -426,7 +426,15 @@ a llama-swap-routed catalogue:
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
 - **Active/ongoing:** `muse-adaptive-draft-length` (high) moved to active
-  2026-12-20 after iter33 Stage-0 rejection; planner iter34 launched.
+  2026-12-20 after iter33 Stage-0 rejection; iter34 plan written
+  (`TUNING-PLAN-iter34.md`: default-off generic per-position acceptance-EMA
+  adaptive DFlash draft width; Stage -1 source check, Stage 0 no-build fixed
+  15/5 d16K+d64K probe, Stage 1 build + shallow/d16K screens, Stage 2
+  exactness + shallow/d64K pair; acceptance Path 1 >=5% deep decode-phase or
+  Path 2 stackable >=0.5% paired). `tuning_iter.py prepare` created worktree
+  `llama-iter34`/branch `iter34-muse-adaptive-draft` and state
+  `/tmp/opencode/iter34/state.json`; scoped `reviewer-iter34` agent generated.
+  Implementer/test next. No GPU job active.
   `qwen4-decode-smallweight-prefetch` (high) was activated 2026-12-20,
   implemented as the default-off generic `GGML_CUDA_DECODE_WEIGHT_PREFETCH`
   side-stream L2 prefetch probe (worktree `llama-iter33`/branch

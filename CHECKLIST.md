@@ -16,13 +16,14 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Evaluate Muse DFlash adaptive draft length at long context**
   - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
 
-  <details><summary>2 notes · 4 refs</summary>
+  <details><summary>2 notes · 5 refs</summary>
 
   **Notes**
-  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream feature request #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
-  - Port/validate with same-binary deep steady + shallow real-chat e2e, exact greedy/KLD control, and 64K/384K capacity checks.
+  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
 
   **Refs**
+  - `bench/results/TUNING-PLAN-iter34.md`
   - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
   - `bench/results/INFO-SWEEP-2026-12-20.md`
   - `https://github.com/ggml-org/llama.cpp/issues/34109`
