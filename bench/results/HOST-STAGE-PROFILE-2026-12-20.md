@@ -165,3 +165,16 @@ a reject-cold-run guard, not a steady-work clock.
   (upstream PR #33976) on this baseline; measure paired prefill + decode at
   d0/d16K/d64K with same-binary untraced controls and the KLD/PPL gates. Do not
   quote a speed projection from this diagnostic alone.
+
+## Follow-up (iter32, 2026-12-20): the madvise attribution was falsified
+
+The planned `LLAMA_PLE_ADVISE` Stage-0 ablation was built, reviewed and run
+(`PLE-ADVISE-iter32-2026-12-20.md`, `TUNING-PLAN-iter32.md`,
+`TUNING-EVIDENCE-iter32.md`). Skipping per-row `MADV_WILLNEED` (`=0`) or using
+the adaptive skip (`=2`) did **not** reduce sampled `read_bytes` (~2.30–2.37
+MiB/token all arms), did not reduce the decode host gap (`=2` 8.54 ms vs `=1`
+7.55 ms kernel), increased major faults (42→2,137 decode; 17→5,946 prefill),
+and regressed untraced `tg128@d0` by 3.4 %. **The 19× readahead-to-mapped
+identity above is not explained by the per-row madvise policy; do not attribute
+the PLE host gap to `MADV_WILLNEED` without new phase-timed evidence.**
+Rejected at Stage-0, no production patch, no Tier-1 depths run.

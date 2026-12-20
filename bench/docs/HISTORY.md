@@ -3120,3 +3120,16 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   dual build rc0, device objects unchanged static proof) and reviewer
   accepted (`bench/results/TUNING-VERDICT-iter32.md`); tester launched for
   Tier-0 matrix.
+- iter32 **REJECTED at Stage-0, no production patch** (`PLE-ADVISE-iter32-2026-12-20.md`):
+  all 22 Tier-0 runs rc0; Gemma KLD at control floor (mean -0.000000, max
+  0.000038, top-p 100%), E4B PPL 45.9449 both, Qwen greedy digest identical,
+  GET_ROWS 258/258 both, invalid-env warning absent (anomaly). Stage-0 d0
+  host ablation falsified the per-row `MADV_WILLNEED` attribution: decode
+  read_bytes/token 2.32 (`=1`) vs 2.37 (`=2`) vs 2.30 (`=0`) MiB (no ≥2×
+  drop); kernel decode host gap 7.55 vs 8.54 ms (+13%, runtime 7.81→8.72);
+  prefill gap 26.69 vs 27.13 ms (runtime 30.32→31.28); major faults
+  42→2,137 decode, 17→5,946 prefill; untraced tg128@d0 r3 order-reversed
+  `=1` 23.355 vs `=2` 22.56 t/s (**-3.4%**), no GTT return. No Tier-1
+  d16K/d64K matrix; probe worktree/branch deleted; baseline `d830ee1d3`
+  and `build-igpu/bin` untouched; checklist `qwen4-ple-host-profile`
+  removed; next queued high `qwen4-decode-smallweight-prefetch`.

@@ -425,16 +425,17 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `qwen4-ple-host-profile` (high) moved to active
-  2026-12-20; iter32 implemented (`src/llama-impl.cpp` host-only probe in
-  worktree `llama-iter32`/branch `iter32-ple-advise` at `d830ee1d3`, diff
-  `/tmp/opencode/iter32.diff`) and **reviewer-accepted**
-  (`TUNING-VERDICT-iter32.md`); tester running Tier-0 matrix (gates + d0
-  Stage-0 host ablation). Plan: default-off `LLAMA_PLE_ADVISE` host prefetch
-  policy in `llama_prefetch_rows` (1=current/off, 0=no-advice diagnostic,
-  2=adaptive small-gather skip + mincore warm skip); Stage-0 host-trace/
-  ablation then d0/16K/64K paired prefill+decode. No GPU job outside the
-  tester. `host-stage-profile-method` removed 2026-12-20
+- **Active/ongoing:** none. `qwen4-ple-host-profile` (high) was activated
+  2026-12-20, implemented as the host-only `LLAMA_PLE_ADVISE` probe (worktree
+  `llama-iter32`/branch `iter32-ple-advise`, diff `/tmp/opencode/iter32.diff`),
+  reviewer-accepted and Tier-0 tested, then **REJECTED at Stage-0, no
+  production patch** (`PLE-ADVISE-iter32-2026-12-20.md`): adaptive/no advice
+  did not reduce read_bytes (2.37 vs 2.32 MiB/token kernel; `=0` 2.30), did
+  not reduce host gap (8.54 vs 7.55 ms kernel), increased major faults
+  (42→2,137 decode; 17→5,946 prefill), and regressed untraced tg128@d0 by
+  **3.4 %**. Probe worktree/branch deleted; raw runs retained; baseline
+  `d830ee1d3` / `build-igpu/bin` untouched; checklist item removed. No GPU
+  job active. `host-stage-profile-method` removed 2026-12-20
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.
@@ -467,6 +468,30 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Qwen4 PLE adaptive-advice probe — REJECTED at Stage-0, no patch**
+  (`PLE-ADVISE-iter32-2026-12-20.md`, `TUNING-PLAN-iter32.md`,
+  `TUNING-EVIDENCE-iter32.md`, `TUNING-VERDICT-iter32.md`): host-only
+  default-off `LLAMA_PLE_ADVISE` (`=1`/unset current per-row
+  `MADV_WILLNEED`, `=0` no advice, `=2` `<256`-row skip + 64-row `mincore`
+  ≥94 % warm skip) in `llama_prefetch_rows`, baseline `d830ee1d3`, build rc0,
+  164/164 HIP objects metadata/symbols/outer `.text` unchanged, 0 non-path
+  disasm diffs. Tier-0 22 runs all rc0: Gemma KLD floor (mean -0.000000, max
+  0.000038, top-p100%, PPL 2409.272613); E4B PPL 45.9449 both; Qwen greedy
+  server digest identical (`04eca123...`, len340, pred64); GET_ROWS 258/258
+  both; invalid-env warning 0 lines (anomaly). Stage-0 d0 host:
+  decode `read_bytes/token` **2.32** (`=1` kernel) vs **2.37** (`=2`) vs
+  **2.30** (`=0`) — no ≥2× reduction, so the ~2.32 MiB/token read volume is
+  NOT per-row MADV_WILLNEED; kernel host gap **7.55** (`=1`) vs **8.54**
+  (`=2`, +13 %) vs 8.32 (`=0`); runtime 7.81 vs 8.72; prefill gap 26.69 vs
+  27.13 kernel, 30.32 vs 31.28 runtime; read 200.34 vs 224.21 MiB kernel;
+  major faults decode 42→2,137 (`=2`)/2,138 (`=0`), prefill 17→5,946/51,068.
+  Quick untraced tg128@d0 r3 order-reversed: `=1` 23.31/23.40 (mean 23.355)
+  vs `=2` 22.65/22.47 (mean 22.56) = **-3.4 % regression**, GTT peak ~19209
+  MiB no return. Stop before Tier-1 d16K/d64K; hypothesis falsified; probe
+  worktree/branch deleted; raw `$BENCH_ROOT/results/runs/iter32-*`, scratch
+  `/tmp/opencode/iter32*`. Do not reopen madvise/adaptive advice without a
+  new mechanism/phase-timed PLE evidence; strix async ring (`ace2e7b8`) and
+  PR #33976 hot-row cache remain untested separate mechanisms.
 - **Host-stage profile method + Qwen4 PLE d0 first capture**
   (`HOST-STAGE-PROFILE-2026-12-20.md`): `run.py host` + `host_profile.py`
   validated with runtime vs kernel traces and an untraced control.
@@ -477,8 +502,9 @@ a llama-swap-routed catalogue:
   `tg64@d0`: wall 49.3–50.6 ms traced vs 47.3 ms untraced control (r3),
   host gap 7.85/7.64 ms (runtime/kernel), ~70–77 minor faults/token and
   ~2.32 MiB reads/token while GGUF Rss grew only ~120 KiB/token (~19x
-  readahead amplification), consistent with per-row `MADV_WILLNEED` on the
-  lazy 20.27 GiB PLE table; `op` sclk column now in-band (`1637/2665 MHz`
+  readahead amplification), initially consistent with per-row `MADV_WILLNEED`
+  on the lazy 20.27 GiB PLE table — **falsified by iter32 above**; `op` sclk
+  column now in-band (`1637/2665 MHz`
   for GDN test). Do not attribute the whole decode gap to PLE without a
   phase timer/ablation; depth 16K+ and server unmeasured. Raw runs
   `$BENCH_ROOT/results/runs/hostprof-*` (`hostprof-ple-pp2048-d0`,
@@ -598,8 +624,12 @@ a llama-swap-routed catalogue:
    d0 captures in `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`: prefill
    boundary gap ~134 ms / ~8.3k faults / ~29 MiB reads per ubatch; decode
    ~7.6 ms traced gap and ~2.32 MiB/token reads vs ~120 KiB mapped; depth
-   16K+ unmeasured). **Next queued high targets:** `qwen4-ple-host-profile`
-   (adaptive/no madvise or hot-row cache/async ring on this evidence),
+   16K+ unmeasured). **iter32 `qwen4-ple-host-profile` REJECTED at Stage-0
+   2026-12-20** (`PLE-ADVISE-iter32-2026-12-20.md`): `LLAMA_PLE_ADVISE`
+   adaptive/no-advice did not change read_bytes (2.37 vs 2.32 MiB/tok), did
+   not lower host gap (8.54 vs 7.55 ms kernel), raised major faults
+   (42→2,137), and regressed untraced tg128@d0 -3.4%; no patch, worktree
+   deleted, checklist item removed. **Next queued high targets:**
    `qwen4-decode-smallweight-prefetch` (strix +7.9% tg128 prior),
    `muse-adaptive-draft-length` (strix adaptive draft). Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
@@ -725,20 +755,21 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-11. **Key artifacts:** `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
+11. **Key artifacts:** `bench/results/PLE-ADVISE-iter32-2026-12-20.md`,
+   `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
    `bench/results/INFO-SWEEP-2026-12-20.md`,
    `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
    `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
    `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
    CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,
    GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
-   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31}.md`,
+   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31,32}.md`,
    `bench/server_prompts.json`, raw runs
-   `$BENCH_ROOT/results/runs/{iter31-*,iter30-*,iter29-*,muse-prof-*,smoke-*,
-   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,hostprof-*}`, scratch
-   `/tmp/opencode/{iter31.diff,iter31-objcmp.txt,iter31-remap/results.tsv,
-   iter30*,iter29*,draft-benefit,fit-probe,muse-fit,smoke,
-   muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
+   `$BENCH_ROOT/results/runs/{iter32-*,iter31-*,iter30-*,iter29-*,muse-prof-*,
+   smoke-*,baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,hostprof-*}`,
+   scratch `/tmp/opencode/{iter32.diff,iter32*,iter31.diff,iter31-objcmp.txt,
+   iter31-remap/results.tsv,iter30*,iter29*,draft-benefit,fit-probe,muse-fit,
+   smoke,muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
 

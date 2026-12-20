@@ -11,27 +11,6 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
-## Active
-
-- [ ] **Profile Qwen4 PLE host path and evaluate async/hot-row cache**
-  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-ple-host-profile`
-
-  <details><summary>2 notes · 6 refs</summary>
-
-  **Notes**
-  - Host-stage method implemented (`run.py host`, `tools/host_profile.py`); d0 capture in HOST-STAGE-PROFILE-2026-12-20: prefill exposes ~134 ms prompt-boundary gap (~8.3k minor faults, ~29 MiB reads per 512-ubatch); decode ~7.6 ms traced gap and ~2.32 MiB/token read vs ~120 KiB mapped (~19x readahead), consistent with per-row MADV_WILLNEED on 20.27 GiB lazy PLE table.
-  - iter32 plan (`TUNING-PLAN-iter32.md`): default-off `LLAMA_PLE_ADVISE` host prefetch policy in `llama_prefetch_rows` (1=current/off, 0=no-advice diagnostic, 2=adaptive small-gather skip + mincore warm skip); Stage-0 host-trace/ablation then d0/16K/64K paired prefill+decode; depth16K+ and server continuous paths unmeasured.
-
-  **Refs**
-  - `bench/results/TUNING-PLAN-iter32.md`
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`
-  - `bench/results/DECODE-BUDGET-2026-12-14.md`
-  - `https://github.com/ggml-org/llama.cpp/pull/33976`
-  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/src/models/qwen4exp.cpp`
-
-  </details>
-
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
