@@ -56,12 +56,60 @@ The loop is a state machine, not a one-way chain:
 Never skip a state to save time: testing an unaccepted diff wastes the one GPU
 owner, and implementing a plan the reviewer would reject wastes the next round.
 
-## What counts as an accept (2026-12-14)
+## What counts as an accept (2026-12-20)
 
-The numeric bars in a plan ("≥2 % e2e") are **speed bars**, and they exist to stop
-us carrying risk for noise. They are the wrong currency for a patch that does not
-buy speed at all. A patch may be accepted **below the speed bar** when all of the
-following hold, and the reason is written down in the plan and the evidence:
+Large isolated speed jumps are now scarce on this part, so a patch can be
+accepted by any one of three paths. Quality, generic-code, and off-path rules
+are unchanged on every path:
+
+### 1. Speed bar (default)
+
+A plan may set a speed bar (usually `≥2 % e2e`). It is cleared only when the
+same-binary order-reversed paired result meets it and no measured guard cell
+regresses beyond the plan's pre-registered noise bound.
+
+### 2. Stackable micro-win (owner decision 2026-12-20)
+
+Below a plan's speed bar, a patch may be accepted when **all** of the following
+hold; the plan must pre-register the conditions and the evidence must verify
+them:
+
+1. **Quality unchanged:** bit-exact (`ppl --ub 1` identical, or the
+   memcmp/equality check the change admits) or same-binary KLD/PPL at the
+   control floor on a shape that exercises the changed path.
+2. **Consistent wall-clock gain:** same-session order-reversed paired e2e
+   (`A,B,B,A`) on the target headline shape (`pp2048` / `tg128` or the
+   plan's headline) has **both directions positive** and a paired mean of
+   **≥ 0.5 %**. If the gain is near 0.5 % or the paired spread is comparable,
+   run a second order-reversed block and require the combined mean to hold
+   ≥ 0.5 %; report every block, direction, mean, and spread. Traced
+   throughput is never e2e evidence.
+3. **Strictly less work in the changed path:** trace and/or source confirms
+   fewer launches, fewer bytes/instructions, or a shorter critical path — not
+   merely a noisy run, and not added work that happens to trade even.
+4. **No measured regression beyond noise:** every measured guard cell
+   (prefill, decode, server continuous as applicable; all tested depths) stays
+   within its pre-registered paired noise bound, and never worse than **0.5 %**
+   in the mean; no OOM or GTT/host-memory regression. No capacity return is
+   required for this tier.
+5. **Generic/default-off:** no model/layer/expert/shape hardcoding; unset/off
+   path identical to today.
+6. **Stack incrementally:** each patch is measured against the **current
+   cumulative stack**, not an old baseline; interactions are rechecked when a
+   patch lands. Gains are not assumed additive; published numbers are measured
+   on the cumulative stack, and per-patch contributions are reported as paired
+   incremental deltas.
+
+Small exact work-removal wins are expected to accumulate until the next
+bottleneck shifts. A patch that only adds instrumentation, trades equal wall
+time for more work, or has direction/spread ambiguity is still a reject. Do
+not leave a below-0.5 % patch carried on "it feels like less work" without the
+trace proof and paired result.
+
+### 3. Capacity exception (below speed bar, neutral speed)
+
+A patch may be accepted **below the speed bar on neutral speed** when all of
+the following hold, with the reason in the plan and evidence:
 
 1. it is **bit-exact** (`ppl --ub 1` identical, or the memcmp/equality check the
    change admits), so numerics cannot have moved;
@@ -70,22 +118,17 @@ following hold, and the reason is written down in the plan and the evidence:
 3. it **frees capacity that something else is waiting on**: GTT/VRAM headroom (a
    serving slot, a context length, a larger ubatch) or launch budget.
 
-Why: once speed is capped the remaining levers are capacity and launches, and a
-neutral patch that returns memory is a free win carried at the cost of one gate and
-one rebase. Capacity claims must be measured, not projected: A1 (2026-12-14) was
+Capacity claims must be measured, not projected: A1 (2026-12-14) was
 originally cited here for a reserved whole-cache f16 K/V scratch, but 128K GTT
 sampling refuted the all-layers figure and the saving fell below sampler noise;
 the memory claim was withdrawn (`bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md`).
 A1 was carried on bit-exactness plus removed conversion work, not capacity.
+The A1b/iter16 precedent (16K weaker pairing accepted on control-floor KLD +
+identical PPL, trace-proven removed bytes/work, prefill no loss; see
+`bench/results/TUNING-EVIDENCE-iter16.md`) now also fits path 2.
 
-This is an **exception with conditions**, not a lower bar: a patch that merely
-fails to win, without being bit-exact, without removing work, or without returning
-capacity, is still a reject. A plan may pre-register a variant of the exception
-for its shape (the A1b/iter16 precedent: 16K weaker order pairing below 2 %
-accepted on control-floor KLD + identical PPL, trace-proven removed bytes/work,
-prefill no loss, smaller transient activation, explicitly not a capacity claim;
-see `bench/results/TUNING-EVIDENCE-iter16.md`), but every condition must be
-listed before the measurement and verified in the evidence.
+These are **paths with conditions**, not a lower quality bar: every condition
+must be listed before the measurement and verified in the evidence.
 
 ## Subagent execution (2026-12-12)
 

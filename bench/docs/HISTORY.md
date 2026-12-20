@@ -3164,3 +3164,13 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   baseline untouched; checklist `qwen4-decode-smallweight-prefetch` removed;
   `muse-adaptive-draft-length` moved to active (ongoing) with iter34 planner
   launched.
+- Owner acceptance rule update (2026-12-20, `bench/docs/TUNING-ROLES.md`
+  `What counts as an accept`): added **stackable micro-win** path below a
+  plan's speed bar — bit-exact/control-floor quality, same-session
+  order-reversed paired e2e with both directions positive and paired mean
+  **≥0.5%** (second block if near floor), trace/source-proven strictly less
+  work in changed path, no guard cell regression >0.5% mean, generic/
+  default-off, measured incrementally on the current cumulative stack; no
+  capacity return required. Existing speed-bar and capacity-exception paths
+  kept. Rationale: large isolated jumps are scarce and exact small
+  work-removal wins can compound; quality gates unchanged.
