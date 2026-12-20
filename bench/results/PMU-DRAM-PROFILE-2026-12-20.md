@@ -239,9 +239,10 @@ which is why the phase watcher and `timed_marker_bounded` are required.
    393→301; Gemma 46.5→30.2 GB/s raw while 445→258; Muse 47.5→43.9 GB/s raw
    while 102→90. Prefill remains limited by instructions/launches/attention
    compute (the same conclusion as the earlier 38.4 GB/s whole-process 16K
-   Qwen proxy, now measured per timed phase). Writes are 20–31 % of prefill
-   total DRAM traffic (4–12.4 GB/s raw, 1–10 net) and are part of the total;
-   they are not separately attributable without a per-op trace.
+   Qwen proxy, now measured per timed phase). Qwen/Gemma prefill writes are
+   20–31 % of total DRAM traffic (Muse 8–9 %; 4–12.4 GB/s raw, 1–10 net) and
+   are part of the total; they are not separately attributable without a
+   per-op trace.
 2. **Decode weight stream matches the GGUF active bytes within ~2 %.** Net
    read bytes/token at d0 are 2.690 GB Qwen, 2.242 GB Gemma, 15.210 GB Muse vs
    2.659 / 2.190 / 14.917 GB active weights. Decode is effectively a pure-read
