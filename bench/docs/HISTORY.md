@@ -3141,3 +3141,8 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   tg128 screen with pre-registered stop rules, then exactness gates and paired
   d0/16K/64K `pp2048`/`tg128` matrix; expected +0-2% (20-25% chance ≥2%),
   no below-bar exception because prefetch adds work and returns no capacity.
+- iter33 implemented (host+CUDA sources `common-context.cuh`, `ggml-cuda.cu`,
+  `llama-context.cpp`, +183/-0 in worktree `llama-iter33` at `d830ee1d3`,
+  diff `/tmp/opencode/iter33.diff`, canonical dual build rc0, 164/164 baseline
+  device TUs unchanged, new read-only prefetch kernel only) and reviewer
+  accepted (`bench/results/TUNING-VERDICT-iter33.md`). Stage-0 tester next.
