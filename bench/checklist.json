@@ -386,7 +386,7 @@
     },
     {
       "id": "qwen4-decode-smallweight-prefetch",
-      "status": "backlog",
+      "status": "ongoing",
       "priority": "high",
       "area": "qwen4-decode",
       "title": "Port strix Qwen4 small decode-weight L2 prefetch",

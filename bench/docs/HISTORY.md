@@ -3132,4 +3132,5 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `=1` 23.355 vs `=2` 22.56 t/s (**-3.4%**), no GTT return. No Tier-1
   d16K/d64K matrix; probe worktree/branch deleted; baseline `d830ee1d3`
   and `build-igpu/bin` untouched; checklist `qwen4-ple-host-profile`
-  removed; next queued high `qwen4-decode-smallweight-prefetch`.
+  removed; next queued high `qwen4-decode-smallweight-prefetch`, which was
+  moved to active (ongoing) the same day with iter33 planner launched.

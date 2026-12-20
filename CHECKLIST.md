@@ -11,6 +11,25 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
+## Active
+
+- [ ] **Port strix Qwen4 small decode-weight L2 prefetch**
+  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-decode-smallweight-prefetch`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP; Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
+  - Not in baseline; test on our IQ4_XS with paired 0/16K/64K decode, prefill guard, exact outputs/KLD.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/e59e505d24e3bfcf8bf6cd0cd88f1191a600af63`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/28caec6484b312a96eb876beacdb34c52dc05b87`
+  - `https://github.com/halo-box/strix-llama.cpp/pull/347`
+
+  </details>
+
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
@@ -237,23 +256,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   - `bench/results/INFO-SWEEP-2026-12-20.md`
   - `https://github.com/ggml-org/llama.cpp/issues/34109`
   - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
-
-  </details>
-
-- [ ] **Port strix Qwen4 small decode-weight L2 prefetch**
-  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-decode-smallweight-prefetch`
-
-  <details><summary>2 notes · 4 refs</summary>
-
-  **Notes**
-  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP; Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
-  - Not in baseline; test on our IQ4_XS with paired 0/16K/64K decode, prefill guard, exact outputs/KLD.
-
-  **Refs**
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/halo-box/strix-llama.cpp/commit/e59e505d24e3bfcf8bf6cd0cd88f1191a600af63`
-  - `https://github.com/halo-box/strix-llama.cpp/commit/28caec6484b312a96eb876beacdb34c52dc05b87`
-  - `https://github.com/halo-box/strix-llama.cpp/pull/347`
 
   </details>
 
