@@ -3146,3 +3146,21 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   diff `/tmp/opencode/iter33.diff`, canonical dual build rc0, 164/164 baseline
   device TUs unchanged, new read-only prefetch kernel only) and reviewer
   accepted (`bench/results/TUNING-VERDICT-iter33.md`). Stage-0 tester next.
+- iter33 first Stage-0 stopped with no prefetch kernel: temporary direct-stderr
+  diagnostics (`GGML_CUDA_PREFETCH_DEBUG`) showed `pf_on=1 plan_empty=1` at
+  the per-MUL_MAT guard (`node_498 MUL_MAT nrows=16` from Qwen4 PLE heads
+  flattened at decode n_tokens=1). Plan amended: when graph has MUL_MAT_ID
+  nodes, guard on `src[2]->ne[1] > 4` token count; dense fallback unchanged.
+  Debug removed, +194/-0 diff sha `2614ba57...`; reviewer re-review = still
+  accept (`TUNING-VERDICT-iter33.md` addendum).
+- iter33 Stage-0 re-run on amended debug-free binary: d0 traces off/on rc0;
+  `on` trace fired `ggml_cuda_prefetch_kernel` 15,350 calls / 76.8 µs mean /
+  1,179.2 ms = 18.1% traced kernel time (244,963 vs 229,613 calls; median
+  49.8 vs 38.1 ms/bin); quick untraced r3 `tg128@d0` order-reversed off
+  23.51/23.50 (mean 23.505) vs on 21.34/21.39 (mean 21.365 t/s) =
+  **-9.10% regression both directions**; GTT 19116.9–19211.5 MiB no on-growth.
+  **REJECTED at Stage-0, no production patch** (`DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`);
+  no Tier-0/Tier-1; worktree/branch deleted; raw runs `iter33-*` retained;
+  baseline untouched; checklist `qwen4-decode-smallweight-prefetch` removed;
+  `muse-adaptive-draft-length` moved to active (ongoing) with iter34 planner
+  launched.

@@ -13,21 +13,20 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **Port strix Qwen4 small decode-weight L2 prefetch**
-  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-decode-smallweight-prefetch`
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
 
-  <details><summary>2 notes · 5 refs</summary>
+  <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
-  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP (e59e505d + 28caec64 / PR #347); Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
-  - iter33 plan (`TUNING-PLAN-iter33.md`): default-off `GGML_CUDA_DECODE_WEIGHT_PREFETCH` generic side-stream prefetch in `ggml-cuda` + llama-context proc hook; Stage-0 d0 trace + quick tg128 screen then exactness gates and paired d0/16K/64K prefill+decode; est +0-2%, 20-25% chance ≥2%.
+  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream feature request #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - Port/validate with same-binary deep steady + shallow real-chat e2e, exact greedy/KLD control, and 64K/384K capacity checks.
 
   **Refs**
-  - `bench/results/TUNING-PLAN-iter33.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
   - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/halo-box/strix-llama.cpp/commit/e59e505d24e3bfcf8bf6cd0cd88f1191a600af63`
-  - `https://github.com/halo-box/strix-llama.cpp/commit/28caec6484b312a96eb876beacdb34c52dc05b87`
-  - `https://github.com/halo-box/strix-llama.cpp/pull/347`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
 
   </details>
 
@@ -242,23 +241,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   </details>
 
 ## Backlog
-
-- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
-  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
-
-  <details><summary>2 notes · 4 refs</summary>
-
-  **Notes**
-  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream feature request #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
-  - Port/validate with same-binary deep steady + shallow real-chat e2e, exact greedy/KLD control, and 64K/384K capacity checks.
-
-  **Refs**
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/ggml-org/llama.cpp/issues/34109`
-  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
-
-  </details>
 
 - [ ] **Gate-on KLD table for current 6-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`

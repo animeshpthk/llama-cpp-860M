@@ -425,16 +425,20 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `qwen4-decode-smallweight-prefetch` (high) moved to
-  active 2026-12-20 after iter32 rejection; iter33 plan written
-  (`bench/results/TUNING-PLAN-iter33.md`): default-off generic
-  `GGML_CUDA_DECODE_WEIGHT_PREFETCH` side-stream L2 prefetch of small decode
-  weights (strix `e59e505d` + `28caec64`), adapted to baseline concurrent-
-  event/internal-async machinery; **reviewer-accepted**
-  (`TUNING-VERDICT-iter33.md`, worktree `llama-iter33`/branch
-  `iter33-qwen4-decode-prefetch`, diff `/tmp/opencode/iter33.diff`); tester
-  Stage-0 next (d0 trace prefetch kernel presence + quick tg128 order-reversed
-  screen), then gates/paired matrix only if continue. No GPU job active.
+- **Active/ongoing:** `muse-adaptive-draft-length` (high) moved to active
+  2026-12-20 after iter33 Stage-0 rejection; planner iter34 launched.
+  `qwen4-decode-smallweight-prefetch` (high) was activated 2026-12-20,
+  implemented as the default-off generic `GGML_CUDA_DECODE_WEIGHT_PREFETCH`
+  side-stream L2 prefetch probe (worktree `llama-iter33`/branch
+  `iter33-qwen4-decode-prefetch`, final diff `/tmp/opencode/iter33.diff`
+  sha256 `2614ba57...`), reviewer-accepted (with Stage-0 guard amendment) and
+  Stage-0 tested, then **REJECTED at Stage-0, no production patch**
+  (`DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`): prefetch kernel fired
+  (15,350 calls, 76.8 µs mean, 18.1 % of traced kernel time) but untraced
+  `tg128@d0` r3 order-reversed regressed **21.365 vs 23.505 t/s = −9.10 %**
+  in both directions, no GTT return. Probe worktree/branch deleted; raw runs
+  retained; baseline `d830ee1d3` / `build-igpu/bin` untouched; checklist item
+  removed. No GPU job active.
   `qwen4-ple-host-profile` (high) was activated
   2026-12-20, implemented as the host-only `LLAMA_PLE_ADVISE` probe (worktree
   `llama-iter32`/branch `iter32-ple-advise`, diff `/tmp/opencode/iter32.diff`),
@@ -449,9 +453,9 @@ a llama-swap-routed catalogue:
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.
-- **Next queued high:** `muse-adaptive-draft-length` (strix
-  `--spec-draft-adaptive`; long-context low acceptance). `qwen4-decode-
-  smallweight-prefetch` is active planning. No GPU job started.
+- **Next queued high:** none (both high targets consumed: iter32 PLE advice
+  rejected Stage-0, iter33 decode weight prefetch rejected Stage-0).
+  `muse-adaptive-draft-length` is active planning. No GPU job started.
 - **Backlog high:** none otherwise.
 - **Backlog medium:** `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
   `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K, target
@@ -477,6 +481,28 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Qwen4 decode small-weight side-stream prefetch — REJECTED at Stage-0, no
+  patch** (`DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter33.md`): default-off generic
+  `GGML_CUDA_DECODE_WEIGHT_PREFETCH` adapted from strix `e59e505d` + `28caec64`
+  (3 files +194/0; baseline `d830ee1d3`; 164/164 device TUs unchanged; one
+  read-only `ggml_cuda_prefetch_kernel`, 8 VGPR/16 SGPR/0 spills). First
+  Stage-0 trace stopped before kernel launch because the per-`MUL_MAT`
+  `ggml_nrows>4` guard tripped on Qwen4 PLE matmuls (`nrows=16` from 16
+  flattened PLE heads at decode `n_tokens=1`); debug diagnostics added
+  (`GGML_CUDA_PREFETCH_DEBUG`), guard amended to use `MUL_MAT_ID`
+  `src[2]->ne[1]` token count when routed experts exist (dense fallback
+  unchanged), debug removed, re-reviewed accept. Re-run Stage-0 on debug-free
+  candidate (`libggml-hip` `860d2463...`): d0 trace off 229,613 calls, median
+  38.1 ms/bin, 0 prefetch lines; on 244,963 calls, median 49.8 ms/bin,
+  `ggml_cuda_prefetch_kernel` 15,350 calls / 76.8 µs mean / 1,179.2 ms = 18.1 %
+  traced kernel time; quick untraced r3 `tg128@d0` order-reversed off
+  23.51/23.50 (mean 23.505) vs on 21.34/21.39 (mean 21.365 t/s) =
+  **−9.10 % regression both directions**; GTT peak 19116.9–19211.5 MiB, no
+  on-specific growth/OOM. Stop before Tier-0/Tier-1; no retuning. Raw
+  `$BENCH_ROOT/results/runs/iter33-*`; scratch `/tmp/opencode/iter33*`. The
+  gfx1151 +7.9 % strix prefetch result does not transfer to gfx1152 8 CU /
+  1 MiB L2; do not reopen without a new mechanism/evidence.
 - **Qwen4 PLE adaptive-advice probe — REJECTED at Stage-0, no patch**
   (`PLE-ADVISE-iter32-2026-12-20.md`, `TUNING-PLAN-iter32.md`,
   `TUNING-EVIDENCE-iter32.md`, `TUNING-VERDICT-iter32.md`): host-only
@@ -638,9 +664,14 @@ a llama-swap-routed catalogue:
    adaptive/no-advice did not change read_bytes (2.37 vs 2.32 MiB/tok), did
    not lower host gap (8.54 vs 7.55 ms kernel), raised major faults
    (42→2,137), and regressed untraced tg128@d0 -3.4%; no patch, worktree
-   deleted, checklist item removed. **Next queued high targets:**
-   `qwen4-decode-smallweight-prefetch` (strix +7.9% tg128 prior),
-   `muse-adaptive-draft-length` (strix adaptive draft). Rebased
+   deleted, checklist item removed. **iter33 `qwen4-decode-smallweight-prefetch`
+   REJECTED at Stage-0 2026-12-20** (`DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`):
+   first trace stopped on PLE `nrows=16` guard false-empty; guard amended to
+   `MUL_MAT_ID` token count and debug removed; re-run fired 15,350 prefetch
+   calls (18.1% traced kernel time) but untraced tg128@d0 regressed -9.10%
+   both directions; no patch, worktree deleted, checklist item removed.
+   **Next queued high: none; active planning `muse-adaptive-draft-length`**
+   (strix adaptive draft). Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
@@ -764,7 +795,8 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-11. **Key artifacts:** `bench/results/PLE-ADVISE-iter32-2026-12-20.md`,
+11. **Key artifacts:** `bench/results/DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
+   `bench/results/PLE-ADVISE-iter32-2026-12-20.md`,
    `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
    `bench/results/INFO-SWEEP-2026-12-20.md`,
    `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
@@ -772,11 +804,12 @@ a llama-swap-routed catalogue:
    `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
    CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,
    GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
-   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31,32}.md`,
+   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31,32,33}.md`,
    `bench/server_prompts.json`, raw runs
-   `$BENCH_ROOT/results/runs/{iter32-*,iter31-*,iter30-*,iter29-*,muse-prof-*,
-   smoke-*,baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,hostprof-*}`,
-   scratch `/tmp/opencode/{iter32.diff,iter32*,iter31.diff,iter31-objcmp.txt,
+   `$BENCH_ROOT/results/runs/{iter33-*,iter32-*,iter31-*,iter30-*,iter29-*,
+   muse-prof-*,smoke-*,baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,
+   hostprof-*}`, scratch
+   `/tmp/opencode/{iter33*,iter32.diff,iter32*,iter31.diff,iter31-objcmp.txt,
    iter31-remap/results.tsv,iter30*,iter29*,draft-benefit,fit-probe,muse-fit,
    smoke,muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
 

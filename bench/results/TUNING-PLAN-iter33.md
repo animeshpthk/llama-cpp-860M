@@ -113,6 +113,42 @@ Implementer must re-check exact symbols/line numbers in
 `git merge-base --is-ancestor`/source absence before building; upstream raw
 indices above are from `075e6c75d9`, not guesses about strix.
 
+### Stage-0 amendment after first run (2026-12-20)
+
+The first Stage-0 d0 trace showed no `ggml_cuda_prefetch_kernel` even though
+`pf_on` was true (`weight_prefetch=1`, `concurrent_events=0`,
+`internal_async_open=0`, `cc=0x1001152`, RDNA3.5=1) and setter handles were
+created. Temporary direct-stderr diagnostics (`GGML_CUDA_PREFETCH_DEBUG=1`,
+not shipped) showed `ggml_cuda_prefetch_build` returned an empty plan at its
+batch guard:
+
+```
+[iter33-pf] build guard=MUL_MAT node=node_498 op=MUL_MAT nrows=16 nodes=5512
+```
+
+Cause: Qwen4's PLE key/value matmuls receive the PLE embedding `[ple_head_dim *
+ple_n_heads, n_tokens]`; at decode `n_tokens=1` but the flattened multi-head
+input has **`ggml_nrows(src1) = 16`**. The plan's "no matmul >4 columns" guard
+therefore misclassified every Qwen4 decode graph as prefill and disabled the
+prefetch plan. Strix's tree did not hit this (different Qwen4 graph/PLE
+presence); our baseline has PLE n-grams per `qwen4exp.cpp`.
+
+**Approved fix (plan amendment):** in `ggml_cuda_prefetch_build`, when the
+graph contains one or more `MUL_MAT_ID` nodes, use their ids token count
+(`src[2]->ne[1]`, the true `n_tokens` per `ggml_mul_mat_id`) as the
+decode/prefill guard: return empty if **any** `MUL_MAT_ID` has
+`src[2]->ne[1] > 4`. Only when the graph has **no** `MUL_MAT_ID` node fall
+back to the existing `MUL_MAT` `ggml_nrows(src1) > 4` check. This stays generic
+(no model/layer/shape hardcoding): `MUL_MAT_ID` ids expose token count directly;
+dense graphs without routed experts keep the prior guard. Prefill with any
+`MUL_MAT_ID` still returns an empty plan (`n_tokens > 4`), so the prefill guard
+and no-regression intent are unchanged. Remove all temporary
+`GGML_CUDA_PREFETCH_DEBUG`/`fprintf` diagnostics before rebuilding for review
+and Stage-0 re-run; the final diff must contain only the production mechanism
+(one plan-builder guard change on top of the originally reviewed diff).
+Evidence: `bench/results/TUNING-EVIDENCE-iter33.md` Stage-0 diagnostics; raw
+`iter33-diag-pf-tg8`.
+
 ## Prior art
 
 Prior-art search run at planning time against upstream open PRs/issues, merged
