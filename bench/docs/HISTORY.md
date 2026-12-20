@@ -3106,3 +3106,5 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
 - Checklist: added medium `gdn-chunk-fusion-v2` (strix override-map +
   LDS-staged `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K,
   target ~1-3% prefill / 0% decode).
+- Checklist: `qwen4-ple-host-profile` moved from backlog to active (ongoing)
+  2026-12-20; iter32 planner launched.

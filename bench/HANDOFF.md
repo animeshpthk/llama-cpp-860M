@@ -425,18 +425,17 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** none. `host-stage-profile-method` removed 2026-12-20
+- **Active/ongoing:** `qwen4-ple-host-profile` (high) moved to active
+  2026-12-20; planner iter32 launched (default-off/adaptive madvise or
+  async/hot-row cache on the d0 host evidence; depth 16K/64K host captures
+  first). No GPU job active. `host-stage-profile-method` removed 2026-12-20
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
-  `muse-profile-dflash` completed with **no patch**. No GPU job active.
-- **Next queued high:** `qwen4-ple-host-profile` (first d0 host diagnostic
-  done: prefill exposes ~134 ms boundary gap per prompt with ~8.3k minor
-  faults/~29 MiB reads per 512-ubatch; decode ~7.6 ms traced gap and
-  ~2.32 MiB/token reads vs ~120 KiB mapped; next test adaptive/no madvise
-  and/or hot-row cache/async ring at d0/16K/64K), `qwen4-decode-smallweight-
-  prefetch` (strix side-stream small-weight prefetch, +7.9% Qwen4 tg128 prior),
-  `muse-adaptive-draft-length` (strix `--spec-draft-adaptive`; long-context
-  low acceptance). No GPU job started.
+  `muse-profile-dflash` completed with **no patch**.
+- **Next queued high:** `qwen4-decode-smallweight-prefetch` (strix side-stream
+  small-weight prefetch, +7.9% Qwen4 tg128 prior), `muse-adaptive-draft-length`
+  (strix `--spec-draft-adaptive`; long-context low acceptance). No GPU job
+  started.
 - **Backlog high:** none otherwise.
 - **Backlog medium:** `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
   `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K, target

@@ -403,7 +403,7 @@
     },
     {
       "id": "qwen4-ple-host-profile",
-      "status": "backlog",
+      "status": "ongoing",
       "priority": "high",
       "area": "qwen4-decode",
       "title": "Profile Qwen4 PLE host path and evaluate async/hot-row cache",
