@@ -3066,3 +3066,40 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `gemma-swa-decode-profile`, `host-stage-profile-method`; updated
   `wmma-d256-spill-probe` with PR #31746 exactness caveat; HANDOFF updated.
   No GPU job started.
+
+## 2026-12-20 12:00 — host-stage profiling method DONE + first Qwen4 PLE d0 capture
+
+- Harness: added `bench/run.py host` (rocprofv3 runtime/kernel/sys trace +
+  target-only `/proc` `HostSampler` for per-thread CPU, faults, I/O, per-GGUF
+  smaps RSS and in-band sclk), `bench/tools/host_profile.py` (anchor bins at
+  `qsa` indexer groups/marker; wall period, kernel+copy union, host gap split
+  into GPU-idle HIP API vs host outside API; sampler-window integration),
+  in-band sclk for `run.py op` (was empty), and README/METHOD host-stage
+  section with tracer-perturbation/async-server-bracket caveats.
+- Tester captures (baseline `d830ee1d3` build13526, Qwen4 IQ4_XS, gpu-first,
+  `MemoryMax=27G`, runs `$BENCH_ROOT/results/runs/hostprof-*`; result doc
+  `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`): prefill `pp2048@d0`
+  runtime vs kernel trace gave wall 1275.6/1281.5 ms per 512 ubatch, host
+  gap mean 31.3/30.0 ms, median 12.3/11.5 ms, with periodic prompt-boundary
+  gap 134.0/136.3 ms (runtime idle_host 123.9 ms; persists kernel-only);
+  sampler window ~8.95 s gave ~6.5-6.9k minflt/s (~8.3-8.8k per ubatch),
+  ~202-205 MiB reads (~29 MiB/ubatch), shard2 Rss +229-261 MiB, sclk median
+  2970 MHz. Decode `tg64@d0` (127 complete tokens) runtime vs kernel trace:
+  wall 49.29/50.56 ms, host gap 7.85/7.64 ms (15.9/15.1%; idle_api 5.42 +
+  idle_host 2.44 runtime; kernel-only all in idle_host), same-session
+  untraced `b abs tg128 -r3` 21.14±0.59 t/s (47.3 ms implied, r3/ramp
+  limited); window reads 294.8/294.6 MiB (~2.32 MiB/token) while GGUF Rss
+  grew only ~15 MiB (~120 KiB/token; ~19x readahead amplification), minflt
+  70.7-77.3/token, majflt 0.33-0.34/token, sclk median 2862-2887 MHz.
+  Short `tg8@d0` capture was clock-ramp limited (sclk 2215 MHz) and retained
+  only as a trap. `run.py op` GDN validation returned 1089.30 us/run with
+  sclk 1637/2665 MHz populated. No source/config change; depth 16K+ and
+  server continuous paths unmeasured.
+- Verdict: method validated; Qwen4 PLE host path is page-fault/readahead
+  material (prefill exposed boundary gap; decode 2.32 MiB/token reads from
+  per-row MADV_WILLNEED-like readahead, not tracer artifact). Do not
+  attribute full decode gap to PLE without phase timer/ablation; next high
+  `qwen4-ple-host-profile` tests default-off/adaptive madvise/prefetch or
+  hot-row cache/async ring at d0/16K/64K with untraced controls + KLD/PPL.
+  Checklist: `host-stage-profile-method` removed; `qwen4-ple-host-profile`
+  updated with evidence. HANDOFF updated.

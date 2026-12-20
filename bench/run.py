@@ -9,6 +9,7 @@
   run.py suite  TAG BIN  [--depths 0,16384,65536,131072] [same b options]  # prefill ladder
   run.py b pair TAG BIN_A BIN_B DEPTH  [same options]        # A B B A, order-reversed
   run.py p      TAG BIN DEPTH  [--pp N --tg N --qsa N --kv T --ctk T --ctv T]  # rocprofv3 trace
+  run.py host   TAG BIN DEPTH  [same shape flags]  # host-stage wall-vs-kernel + /proc
   run.py op     TAG BIN OP     [--case "k=v,..." --env K=V]  # test-backend-ops perf
   run.py k      TAG BASE TEST  [--env-base K=V --env-test K=V --ctx N --chunks N]
   run.py ppl    TAG PERPLEXITY [--ctx N --chunks N --ub N --env K=V]  # plain PPL, decode check
@@ -39,6 +40,7 @@ llama-perplexity is running.
 from __future__ import annotations
 
 import argparse
+import collections
 import concurrent.futures
 import contextlib
 import glob
@@ -271,6 +273,257 @@ class GttSampler(threading.Thread):
                 {"t": round(t, 3), "used_bytes": used, "total_bytes": total}
                 for t, used, total in zip(self.sample_times, self.samples, self.totals, strict=True)
             ],
+        }
+        if extra:
+            data.update(extra)
+        with open(path, "w") as f:
+            json.dump(data, f)
+
+
+class HostSampler(threading.Thread):
+    """Read-only /proc + sysfs sampler for the benchmark process itself.
+
+    The container shares the host PID namespace, so /proc can see the inner
+    `llama-bench` / `test-backend-ops` process. Sampling is in-band while the
+    binary is alive: per-thread CPU, faults, I/O, total RSS, per-GGUF mapping RSS
+    (page-cache residency) and sclk. Diagnostic only; it is not e2e evidence.
+    """
+
+    def __init__(
+        self,
+        target: str,
+        interval: float = 0.05,
+        model_hint: str | None = None,
+        smaps: bool = True,
+        sclk: bool = True,
+    ) -> None:
+        super().__init__(daemon=True)
+        self.target = target
+        self.interval = max(0.01, float(interval))
+        self.model_hint = model_hint
+        self.do_smaps = smaps
+        self.do_sclk = sclk
+        self.stop_flag = threading.Event()
+        self.samples: list[dict] = []
+        self.pid: int | None = None
+        self._smaps_every = max(1, round(0.5 / self.interval)) if smaps else 0
+        self._last_gguf: dict[str, dict] = {}
+        self._tick = 0
+        self.started_t = time.monotonic()
+        self.ended_t = self.started_t
+
+    @staticmethod
+    def _stat(path: str) -> dict | None:
+        try:
+            raw = Path(path).read_text()
+        except OSError:
+            return None
+        lparen = raw.find("(")
+        rparen = raw.rfind(")")
+        if lparen < 0 or rparen < 0:
+            return None
+        try:
+            rest = raw[rparen + 2 :].split()
+            return {
+                "comm": raw[lparen + 1 : rparen],
+                "minflt": int(rest[7]),
+                "majflt": int(rest[9]),
+                "utime": int(rest[11]),
+                "stime": int(rest[12]),
+                "nthreads": int(rest[17]),
+                "rss_pages": int(rest[21]),
+            }
+        except (IndexError, ValueError):
+            return None
+
+    def _find_pid(self) -> int | None:
+        cands = []
+        try:
+            entries = list(Path("/proc").iterdir())
+        except OSError:
+            return None
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                raw = (entry / "cmdline").read_bytes()
+            except OSError:
+                continue
+            argv = [x.decode(errors="ignore") for x in raw.split(b"\0") if x]
+            if not argv or os.path.basename(argv[0]) != self.target:
+                continue
+            try:
+                status = (entry / "status").read_text()
+            except OSError:
+                continue
+            tgid = None
+            for line in status.splitlines():
+                if line.startswith("Tgid:"):
+                    with contextlib.suppress(IndexError, ValueError):
+                        tgid = int(line.split()[1])
+                    break
+            if tgid is not None and tgid != pid:
+                continue
+            score = 0
+            if self.model_hint:
+                hint_base = os.path.basename(self.model_hint)
+                if any(hint_base in arg for arg in argv):
+                    score = 1
+            cands.append((score, pid))
+        if not cands:
+            return None
+        cands.sort(key=lambda x: (-x[0], x[1]))
+        return cands[0][1]
+
+    @staticmethod
+    def _sclk() -> int | None:
+        try:
+            with open(SCLK_F) as f:
+                for line in f:
+                    if "*" in line:
+                        m = re.search(r"(\d+)Mhz", line)
+                        if m:
+                            return int(m.group(1))
+        except OSError:
+            pass
+        return None
+
+    @staticmethod
+    def _status(path: str) -> dict:
+        out: dict[str, int] = {}
+        try:
+            with open(path) as f:
+                for line in f:
+                    key, _, val = line.partition(":")
+                    if key in ("VmRSS", "VmHWM"):
+                        with contextlib.suppress(IndexError, ValueError):
+                            out[key] = int(val.split()[0]) * 1024
+        except OSError:
+            pass
+        return out
+
+    @staticmethod
+    def _io(path: str) -> dict:
+        out: dict[str, int] = {}
+        try:
+            with open(path) as f:
+                for line in f:
+                    key, _, val = line.partition(":")
+                    if key in ("rchar", "wchar", "read_bytes", "write_bytes", "syscr", "syscw"):
+                        with contextlib.suppress(ValueError):
+                            out[key] = int(val.strip())
+        except OSError:
+            pass
+        return out
+
+    def _gguf_smaps(self, pid: int) -> dict[str, dict]:
+        acc: dict[str, int] = collections.defaultdict(int)
+        cur_path = None
+        cur_rss = 0
+        try:
+            with open(f"/proc/{pid}/smaps") as f:
+                for line in f:
+                    if re.match(r"^[0-9a-f]+-[0-9a-f]+ ", line):
+                        fields = line.rstrip("\n").split(None, 5)
+                        if cur_path and cur_path.endswith(".gguf") and cur_rss:
+                            acc[cur_path] += cur_rss
+                        cur_path = fields[5].strip() if len(fields) >= 6 else None
+                        cur_rss = 0
+                    elif line.startswith("Rss:") and cur_path:
+                        with contextlib.suppress(IndexError, ValueError):
+                            cur_rss = int(line.split()[1]) * 1024
+            if cur_path and cur_path.endswith(".gguf") and cur_rss:
+                acc[cur_path] += cur_rss
+        except OSError:
+            pass
+        return {p: {"rss_bytes": v} for p, v in acc.items()}
+
+    def _sample(self, pid: int) -> dict | None:
+        now = time.monotonic()
+        leader = self._stat(f"/proc/{pid}/stat")
+        if leader is None:
+            return None
+        status = self._status(f"/proc/{pid}/status")
+        io = self._io(f"/proc/{pid}/io")
+        hz = os.sysconf("SC_CLK_TCK")
+        total_user = total_sys = 0.0
+        threads: list[dict] = []
+        try:
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            tids = []
+        for tid_s in tids:
+            st = self._stat(f"/proc/{pid}/task/{tid_s}/stat")
+            if st is None:
+                continue
+            u = st["utime"] / hz
+            s = st["stime"] / hz
+            total_user += u
+            total_sys += s
+            if st["utime"] + st["stime"] > 0:
+                threads.append(
+                    {
+                        "tid": int(tid_s),
+                        "comm": st["comm"],
+                        "user_s": round(u, 4),
+                        "sys_s": round(s, 4),
+                    }
+                )
+        threads.sort(key=lambda t: t["user_s"] + t["sys_s"], reverse=True)
+        threads = threads[:64]
+        self._tick += 1
+        if self.do_smaps and (self._tick % self._smaps_every == 0 or not self._last_gguf):
+            self._last_gguf = self._gguf_smaps(pid)
+        sample = {
+            "t": now,
+            "pid": pid,
+            "cpu_user_s": round(total_user, 4),
+            "cpu_sys_s": round(total_sys, 4),
+            "n_threads": leader["nthreads"],
+            "minflt": leader["minflt"],
+            "majflt": leader["majflt"],
+            "rss_bytes": status.get("VmRSS"),
+            "hwm_bytes": status.get("VmHWM"),
+            "io_rchar": io.get("rchar"),
+            "io_read_bytes": io.get("read_bytes"),
+            "io_syscr": io.get("syscr"),
+            "io_syscw": io.get("syscw"),
+            "gguf_rss": {k: dict(v) for k, v in self._last_gguf.items()},
+            "threads": threads,
+        }
+        if self.do_sclk:
+            sample["sclk_mhz"] = self._sclk()
+        return sample
+
+    def run(self) -> None:
+        while not self.stop_flag.is_set():
+            if self.pid is None:
+                self.pid = self._find_pid()
+                if self.pid is None:
+                    self.stop_flag.wait(min(self.interval, 0.05))
+                    continue
+            sample = self._sample(self.pid)
+            if sample is None:
+                break
+            self.samples.append(sample)
+            self.stop_flag.wait(self.interval)
+        self.ended_t = time.monotonic()
+
+    def result(self) -> str:
+        vals = [s["sclk_mhz"] for s in self.samples if s.get("sclk_mhz")]
+        if not vals:
+            return "sclk -/-"
+        return f"sclk {statistics.mean(vals):.0f}/{max(vals)}MHz"
+
+    def write_json(self, path: str, extra: dict | None = None) -> None:
+        data: dict = {
+            "target": self.target,
+            "interval_s": self.interval,
+            "started_t": self.started_t,
+            "ended_t": self.ended_t,
+            "target_pid": self.pid,
+            "samples": self.samples,
         }
         if extra:
             data.update(extra)
@@ -904,6 +1157,142 @@ def cmd_profile(args) -> None:
     )
 
 
+def cmd_host(args) -> None:
+    """Host-stage timeline: rocprofv3 runtime-trace + in-band /proc sampler.
+
+    Captures what kernel-only traces miss: the period wall between graph
+    anchors, GPU-busy union (kernels + copies), GPU-idle host gap split into
+    HIP API vs host CPU outside it, and per-window CPU/faults/I/O/GGUF RSS/sclk.
+    Diagnostic evidence only; tracing and sampling perturb timings.
+    """
+    model = getattr(args, "model", MODEL)
+    if args.depth > TRACE_MAX_DEPTH and not getattr(args, "allow_deep_trace", False):
+        die(
+            f"refusing a host trace at d={args.depth}: >{TRACE_MAX_DEPTH} crashed the host on 2026-12-12; "
+            "pass --allow-deep-trace only after verifying the model/context fits"
+        )
+    d = run_dir(args.tag)
+    ctk, ctv = kv_types(args)
+    shape = f"tg{args.tg}@d{args.depth}" if args.tg else f"pp{args.pp}@d{args.depth}"
+    pref = os.path.join(d, f"host-{shape}")
+    for f in os.listdir(d):
+        if f.startswith(os.path.basename(pref)) and f.endswith((".csv", ".txt")):
+            os.remove(os.path.join(d, f))
+    log = pref + ".log"
+    sampler = HostSampler(
+        os.path.basename(args.bin),
+        interval=getattr(args, "sample_interval", 0.05),
+        model_hint=model,
+        smaps=True,
+        sclk=True,
+    )
+    sampler.start()
+    trace_flag = {
+        "runtime": ["--runtime-trace"],
+        "sys": ["--sys-trace"],
+        "kernel": ["--kernel-trace"],
+    }[getattr(args, "trace_mode", "runtime")]
+    rc = execute(
+        log,
+        [
+            "rocprofv3",
+            *trace_flag,
+            "-f",
+            "csv",
+            "-o",
+            pref,
+            "--",
+            args.bin,
+            "-m",
+            model,
+            *lb_flags(
+                args.depth,
+                0 if args.tg else args.pp,
+                args.tg,
+                args.dev,
+                getattr(args, "reps", 1),
+                ctk,
+                args.ub,
+                args.batch,
+                ctv=ctv,
+            ),
+        ],
+        runtime=RUNTIME_CONTAINER,
+        extra_env=list(args.env or []),
+    )
+    sampler.stop_flag.set()
+    sampler.join(timeout=2)
+    sampler_path = os.path.join(d, f"host-sampler-{shape}.json")
+    sampler.write_json(sampler_path, {"tag": args.tag, "shape": shape, "env": list(args.env or [])})
+    if rc != 0:
+        die(f"host trace failed rc={rc}, see {log}")
+    ub_eff = args.ub or 512
+    batch_eff = args.batch or 2048
+    if ub_eff > batch_eff:
+        ub_eff = batch_eff
+    if args.tg:
+        keep_last = max(1, getattr(args, "reps", 1) * args.tg)
+    else:
+        per_run = max(1, (args.pp + ub_eff - 1) // ub_eff)
+        keep_last = max(1, getattr(args, "reps", 1) * per_run)
+    bins_path = os.path.join(d, f"host-bins-{shape}.tsv")
+    json_path = os.path.join(d, f"host-report-{shape}.json")
+    out = pref + ".txt"
+    parser_cmd = [
+        sys.executable,
+        os.path.join(os.path.dirname(__file__), "tools/host_profile.py"),
+        pref,
+        "--qsa",
+        str(args.qsa),
+        "--tokens",
+        "1" if args.tg else str(args.tokens),
+        "--keep-last",
+        str(keep_last),
+        "--sampler",
+        sampler_path,
+        "--bins-tsv",
+        bins_path,
+        "--json-out",
+        json_path,
+    ]
+    if args.marker:
+        parser_cmd += ["--marker", args.marker, "--marker-count", str(args.marker_count)]
+    if args.tg:
+        parser_cmd += ["--decode"]
+    p = subprocess.run(parser_cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
+        die(
+            f"host_profile failed ({detail[-1] if detail else f'rc={p.returncode}'}); "
+            f"trace CSVs kept under {d}"
+        )
+    header = (
+        f"# {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {sampler.result()} "
+        f"{os.path.basename(args.bin)} sha={bin_sha(args.bin)} "
+        f"model={os.path.basename(model)} depth={args.depth} pp={args.pp} tg={args.tg} "
+        f"reps={getattr(args, 'reps', 1)} ub={args.ub or 'default'} batch={args.batch or 'default'} "
+        f"qsa={args.qsa} marker={args.marker} mode={getattr(args, 'trace_mode', 'runtime')} "
+        f"kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}\n"
+    )
+    Path(out).write_text(header + p.stdout)
+    print(Path(out).read_text())
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="host",
+        shape=shape,
+        device=args.dev,
+        reps=getattr(args, "reps", 1),
+        value=os.path.basename(out),
+        sd="",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk=sampler.result(),
+        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}",
+    )
+
+
 def cmd_op(args) -> None:
     """Op-level evidence.
 
@@ -919,7 +1308,12 @@ def cmd_op(args) -> None:
     argv = [args.bin] + ([] if args.test else ["perf"]) + ["-o", args.op, "-b", args.dev]
     if args.case:
         argv += ["-p", args.case]
+    sampler = HostSampler(os.path.basename(args.bin), interval=0.1, smaps=False, sclk=True)
+    sampler.start()
     rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
+    sampler.stop_flag.set()
+    sampler.join(timeout=2)
+    sclk = sampler.result()
     if rc != 0:
         die(f"op bench failed, see {log}")
     if args.test:
@@ -943,7 +1337,7 @@ def cmd_op(args) -> None:
             sd="passed",
             bin=os.path.basename(args.bin),
             sha=bin_sha(args.bin),
-            sclk="",
+            sclk=sclk,
             note="env=" + ",".join(args.env or []) if args.env else "",
         )
         return
@@ -972,7 +1366,7 @@ def cmd_op(args) -> None:
         sd="us/run",
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
-        sclk="",
+        sclk=sclk,
         note="",
     )
 
@@ -3420,6 +3814,62 @@ def main() -> None:
         help="logical batch (-b); 0 = binary default (2048); keep >= --ub",
     )
 
+    h = sub.add_parser(
+        "host",
+        help="host-stage timeline: rocprofv3 runtime trace + /proc host sampler",
+    )
+    h.add_argument("tag")
+    h.add_argument("bin")
+    h.add_argument("depth", type=int)
+    h.add_argument("--pp", type=int, default=PP)
+    h.add_argument(
+        "--tg", type=int, default=0, help="profile decode (tg N tokens) instead of prefill"
+    )
+    h.add_argument("--dev", default=DEV)
+    h.add_argument("--model", default=MODEL, help="override BENCH_MODEL")
+    h.add_argument("--qsa", type=int, default=10, help="indexer calls per graph (Qwen4 = 10)")
+    h.add_argument(
+        "--marker",
+        help="kernel-name substring ending each ubatch/graph for non-indexer models",
+    )
+    h.add_argument("--marker-count", type=int, default=1, help="marker occurrences per bin")
+    h.add_argument("--tokens", type=int, default=512)
+    h.add_argument("-r", "--reps", type=int, default=1, help="llama-bench repetitions")
+    h.add_argument(
+        "--allow-deep-trace",
+        action="store_true",
+        help="bypass the Qwen-era 16K rocprof depth cap after checking model/context fits",
+    )
+    h.add_argument("--kv", default="q8_0", help="KV cache type (q8_0, q4_0, f16)")
+    h.add_argument("--ctk", default=None, help="K cache override (default: --kv)")
+    h.add_argument("--ctv", default=None, help="V cache override (default: --kv)")
+    h.add_argument("--env", action="append", metavar="K=V")
+    h.add_argument(
+        "--ub",
+        type=int,
+        default=0,
+        help="compute ubatch (-ub); 0 = binary default (512)",
+    )
+    h.add_argument(
+        "--batch",
+        type=int,
+        default=0,
+        help="logical batch (-b); 0 = binary default (2048); keep >= --ub",
+    )
+    h.add_argument(
+        "--trace-mode",
+        choices=("runtime", "sys", "kernel"),
+        default="runtime",
+        help="rocprofv3 --runtime-trace (default, adds HIP API+copies), --kernel-trace "
+        "(lightest floor), or --sys-trace (adds HSA API)",
+    )
+    h.add_argument(
+        "--sample-interval",
+        type=float,
+        default=0.05,
+        help="host /proc sampler interval in seconds while the target runs",
+    )
+
     o = sub.add_parser("op", help="test-backend-ops perf")
     o.add_argument("tag")
     o.add_argument("bin")
@@ -3619,6 +4069,8 @@ def main() -> None:
         cmd_logits(a)
     elif a.cmd == "p":
         cmd_profile(a)
+    elif a.cmd == "host":
+        cmd_host(a)
     elif a.cmd == "op":
         cmd_op(a)
     elif a.cmd == "k":

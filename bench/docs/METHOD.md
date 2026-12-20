@@ -66,6 +66,55 @@ The logger reports GFLOPS from the op's nominal shape. For sparse FA that is
 reported TFLOPS is an overcount. Use gather bytes and `n_sel` for sparse FA,
 not the dense GFLOPS.
 
+## Host-stage profiling
+
+Kernel-only traces miss CPU work between GPU dispatches (notably Qwen4 PLE
+hash/prefetch/CPU `get_rows` on the lazy 20.27 GiB engram table), input copies,
+graph splits and HIP API waits. `bench/run.py host` is the diagnostic for that
+gap: it runs `llama-bench` under `rocprofv3 --runtime-trace` (default), a
+lighter `--kernel-trace` floor, or `--sys-trace`, and concurrently samples only
+the target process from `/proc` (per-thread CPU, faults, I/O, RSS per GGUF
+mapping from `smaps`, and in-band sclk). `bench/tools/host_profile.py` cuts bins at graph anchors (`qsa` indexer
+starts or a marker kernel) and reports, per prefill ubatch or decode token:
+
+- period `wall` = start of anchor *i* to start of anchor *i+1*;
+- `gpu_busy` = union of kernels + memory copies clipped to the period;
+- `host_gap = wall - gpu_busy`, split into GPU-idle time inside any HIP API
+  interval (`idle_api`) and GPU-idle host time outside HIP API (`idle_host`);
+- the sampler window over the complete measured bins: CPU seconds by thread,
+  minor/major faults, block reads, GGUF mapping RSS, and sclk. GGUF `Rss` is
+  mapped resident PTEs, not the whole page cache: `MADV_WILLNEED`/readahead can
+  raise `read_bytes` without raising `gguf_rss`, so read both.
+
+Use `-r >= 2` and take the last `reps` prompt/decode runs (`host` computes
+`--keep-last`); the final anchor bin has no next boundary and is excluded from
+wall/gap means. The trace clock and Python `time.monotonic()` both read the
+host monotonic clock in ns, so the sampler window is aligned; if it does not
+overlap, host stats are skipped rather than misattributed. The sampler is
+read-only and diagnostic: tracing/sampling perturb timings, so never quote
+host-trace throughput as e2e evidence. **Tracer perturbation is part of the
+host gap**: `--runtime-trace` instruments every HIP API call (hundreds to
+thousands per token/ubatch on this build) and can make the traced host gap and
+CPU time much larger than the untraced path; compare `--trace-mode kernel`
+(same kernel/copy union, no HIP API callbacks) and an untraced same-binary
+e2e arm before attributing a host gap. Page-fault counts, per-GGUF RSS and
+disk-read bytes are real observations (subject to the tracing changing overlap),
+not tracer CPU. `idle_host` is host CPU time outside HIP API, not a named
+function; it can contain PLE/CPU-backend gather, input prep/hash/copies and
+scheduler work. To attribute a specific stage, compare shapes/phases and, if
+needed, add a default-off source phase timer rather than guessing from the
+aggregate. `run.py op` records in-band sclk over the target process's lifetime
+in the `sclk` column; a short op can still start on the clock ramp and its mean
+includes init, so use sclk to detect/reject low-clock samples, not convert
+mean-clock deltas into performance.
+
+**Server async brackets** (`--spec-profile` `srv_*`/`spec_*`) wrap async draft/
+target calls and can absorb pending GPU work; do not treat a raw bracket as a
+synchronous stage cost. Reconcile them with `--trace` or a host-stage timeline
+(source-timestamp / GPU timeline) before attributing injection, draft or host
+cost. The server trace report calls `set_rows` as the feature-extraction path
+but target-vs-draft attribution remains manual.
+
 ## KLD gate and context cap
 
 **Stock/upstream tool (and any worktree without the streaming patch):** the tool

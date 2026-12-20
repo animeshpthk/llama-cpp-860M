@@ -1,15 +1,15 @@
 # HANDOFF — current state
 
-Updated **2026-12-20 11:30 IST** after setting `host-stage-profile-method` as
-the current working task (compaction-ready).
+Updated **2026-12-20 12:00 IST** after completing `host-stage-profile-method`
+and the first Qwen4 PLE host-path capture (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through info-sweep doc/checklist commit
-  (`469aae182`, on top of iter31 docs/evidence `4f604ea30`) plus this
-  task-state update. No stale untracked files. Local `upstream/master` was
-  fetched to **`cd2112da8`** (2026-12-20); baseline worktree remains
-  `d830ee1d3` (upstream `075e6c75d9` + 6 patches) — no rebase yet.
+- **Repo:** `main` pushed through this host-stage profiling commit (on top of
+  info-sweep doc/checklist `469aae182` and task-state `8f2b1aed1`; no stale
+  untracked files). Local `upstream/master` was fetched to **`cd2112da8`**
+  (2026-12-20); baseline worktree remains `d830ee1d3` (upstream `075e6c75d9` +
+  6 patches) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -49,15 +49,17 @@ the current working task (compaction-ready).
       IDX_K_RAW=1` test, same config): identical numbers mean **-0.000000**,
       max **0.000038**, top-p 100%, PPL identical; base logits file sha
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
-- **No GPU job is active; current working task is `host-stage-profile-method`
-  (ongoing/medium).** No probe worktree left behind (iter26–31 worktrees/
-  branches deleted; raw runs retained). Working task: build host-side
-  wall-vs-kernel profiling method (CPU PLE gather, graph splits, input copies,
-  async server brackets; in-band sclk for short ops); first target is Qwen4
-  PLE host path before deciding Qwen4 async/hot-row cache. No GPU run or plan
-  started yet. `q4-mulmat-ubatch` completed 2026-12-20 with **no production
-  patch** (probe rejected at Stage-0b; see below); `muse-profile-dflash`
-  completed 2026-12-20 with no production cache/pipeline patch (see below).
+- **No GPU job is active.** No probe worktree left behind (iter26–31
+  worktrees/branches deleted; raw runs retained). `host-stage-profile-method`
+  completed 2026-12-20 (`HOST-STAGE-PROFILE-2026-12-20.md`): added
+  `bench/run.py host` (rocprofv3 runtime/kernel/sys trace + target-only `/proc`
+  sampler for CPU/faults/I/O/GGUF RSS/sclk), `bench/tools/host_profile.py`
+  (wall-vs-kernel anchor bins, GPU-busy union, host gap split API vs outside
+  API, sampler-window integration), in-band sclk in `run.py op`, and METHOD
+  docs. First Qwen4 d0 captures done by tester; no source/config change.
+  `q4-mulmat-ubatch` completed 2026-12-20 with **no production patch** (probe
+  rejected at Stage-0b; see below); `muse-profile-dflash` completed 2026-12-20
+  with no production cache/pipeline patch (see below).
   **Strix/upstream info sweep 2026-12-20** (`bench/results/INFO-SWEEP-2026-12-20.md`):
   found high backlog targets `qwen4-decode-smallweight-prefetch` (strix
   Qwen4-35B-A3B tg128 50.4→54.4 t/s, +7.9%), `qwen4-ple-host-profile`
@@ -423,17 +425,18 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** `host-stage-profile-method` (medium) — current working
-  task: build host-side/wall-vs-kernel profiling method; first target Qwen4
-  PLE host path (feeds `qwen4-ple-host-profile`) and short-op clock capture.
-  No GPU run/plan started. Prior `q4-mulmat-ubatch` removed 2026-12-20 after
-  Stage-0b reject/no-patch; `muse-profile-dflash` completed 2026-12-20 with
-  **no patch** (shallow+64K DFlash stages/slots; see result doc).
-- **Next queued high:** `qwen4-decode-smallweight-prefetch` (strix side-stream
-  small-weight prefetch, +7.9% Qwen4 tg128 prior), `qwen4-ple-host-profile`
-  (host PLE profiling then async/hot-row cache), `muse-adaptive-draft-length`
-  (strix `--spec-draft-adaptive`; long-context low acceptance). No GPU job
-  started.
+- **Active/ongoing:** none. `host-stage-profile-method` removed 2026-12-20
+  after implementing/validating the host-stage method and first Qwen4 PLE d0
+  diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
+  `muse-profile-dflash` completed with **no patch**. No GPU job active.
+- **Next queued high:** `qwen4-ple-host-profile` (first d0 host diagnostic
+  done: prefill exposes ~134 ms boundary gap per prompt with ~8.3k minor
+  faults/~29 MiB reads per 512-ubatch; decode ~7.6 ms traced gap and
+  ~2.32 MiB/token reads vs ~120 KiB mapped; next test adaptive/no madvise
+  and/or hot-row cache/async ring at d0/16K/64K), `qwen4-decode-smallweight-
+  prefetch` (strix side-stream small-weight prefetch, +7.9% Qwen4 tg128 prior),
+  `muse-adaptive-draft-length` (strix `--spec-draft-adaptive`; long-context
+  low acceptance). No GPU job started.
 - **Backlog high:** none otherwise.
 - **Backlog medium:** `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
   short-row, bit-identical), `strix-decode-fusion-sweep` (grouped
@@ -457,6 +460,23 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Host-stage profile method + Qwen4 PLE d0 first capture**
+  (`HOST-STAGE-PROFILE-2026-12-20.md`): `run.py host` + `host_profile.py`
+  validated with runtime vs kernel traces and an untraced control.
+  Prefill `pp2048@d0` normal ubatch gap ~11.5–12.3 ms but prompt-boundary
+  ubatch gap ~134–136 ms in both runtime and kernel-only modes (runtime
+  idle_host 123.9 ms; not API-trace overhead), ~8.3–8.8k minor faults and
+  ~29 MiB reads per 512-ubatch; sampler sclk median 2970 MHz. Decode
+  `tg64@d0`: wall 49.3–50.6 ms traced vs 47.3 ms untraced control (r3),
+  host gap 7.85/7.64 ms (runtime/kernel), ~70–77 minor faults/token and
+  ~2.32 MiB reads/token while GGUF Rss grew only ~120 KiB/token (~19x
+  readahead amplification), consistent with per-row `MADV_WILLNEED` on the
+  lazy 20.27 GiB PLE table; `op` sclk column now in-band (`1637/2665 MHz`
+  for GDN test). Do not attribute the whole decode gap to PLE without a
+  phase timer/ablation; depth 16K+ and server unmeasured. Raw runs
+  `$BENCH_ROOT/results/runs/hostprof-*` (`hostprof-ple-pp2048-d0`,
+  `-kern-d0`, `tg8-d0`, `tg64-rt-d0`, `tg64-kern-d0`, `tg128-ctl`,
+  `op-gdn-sclk`).
 - **Muse DFlash2 pipeline/slot profile — NO PATCH** (`MUSE-DFLASH-PIPELINE-
   2026-12-20.md`, `TUNING-EVIDENCE-iter30.md`): shallow DFlash15 10.50/10.27,
   D7 9.30/9.38, no-draft4.56/4.56 t/s. Steady generation shares D15 target
@@ -566,10 +586,15 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-1. **No active GPU job; current working task is `host-stage-profile-method`
-   (ongoing/medium; no GPU run yet). Next queued high targets are
-   `qwen4-decode-smallweight-prefetch`, `qwen4-ple-host-profile`, and
-   `muse-adaptive-draft-length`.** Rebased
+1. **No active GPU job. `host-stage-profile-method` DONE 2026-12-20** (added
+   `run.py host`, `tools/host_profile.py`, `op` in-band sclk; first Qwen4 PLE
+   d0 captures in `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`: prefill
+   boundary gap ~134 ms / ~8.3k faults / ~29 MiB reads per ubatch; decode
+   ~7.6 ms traced gap and ~2.32 MiB/token reads vs ~120 KiB mapped; depth
+   16K+ unmeasured). **Next queued high targets:** `qwen4-ple-host-profile`
+   (adaptive/no madvise or hot-row cache/async ring on this evidence),
+   `qwen4-decode-smallweight-prefetch` (strix +7.9% tg128 prior),
+   `muse-adaptive-draft-length` (strix adaptive draft). Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
@@ -693,7 +718,8 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-11. **Key artifacts:** `bench/results/INFO-SWEEP-2026-12-20.md`,
+11. **Key artifacts:** `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
+   `bench/results/INFO-SWEEP-2026-12-20.md`,
    `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
    `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
    `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
@@ -702,7 +728,7 @@ a llama-swap-routed catalogue:
    `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31}.md`,
    `bench/server_prompts.json`, raw runs
    `$BENCH_ROOT/results/runs/{iter31-*,iter30-*,iter29-*,muse-prof-*,smoke-*,
-   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*}`, scratch
+   baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,hostprof-*}`, scratch
    `/tmp/opencode/{iter31.diff,iter31-objcmp.txt,iter31-remap/results.tsv,
    iter30*,iter29*,draft-benefit,fit-probe,muse-fit,smoke,
    muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.

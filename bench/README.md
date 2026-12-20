@@ -32,6 +32,8 @@ bench/run.py b pair TAG A B DEPTH [--ub N --batch N]  # A B B A, order-reversed 
 bench/run.py p      TAG BIN DEPTH [--tg N] [--ub N --batch N]  # rocprofv3 trace + bins (<= 16K; --tg traces decode)
                                       # --ctk T/--ctv T override K/V cache types separately (e.g. q8_0/q5_1)
                                       # --no-bins aggregates whole trace into one inventory bin (no marker/indexer)
+bench/run.py host   TAG BIN DEPTH [--tg N] [--ub N --batch N --trace-mode runtime|kernel|sys --sample-interval S]
+                                      # host-stage timeline: rocprof trace + /proc sampler + wall-vs-kernel report
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
@@ -182,6 +184,27 @@ unchanged, new artifacts are named in the note; each request row in
   never e2e evidence. `--trace-marker NAME` / `--trace-marker-count N` tune the
   window marker.
 
+`host` is the host-stage profile for work a kernel-only trace cannot see.
+It wraps `llama-bench` in `rocprofv3 --runtime-trace` (default; `--trace-mode
+kernel` is the lightest wall-vs-kernel floor without HIP API, `--sys-trace`
+adds HSA API) and runs an in-band `/proc` sampler on the target process
+(shared container PID namespace) recording per-thread CPU, faults, I/O, RSS
+per `.gguf` mapping and sclk at `--sample-interval`. It writes
+`host-<shape>.log`, the rocprof CSV set, `host-sampler-<shape>.json`,
+`host-bins-<shape>.tsv` (per anchor bin), `host-report-<shape>.json`,
+`host-<shape>.txt` and a `summary.tsv` row (`kind=host`). `tools/host_profile.py`
+cuts bins at each `qsa` indexer start (or `--marker`) and reports per
+ubatch/token: period wall, kernel + copy union busy, host gap = wall − GPU
+busy split into idle time inside HIP API vs host outside HIP API; the sampler
+window adds CPU by thread, faults, block reads, GGUF mapping RSS (page-cache
+residency) and in-band sclk. **Diagnostic only:** tracing/sampling perturb
+timings and traced throughput is never e2e evidence. Use `-r >= 2` so measured
+bins and their following anchor periods are complete; the final anchor bin has
+no next boundary and is excluded from wall/gap means. `run.py op` also records
+in-band sclk sampled only while the op binary is alive (in the `sclk` column;
+still includes process init/ramp, so use it to reject cold-clock runs, not as
+the steady work clock).
+
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
 
@@ -291,6 +314,7 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter sampler |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
+| `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
