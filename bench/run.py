@@ -112,6 +112,7 @@ def die(msg: str) -> None:
 
 
 OWNERS = {"llama-bench", "llama-perplexity", "llama-server"}
+_SLOT_EVENT_HOOK = None
 
 # The package (65 W under gpu-first) is shared by the CUs and the CPU cores, so a
 # build, a quantizer or a compressor running beside a measurement moves the
@@ -768,6 +769,99 @@ def dram_note(report: dict) -> str:
             f"net_bpt={t['net_bytes_per_token'] / 1e9:.3f}GB",
         ]
     return " ".join(parts)
+
+
+class DramTimeline(threading.Thread):
+    """Time-series amd_df counter sampler aligned to host monotonic seconds.
+
+    Used by `run.py host` (matched against trace anchors by host_profile.py) and
+    `run.py server` (per-rep / slot action windows). The PMU group is opened by
+    the constructor under CAP_PERFMON, enabled by start(), and sampled without
+    resetting the cumulative counts. `stop()` disables and closes the fds.
+    """
+
+    def __init__(self, group: str, interval: float = 0.01) -> None:
+        super().__init__(daemon=True)
+        if interval <= 0:
+            raise ValueError("DRAM timeline interval must be > 0")
+        self.group = group
+        self.interval = interval
+        self.stop_flag = threading.Event()
+        self.dc = _dram_tools()
+        self.pmu = self.dc.PmuGroup(group).open()
+        self.samples: list[list[float | int]] = []
+        self.t0: float | None = None
+        self.t1: float | None = None
+        self.final_bytes = 0
+
+    def start(self) -> None:
+        self.t0 = time.monotonic()
+        self.samples = [[self.t0, 0]]
+        self.pmu.enable()
+        super().start()
+
+    def run(self) -> None:
+        while not self.stop_flag.is_set():
+            t = time.monotonic()
+            try:
+                b = self.pmu.read_bytes()
+            except OSError:
+                break
+            self.samples.append([t, b])
+            self.stop_flag.wait(self.interval)
+
+    def stop(self) -> DramTimeline:
+        if self.t1 is not None:
+            return self
+        self.stop_flag.set()
+        if self.is_alive():
+            self.join(timeout=2)
+        self.t1 = time.monotonic()
+        self.final_bytes = self.pmu.read_bytes()
+        self.pmu.disable()
+        self.pmu.close()
+        self.samples.append([self.t1, self.final_bytes])
+        return self
+
+
+def dram_timeline_payload(
+    tl: DramTimeline,
+    idle_before: dict | None,
+    idle_after: dict | None,
+    extra: dict | None = None,
+) -> dict:
+    if tl.t1 is None:
+        tl.stop()
+    idle_samples = [s for s in (idle_before, idle_after) if s]
+    idle_sec = sum(s["seconds"] for s in idle_samples)
+    idle_bytes = sum(s["bytes"] for s in idle_samples)
+    idle_gbps = idle_bytes / idle_sec / 1e9 if idle_sec > 0 else 0.0
+    elapsed = max((tl.t1 or 0.0) - (tl.t0 or 0.0), 0.0)
+    net = tl.final_bytes - idle_gbps * 1e9 * elapsed
+    out = {
+        "group": tl.group,
+        "interval_s": tl.interval,
+        "t0": round(tl.t0 or 0.0, 6),
+        "t1": round(tl.t1 or 0.0, 6),
+        "seconds": round(elapsed, 4),
+        "raw_bytes": tl.final_bytes,
+        "net_bytes": round(net),
+        "raw_gbps": round(tl.final_bytes / elapsed / 1e9, 3) if elapsed > 0 else None,
+        "net_gbps": round(net / elapsed / 1e9, 3) if elapsed > 0 else None,
+        "idle": {
+            "before": idle_before,
+            "after": idle_after,
+            "seconds": round(idle_sec, 4),
+            "combined_gbps": round(idle_gbps, 3) if idle_sec > 0 else None,
+        },
+        "samples": [
+            {"t": round(float(t), 6), "rel": round(float(t) - (tl.t0 or 0.0), 6), "bytes": int(b)}
+            for t, b in tl.samples
+        ],
+    }
+    if extra:
+        out.update(extra)
+    return out
 
 
 def bin_sha(binary: str) -> str:
@@ -1500,6 +1594,18 @@ def cmd_host(args) -> None:
         if f.startswith(os.path.basename(pref)) and f.endswith((".csv", ".txt")):
             os.remove(os.path.join(d, f))
     log = pref + ".log"
+    dram = getattr(args, "dram", None)
+    dram_idle = float(getattr(args, "dram_idle", 2.0))
+    dram_interval = float(getattr(args, "dram_interval", 0.01))
+    dc = _dram_tools() if dram else None
+    idle_before = None
+    idle_after = None
+    tl = None
+    if dram:
+        if dram_idle > 0:
+            idle_before = dc.sample_idle(dram, dram_idle)
+        if dram_interval <= 0:
+            die("--dram-interval must be > 0")
     sampler = HostSampler(
         os.path.basename(args.bin),
         interval=getattr(args, "sample_interval", 0.05),
@@ -1513,6 +1619,9 @@ def cmd_host(args) -> None:
         "sys": ["--sys-trace"],
         "kernel": ["--kernel-trace"],
     }[getattr(args, "trace_mode", "runtime")]
+    if dram:
+        tl = DramTimeline(dram, interval=dram_interval)
+        tl.start()
     rc = execute(
         log,
         [
@@ -1541,10 +1650,37 @@ def cmd_host(args) -> None:
         runtime=RUNTIME_CONTAINER,
         extra_env=list(args.env or []),
     )
+    if tl is not None:
+        tl.stop()
     sampler.stop_flag.set()
     sampler.join(timeout=2)
     sampler_path = os.path.join(d, f"host-sampler-{shape}.json")
     sampler.write_json(sampler_path, {"tag": args.tag, "shape": shape, "env": list(args.env or [])})
+    dram_timeline_path = None
+    if dram and tl is not None:
+        if dram_idle > 0:
+            idle_after = dc.sample_idle(dram, dram_idle)
+        dram_timeline_path = os.path.join(d, f"dram-timeline-{shape}.json")
+        payload = dram_timeline_payload(
+            tl,
+            idle_before,
+            idle_after,
+            {
+                "tag": args.tag,
+                "shape": shape,
+                "model": os.path.basename(model),
+                "bin": os.path.basename(args.bin),
+                "sha": bin_sha(args.bin),
+                "mode": getattr(args, "trace_mode", "runtime"),
+            },
+        )
+        Path(dram_timeline_path).write_text(json.dumps(payload, indent=1))
+        print(
+            f"{args.tag} dram timeline {dram} "
+            f"raw={payload['raw_gbps']}GB/s net={payload['net_gbps']}GB/s "
+            f"idle={payload['idle']['combined_gbps']} -> {dram_timeline_path}",
+            flush=True,
+        )
     if rc != 0:
         die(f"host trace failed rc={rc}, see {log}")
     ub_eff = args.ub or 512
@@ -1580,6 +1716,8 @@ def cmd_host(args) -> None:
         parser_cmd += ["--marker", args.marker, "--marker-count", str(args.marker_count)]
     if args.tg:
         parser_cmd += ["--decode"]
+    if dram_timeline_path:
+        parser_cmd += ["--dram-timeline", dram_timeline_path]
     p = subprocess.run(parser_cmd, capture_output=True, text=True)
     if p.returncode != 0:
         detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
@@ -1593,7 +1731,13 @@ def cmd_host(args) -> None:
         f"model={os.path.basename(model)} depth={args.depth} pp={args.pp} tg={args.tg} "
         f"reps={getattr(args, 'reps', 1)} ub={args.ub or 'default'} batch={args.batch or 'default'} "
         f"qsa={args.qsa} marker={args.marker} mode={getattr(args, 'trace_mode', 'runtime')} "
-        f"kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}\n"
+        f"kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}"
+        + (
+            f" dram={dram} timeline={os.path.basename(dram_timeline_path)}"
+            if dram_timeline_path
+            else ""
+        )
+        + "\n"
     )
     Path(out).write_text(header + p.stdout)
     print(Path(out).read_text())
@@ -1610,7 +1754,12 @@ def cmd_host(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}",
+        note=f"model={os.path.basename(model)} kv={ctk}/{ctv} sampler={os.path.basename(sampler_path)}"
+        + (
+            f" dram={dram} timeline={os.path.basename(dram_timeline_path)}"
+            if dram_timeline_path
+            else ""
+        ),
     )
 
 
@@ -2438,10 +2587,24 @@ def _slot_action(
     path = f"/slots/{slot}?action={action}"
     gtt_before = gtt_used_bytes() if gtt_trace else None
     err = None
+    t0 = time.monotonic()
     try:
         status, resp, wall_ms = http_json("POST", base_url + path, body, timeout=7200)
     except Exception as e:  # record transport failure as evidence
         status, resp, wall_ms, err = None, {}, None, repr(e)
+    t1 = time.monotonic()
+    if _SLOT_EVENT_HOOK is not None:
+        _SLOT_EVENT_HOOK(
+            {
+                "kind": "slot",
+                "action": action,
+                "slot": slot,
+                "filename": filename,
+                "t0": t0,
+                "t1": t1,
+                "status": status,
+            }
+        )
     gtt_after = gtt_used_bytes() if gtt_trace else None
     rec: dict = {
         "method": "POST",
@@ -2502,8 +2665,20 @@ def _server_payload(
     """The deterministic greedy request payload used by measured reps and replays."""
     cp = args.cache_prompt if cache_prompt is None else cache_prompt
     if chat:
+        image_url = getattr(args, "_image_url", None)
+        audio_data = getattr(args, "_audio_data", None)
+        content: object = prompt_text
+        if image_url or audio_data:
+            parts: list[dict] = [{"type": "text", "text": prompt_text}]
+            if image_url:
+                parts.append({"type": "image_url", "image_url": {"url": image_url}})
+            if audio_data:
+                parts.append(
+                    {"type": "input_audio", "input_audio": {"data": audio_data, "format": "wav"}}
+                )
+            content = parts
         payload = {
-            "messages": [{"role": "user", "content": prompt_text}],
+            "messages": [{"role": "user", "content": content}],
             "max_tokens": args.tg,
             "temperature": 0,
             "top_k": 1,
@@ -3349,6 +3524,7 @@ def cmd_server(args) -> None:
     Not for: TTFT (add a streaming endpoint if that is the question) or quality;
     it measures serving throughput, not numerics.
     """
+    global _SLOT_EVENT_HOOK
     if args.np < 1:
         die("--np must be >= 1")
     if args.reps < 1:
@@ -3359,6 +3535,38 @@ def cmd_server(args) -> None:
         die("--prompt-source requires --depth-prompt")
     if args.chat and not args.prompts_file and args.depth_prompt is None:
         die("--chat requires --prompts-file (use --prompts-file real-prompts.json)")
+    image_path = getattr(args, "image", None)
+    image_url = None
+    if image_path:
+        if not args.chat:
+            die("--image requires --chat")
+        if not os.path.exists(image_path):
+            die(f"--image {image_path} does not exist")
+        import base64
+        import mimetypes
+
+        mime = mimetypes.guess_type(image_path)[0] or "image/png"
+        image_url = f"data:{mime};base64," + base64.b64encode(Path(image_path).read_bytes()).decode(
+            "ascii"
+        )
+    args._image_url = image_url
+    audio_path = getattr(args, "audio", None)
+    audio_data = None
+    if audio_path:
+        if not args.chat:
+            die("--audio requires --chat")
+        if not os.path.exists(audio_path):
+            die(f"--audio {audio_path} does not exist")
+        import base64
+
+        audio_data = base64.b64encode(Path(audio_path).read_bytes()).decode("ascii")
+    args._audio_data = audio_data
+    dram = getattr(args, "dram", None)
+    dram_idle = float(getattr(args, "dram_idle", 2.0))
+    dram_interval = float(getattr(args, "dram_interval", 0.02))
+    dc = _dram_tools() if dram else None
+    if dram and (dram_idle < 0 or dram_interval <= 0):
+        die("--dram-idle must be >= 0 and --dram-interval > 0")
     if args.depth_prompt is not None:
         if args.depth_prompt <= 0:
             die("--depth-prompt must be > 0")
@@ -3392,6 +3600,8 @@ def cmd_server(args) -> None:
         f"-ctx{args.ctx}-pp{pp_label}-tg{args.tg}"
         + ("-pf" if args.prompts_file else "")
         + ("-chat" if args.chat else "")
+        + ("-img" if image_path else "")
+        + ("-aud" if audio_path else "")
     )
     log_path = os.path.join(d, f"server-{shape}-{stamp}.log")
     jsonl_path = os.path.join(d, f"server-{shape}-{stamp}.jsonl")
@@ -3518,6 +3728,8 @@ def cmd_server(args) -> None:
         argv += ["--spec-type", args.spec_type]
     if args.spec_draft_n_max:
         argv += ["--spec-draft-n-max", str(args.spec_draft_n_max)]
+    if getattr(args, "image_max_tokens", 0):
+        argv += ["--image-max-tokens", str(args.image_max_tokens)]
     if getattr(args, "lv", None) is not None:
         argv += ["-lv", str(args.lv)]
     if args.chat:
@@ -3548,6 +3760,12 @@ def cmd_server(args) -> None:
     all_rows: list[dict] = []
     depth_meta: dict | None = None
     slot_result: dict | None = None
+    dram_tl: DramTimeline | None = None
+    dram_artifact: str | None = None
+    dram_reps: list[dict] = []
+    dram_slot_events: list[dict] = []
+    idle_before: dict | None = None
+    idle_after: dict | None = None
     try:
         if relay is not None:
             relay.start()
@@ -3585,6 +3803,12 @@ def cmd_server(args) -> None:
             )
         if getattr(args, "hold_s", 0.0) > 0:
             time.sleep(args.hold_s)
+        if dram:
+            if dram_idle > 0:
+                idle_before = dc.sample_idle(dram, dram_idle)
+            dram_tl = DramTimeline(dram, interval=dram_interval)
+            dram_tl.start()
+            _SLOT_EVENT_HOOK = dram_slot_events.append
 
         def one(stream: int, barrier: threading.Barrier) -> dict:
             barrier.wait(timeout=120)
@@ -3642,6 +3866,7 @@ def cmd_server(args) -> None:
 
         with open(jsonl_path, "w") as jf:
             for rep in range(1, args.reps + 1):
+                rep_m0 = time.monotonic()
                 barrier = threading.Barrier(args.np)
                 t0 = time.perf_counter()
                 errors: list[str] = []
@@ -3654,6 +3879,7 @@ def cmd_server(args) -> None:
                         except Exception as e:
                             errors.append(repr(e))
                 wall = time.perf_counter() - t0
+                rep_m1 = time.monotonic()
                 if errors:
                     die(f"server request failed in rep {rep}: {'; '.join(errors)}")
                 results.sort(key=lambda r: r["stream"])
@@ -3668,6 +3894,40 @@ def cmd_server(args) -> None:
                 round_dec.append(agg_dec)
                 round_prompt.append(agg_pp)
                 round_lat.append(lat_max)
+                if dram:
+                    dram_reps.append(
+                        {
+                            "rep": rep,
+                            "t0": rep_m0,
+                            "t1": rep_m1,
+                            "wall_s": round(wall, 4),
+                            "prompt_n": sum_prompt,
+                            "predicted_n": sum_pred,
+                            "cache_n": sum(cache_ns) if cache_ns else 0,
+                            "draft_n": sum(r.get("draft_n") or 0 for r in results),
+                            "draft_n_accepted": sum(
+                                r.get("draft_n_accepted") or 0 for r in results
+                            ),
+                            "streams": [
+                                {
+                                    k: r.get(k)
+                                    for k in (
+                                        "stream",
+                                        "wall_s",
+                                        "prompt_n",
+                                        "prompt_ms",
+                                        "predicted_n",
+                                        "predicted_ms",
+                                        "cache_n",
+                                        "draft_n",
+                                        "draft_n_accepted",
+                                    )
+                                    if r.get(k) is not None
+                                }
+                                for r in results
+                            ],
+                        }
+                    )
                 print(
                     f"{args.tag} rep {rep}/{args.reps} wall={wall:.2f}s "
                     f"dec={agg_dec:.2f} t/s prompt={agg_pp:.2f} t/s "
@@ -3730,7 +3990,46 @@ def cmd_server(args) -> None:
                 )
         if getattr(args, "hold_s", 0.0) > 0:
             time.sleep(args.hold_s)
+        if dram and dram_tl is not None:
+            if dram_idle > 0:
+                idle_after = dc.sample_idle(dram, dram_idle)
+            dram_tl.stop()
+            dram_artifact = os.path.join(d, f"dram-server-{shape}-{stamp}-{dram}.json")
+            payload = dram_timeline_payload(
+                dram_tl,
+                idle_before,
+                idle_after,
+                {
+                    "tag": args.tag,
+                    "shape": shape,
+                    "model": os.path.basename(args.model),
+                    "bin": os.path.basename(args.bin),
+                    "sha": bin_sha(args.bin),
+                    "draft_model": os.path.basename(args.draft_model) if args.draft_model else None,
+                    "spec_type": args.spec_type,
+                    "spec_draft_n_max": args.spec_draft_n_max,
+                    "image": os.path.basename(image_path) if image_path else None,
+                    "np": args.np,
+                    "ctx": args.ctx,
+                    "pp": args.pp,
+                    "tg": args.tg,
+                    "reps": args.reps,
+                    "cache_prompt": args.cache_prompt,
+                    "rep_windows": dram_reps,
+                    "slot_events": dram_slot_events,
+                },
+            )
+            Path(dram_artifact).write_text(json.dumps(payload, indent=1))
+            print(
+                f"{args.tag} dram timeline {dram} raw={payload['raw_gbps']}GB/s "
+                f"net={payload['net_gbps']}GB/s idle={payload['idle']['combined_gbps']} "
+                f"-> {dram_artifact}",
+                flush=True,
+            )
     finally:
+        _SLOT_EVENT_HOOK = None
+        if dram_tl is not None and dram_tl.t1 is None:
+            dram_tl.stop()
         if proc is not None:
             if trace:
                 stop_traced_server(proc, trace_socket or "", args.bin, trace_pref)
@@ -3919,6 +4218,14 @@ def cmd_server(args) -> None:
         + (f" {gtt.note()}" if gtt is not None else "")
         + (f" hold_s={args.hold_s}" if getattr(args, "hold_s", 0.0) else "")
         + (f" slot_dir={slot_dir_abs}" if slot_dir_abs and not args.slot_cycle else "")
+        + (f" image={image_path} image_max_tokens={args.image_max_tokens}" if image_path else "")
+        + (f" audio={audio_path}" if audio_path else "")
+        + (
+            f" dram={dram} dram_idle={dram_idle} dram_interval={dram_interval} "
+            f"dram_artifact={dram_artifact}"
+            if dram
+            else ""
+        )
         + spec_note
         + slot_note
         + trace_note
@@ -4217,6 +4524,24 @@ def main() -> None:
         default=0.05,
         help="host /proc sampler interval in seconds while the target runs",
     )
+    h.add_argument(
+        "--dram",
+        choices=("read", "write"),
+        default=None,
+        help="sample amd_df PMU DRAM bytes as a monotonic timeline (needs CAP_PERFMON)",
+    )
+    h.add_argument(
+        "--dram-idle",
+        type=float,
+        default=2.0,
+        help="idle DRAM baseline seconds sampled before/after the run (0 disables)",
+    )
+    h.add_argument(
+        "--dram-interval",
+        type=float,
+        default=0.01,
+        help="PMU timeline sample interval in seconds",
+    )
 
     o = sub.add_parser("op", help="test-backend-ops perf")
     o.add_argument("tag")
@@ -4398,6 +4723,38 @@ def main() -> None:
     sv.add_argument("--container", action="store_true", help="force distrobox + /opt/rocm")
     sv.add_argument("--bundle", action="store_true", help="force the bundle")
     sv.add_argument("--note", default="")
+    sv.add_argument(
+        "--dram",
+        choices=("read", "write"),
+        default=None,
+        help="sample amd_df PMU DRAM bytes as a timeline over reps/slot actions",
+    )
+    sv.add_argument(
+        "--dram-idle",
+        type=float,
+        default=2.0,
+        help="idle DRAM baseline seconds sampled after health/before reps and after reps",
+    )
+    sv.add_argument(
+        "--dram-interval",
+        type=float,
+        default=0.02,
+        help="PMU timeline sample interval in seconds",
+    )
+    sv.add_argument(
+        "--image",
+        help="image file to send as an OpenAI image_url content part (requires --chat)",
+    )
+    sv.add_argument(
+        "--image-max-tokens",
+        type=int,
+        default=0,
+        help="forward --image-max-tokens N to llama-server (0 = server default)",
+    )
+    sv.add_argument(
+        "--audio",
+        help="audio file to send as an OpenAI input_audio content part (requires --chat)",
+    )
 
     bu = sub.add_parser("bundle", help="self-contained ROCm runtime next to a HIP build")
     bu.add_argument("out")

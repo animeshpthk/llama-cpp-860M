@@ -25,10 +25,21 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
-static std::string read_clock(const char * path) {
-    std::ifstream f(path);
+static std::string drm_attr_path(const char * name) {
+    for (int i = 0; i < 8; ++i) {
+        std::string p = "/sys/class/drm/card" + std::to_string(i) + "/device/" + name;
+        if (access(p.c_str(), R_OK) == 0) {
+            return p;
+        }
+    }
+    return std::string("/sys/class/drm/card0/device/") + name;
+}
+
+static std::string read_clock(const char * attr) {
+    std::ifstream f(drm_attr_path(attr));
     std::string line, out = "?";
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '*') {
@@ -166,8 +177,8 @@ static bool run_matmul(ggml_backend_t backend, const matmul_case & c, int reps) 
         "{\"case\":\"%s\",\"type_a\":\"%s\",\"type_b\":\"%s\",\"m\":%" PRId64 ",\"n\":%" PRId64
         ",\"k\":%" PRId64 ",\"reps\":%d,\"median_us\":%.1f,\"tflops\":%.4f,\"sclk\":\"%s\",\"mclk\":\"%s\"}\n",
         c.name, ggml_type_name(c.type_a), ggml_type_name(c.type_b), c.m, c.n, c.k, reps, med, tflops,
-        json_escape(read_clock("/sys/class/drm/card0/device/pp_dpm_sclk")).c_str(),
-        json_escape(read_clock("/sys/class/drm/card0/device/pp_dpm_mclk")).c_str());
+        json_escape(read_clock("pp_dpm_sclk")).c_str(),
+        json_escape(read_clock("pp_dpm_mclk")).c_str());
 
     ggml_backend_buffer_free(buf);
     ggml_free(ctx);
@@ -286,6 +297,51 @@ static bool run_dram_write(ggml_backend_t backend, int64_t n, int reps) {
     return true;
 }
 
+static bool run_matvec_weight(
+        ggml_backend_t backend, const char * case_name, ggml_type type, int64_t m, int64_t k, int reps) {
+    ggml_init_params ip = { 16u * 1024u * 1024u, nullptr, true };
+    ggml_context * ctx = ggml_init(ip);
+    ggml_tensor * a = ggml_new_tensor_2d(ctx, type, k, m);
+    ggml_tensor * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, 1);
+    ggml_tensor * d = ggml_mul_mat(ctx, a, b);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    if (!buf) { ggml_free(ctx); return false; }
+
+    const size_t abytes = ggml_nbytes(a);
+    std::vector<uint8_t> hab(abytes);
+    for (size_t i = 0; i < abytes; ++i) hab[i] = (uint8_t)(((i * 1103515245u + 12345u) >> 16) & 0xff);
+    ggml_backend_tensor_set(a, hab.data(), 0, abytes);
+    std::vector<float> hb((size_t)k);
+    fill_f32(hb, k, 0.5f, -0.25f);
+    ggml_backend_tensor_set(b, hb.data(), 0, ggml_nbytes(b));
+
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, d);
+    if (!ggml_backend_supports_op(backend, d)) {
+        std::printf("{\"case\":\"%s\",\"skipped\":\"unsupported\"}\n", case_name);
+        ggml_backend_buffer_free(buf); ggml_free(ctx); return true;
+    }
+    for (int i = 0; i < 3; ++i) { ggml_backend_graph_compute(backend, gf); ggml_backend_synchronize(backend); }
+
+    std::vector<double> t;
+    for (int i = 0; i < reps; ++i) {
+        const int64_t t0 = ggml_time_us();
+        ggml_backend_graph_compute(backend, gf);
+        ggml_backend_synchronize(backend);
+        t.push_back((double)(ggml_time_us() - t0));
+    }
+    std::sort(t.begin(), t.end());
+    const double med = t[t.size() / 2];
+    const double gbps = (double)abytes / (med * 1e-6) / 1e9;
+    std::printf(
+        "{\"case\":\"%s\",\"type_a\":\"%s\",\"m\":%" PRId64 ",\"n\":1,\"k\":%" PRId64
+        ",\"weight_bytes\":%zu,\"reps\":%d,\"median_us\":%.1f,\"gbps\":%.2f}\n",
+        case_name, ggml_type_name(type), m, k, abytes, reps, med, gbps);
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    return true;
+}
+
 int main(int argc, char ** argv) {
     const int reps = argc > 1 ? std::atoi(argv[1]) : 10;
 #ifdef PEAK_HIP
@@ -307,8 +363,8 @@ int main(int argc, char ** argv) {
 #endif
     if (!backend) { std::fprintf(stderr, "backend init failed\n"); return 1; }
 
-    const std::string sclk0 = read_clock("/sys/class/drm/card0/device/pp_dpm_sclk");
-    const std::string mclk0 = read_clock("/sys/class/drm/card0/device/pp_dpm_mclk");
+    const std::string sclk0 = read_clock("pp_dpm_sclk");
+    const std::string mclk0 = read_clock("pp_dpm_mclk");
     std::printf("{\"device\":\"%s\",\"sclk_before\":\"%s\",\"mclk_before\":\"%s\",\"mesa\":\"%s\"}\n",
                 json_escape(desc).c_str(), json_escape(sclk0).c_str(), json_escape(mclk0).c_str(),
                 json_escape(getenv("MESA_LOADER_DRIVER_OVERRIDE") ? getenv("MESA_LOADER_DRIVER_OVERRIDE") : "").c_str());
@@ -316,8 +372,8 @@ int main(int argc, char ** argv) {
     const int burn_ms = argc > 2 ? std::atoi(argv[2]) : 5000;
     burn_gpu(backend, burn_ms);
     std::printf("{\"sclk_burn\":\"%s\",\"mclk_burn\":\"%s\"}\n",
-                json_escape(read_clock("/sys/class/drm/card0/device/pp_dpm_sclk")).c_str(),
-                json_escape(read_clock("/sys/class/drm/card0/device/pp_dpm_mclk")).c_str());
+                json_escape(read_clock("pp_dpm_sclk")).c_str(),
+                json_escape(read_clock("pp_dpm_mclk")).c_str());
 
     const matmul_case cases[] = {
         { "f32_4096",   GGML_TYPE_F32,  GGML_TYPE_F32,  4096, 4096, 4096 },
@@ -354,9 +410,18 @@ int main(int argc, char ** argv) {
     if (!only || strcmp(only, "dram_write") == 0) {
         run_dram_write(backend, 64ll * 1024 * 1024, reps);
     }
+    if (!only || strcmp(only, "dram_matvec_q4k") == 0) {
+        run_matvec_weight(backend, "dram_matvec_q4k", GGML_TYPE_Q4_K, 32768, 4096, reps);
+    }
+    if (!only || strcmp(only, "dram_matvec_q4_0") == 0) {
+        run_matvec_weight(backend, "dram_matvec_q4_0", GGML_TYPE_Q4_0, 32768, 4096, reps);
+    }
+    if (!only || strcmp(only, "dram_matvec_iq4xs") == 0) {
+        run_matvec_weight(backend, "dram_matvec_iq4xs", GGML_TYPE_IQ4_XS, 32768, 4096, reps);
+    }
 
-    const std::string sclk1 = read_clock("/sys/class/drm/card0/device/pp_dpm_sclk");
-    const std::string mclk1 = read_clock("/sys/class/drm/card0/device/pp_dpm_mclk");
+    const std::string sclk1 = read_clock("pp_dpm_sclk");
+    const std::string mclk1 = read_clock("pp_dpm_mclk");
     std::printf("{\"sclk_after\":\"%s\",\"mclk_after\":\"%s\"}\n",
                 json_escape(sclk1).c_str(), json_escape(mclk1).c_str());
 

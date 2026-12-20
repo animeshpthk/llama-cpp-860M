@@ -151,25 +151,44 @@ reads/writes in the package/system window (GPU, CPU, page cache, desktop
 background) and cannot split GPU from host traffic; the idle baseline is an
 estimate and background varies by ~1–3 GB/s on this desktop, so quote raw and
 net, the shape, model, KV, exact command and base/peak clocks, and use it
-together with traces/op timings. To calibrate a practical mixed ceiling with
-the same counters, wrap the `dram_add` (2r:1w), `dram_read` (`ggml_sum_rows`)
-or `dram_write` (`ggml_fill_inplace`) streams (`peak_ops_hip 1 1` control and
-`2000 1` target) in `dram_counters.py --group read|write` with idle seconds
-before/after and subtract setup/background. Because the CAP_PERFMON
-interpreter runs in secure-exec mode, glibc strips an outer `LD_LIBRARY_PATH`;
-pass `env LD_LIBRARY_PATH=<rocm>/lib PEAK_CASE=dram_add|dram_read|dram_write
-GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 <peak_ops_hip> ...` as the child command after
-`--`. Actual model traffic is not 2:1: prefill is 2.3–11:1 read:write raw and
-decode is ≥15:1 (pure read), so use the pure-read ceiling for decode and
-directional ceilings for prefill. Marker boundaries are polled every 5 ms, so
-each phase boundary carries only that window's tiny traffic drift; phase totals
-for multi-second phases are well below 1 %. When `-d > 0` and `-r > 1`, the
-cached-depth restore between reps is included in the preceding timed phase
-interval (llama-bench emits the next marker after the timed call returns), so
-for a clean depth-phase account use `-r 1` or read `depth run`/`load+init`
-phases separately. The first run to use it was calibration against the
-`peak_ops` proxy in `bench/results/MEMORY-BW-SOURCES-2026-12-13.md`; current
-workload captures live under `$BENCH_ROOT/results/runs/<tag>/`.
+together with traces/op timings. `run.py host --dram` and `run.py server
+--dram` use `DramTimeline` (same `PmuGroup`, cumulative samples every
+`--dram-interval`, 2 s idle before/after) and write `dram-timeline-*.json` /
+`dram-server-*.json`; `host_profile.py --dram-timeline` integrates samples
+linearly onto anchor bins and splits net bytes between GPU-busy and host-gap
+time (per-bin `dram_*` columns in `host-bins-*.tsv`). The timeline is
+platform-wide; during host gaps it can contain CPU/PLE/copy/background traffic
+and 0.5 ms sampling still smooths sub-ms edges, so use it to size the gap-time
+share, not to assign a specific function. Server artifacts store request rep
+windows and slot-action hooks (`_slot_action` timestamps) so spec-decode,
+concurrency, multimodal and checkpoint-restore bytes can be integrated from the
+same timeline. Multimodal request accounting: `--image` / `--audio` add typed
+chat content; compare the request window against a same-prompt text control
+(the window includes projector weight reads/encode and extra prompt tokens, not
+server load which happens before the timeline starts). To calibrate ceilings
+with the same counters, `peak_ops` now has `dram_add` (2r:1w), `dram_read`
+(`ggml_sum_rows` 256 MiB), `dram_write` (`ggml_fill_inplace` 256 MiB), and
+quantized weight-stream `dram_matvec_{q4k,q4_0,iq4xs}` (32768×4096 weights,
+n=1); use `--counters`/`--group` selection as appropriate and subtract a
+1-rep control from a 2000/4000-rep target with idle baselines. Because the
+CAP_PERFMON interpreter runs in secure-exec mode, glibc strips an outer
+`LD_LIBRARY_PATH`; pass `env LD_LIBRARY_PATH=<rocm>/lib
+PEAK_CASE=<case> GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 <peak_ops_hip> ...` as the
+child command after `--`. Actual model traffic is not 2:1: prefill is
+2.3–11:1 read:write raw and decode is ≥15:1 (pure read), so use the pure-read
+ceiling for decode and directional ceilings for prefill. Marker boundaries are
+polled every 5 ms, so each phase boundary carries only that window's tiny
+traffic drift; phase totals for multi-second phases are well below 1 %. When
+`-d > 0` and `-r > 1`, the cached-depth restore between reps is included in
+the preceding timed phase interval (llama-bench emits the next marker after
+the timed call returns), so for a clean depth-phase account use `-r 1` or read
+`depth run`/`load+init` phases separately. The first run to use it was
+calibration against the `peak_ops` proxy in
+`bench/results/MEMORY-BW-SOURCES-2026-12-13.md`; current workload captures live
+under `$BENCH_ROOT/results/runs/<tag>/`. Rootless `VK_KHR_performance_query`
+is implemented separately in `tools/vk_perf_query.cpp` (RADV exposes 16
+counters; single counter per query avoids a multi-pass stall); it is a GPU-only
+microbench tool, not yet wired into llama.cpp Vulkan dispatches.
 
 ## KLD gate and context cap
 

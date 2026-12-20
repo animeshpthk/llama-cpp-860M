@@ -345,6 +345,148 @@ def _sampler_summary(sampler_path: str | None, lo_s: float | None, hi_s: float |
     return out
 
 
+def _dram_timeline_summary(
+    path: str | None,
+    bounds: list[int],
+    bins: list[dict],
+    complete_kept: list[int],
+    bin_busy_iv: dict[int, list[tuple[int, int]]],
+):
+    """Integrate the amd_df PMU timeline onto host trace bins (monotonic s)."""
+    if not path or not os.path.exists(path):
+        return {"available": False, "reason": "no dram timeline file"}
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        return {"available": False, "reason": f"cannot read dram timeline: {e}", "file": path}
+    pts: list[tuple[float, int]] = []
+    for s in sorted(data.get("samples", []), key=lambda x: _to_float(x.get("t"))):
+        t = _to_float(s.get("t"))
+        b = _to_int(s.get("bytes"))
+        if pts and t <= pts[-1][0]:
+            continue
+        pts.append((t, b))
+    if len(pts) < 2:
+        return {"available": False, "reason": "dram timeline has <2 samples", "file": path}
+    ts = [p[0] for p in pts]
+    bs = [p[1] for p in pts]
+    idle = data.get("idle") or {}
+    idle_gbps = _to_float(idle.get("combined_gbps"), 0.0)
+    rate_bps = idle_gbps * 1e9
+
+    def cum(t: float) -> float:
+        if t <= ts[0]:
+            return float(bs[0])
+        if t >= ts[-1]:
+            return float(bs[-1])
+        i = bisect.bisect_right(ts, t) - 1
+        t0, t1 = ts[i], ts[i + 1]
+        if t1 <= t0:
+            return float(bs[i])
+        return bs[i] + (bs[i + 1] - bs[i]) * (t - t0) / (t1 - t0)
+
+    def raw_between(lo: float, hi: float) -> float:
+        if hi <= lo:
+            return 0.0
+        a = max(lo, ts[0])
+        b = min(hi, ts[-1])
+        if b <= a:
+            return 0.0
+        return max(0.0, cum(b) - cum(a))
+
+    def net_between(lo: float, hi: float) -> float:
+        return raw_between(lo, hi) - rate_bps * max(0.0, hi - lo)
+
+    if not complete_kept:
+        return {
+            "available": False,
+            "reason": "no complete kept bins",
+            "file": path,
+            "group": data.get("group"),
+        }
+    # per-bin integration
+    for b in range(len(bins)):
+        if not bins[b]["complete"]:
+            continue
+        lo = bounds[b] / 1e9
+        hi = bounds[b + 1] / 1e9
+        raw = raw_between(lo, hi)
+        net = net_between(lo, hi)
+        sec = hi - lo
+        busy_iv_s = [
+            (max(lo, s / 1e9), min(hi, e / 1e9))
+            for s, e in bin_busy_iv.get(b, [])
+            if min(hi, e / 1e9) > max(lo, s / 1e9)
+        ]
+        busy_raw = sum(raw_between(s, e) for s, e in busy_iv_s)
+        busy_sec = sum(e - s for s, e in busy_iv_s)
+        gap_sec = max(0.0, sec - busy_sec)
+        gap_raw = max(0.0, raw - busy_raw)
+        busy_net = busy_raw - rate_bps * busy_sec
+        gap_net = gap_raw - rate_bps * gap_sec
+        bins[b].update(
+            {
+                "dram_raw_bytes": round(raw),
+                "dram_net_bytes": round(net),
+                "dram_net_gbps": round(net / sec / 1e9, 3) if sec > 0 else None,
+                "dram_busy_raw_bytes": round(busy_raw),
+                "dram_busy_net_bytes": round(busy_net),
+                "dram_busy_gbps": round(busy_net / busy_sec / 1e9, 3) if busy_sec > 0 else None,
+                "dram_gap_raw_bytes": round(gap_raw),
+                "dram_gap_net_bytes": round(gap_net),
+                "dram_gap_gbps": round(gap_net / gap_sec / 1e9, 3) if gap_sec > 0 else None,
+                "dram_busy_s": round(busy_sec, 4),
+                "dram_gap_s": round(gap_sec, 4),
+            }
+        )
+    lo_s = bounds[min(complete_kept)] / 1e9
+    hi_s = bounds[max(complete_kept) + 1] / 1e9
+    overlap = not (hi_s <= ts[0] or lo_s >= ts[-1])
+
+    def tot(key: str) -> float:
+        return sum(float(bins[b].get(key, 0.0)) for b in complete_kept)
+
+    n = len(complete_kept)
+    raw = tot("dram_raw_bytes")
+    net = tot("dram_net_bytes")
+    busy_raw = tot("dram_busy_raw_bytes")
+    busy_net = tot("dram_busy_net_bytes")
+    gap_raw = tot("dram_gap_raw_bytes")
+    gap_net = tot("dram_gap_net_bytes")
+    busy_sec = tot("dram_busy_s")
+    gap_sec = tot("dram_gap_s")
+    wall_sec = max(hi_s - lo_s, 0.0)
+    out = {
+        "available": True,
+        "file": path,
+        "group": data.get("group"),
+        "interval_s": data.get("interval_s"),
+        "n_samples": len(pts),
+        "aligned": overlap,
+        "window_s": round(wall_sec, 4),
+        "idle_combined_gbps": idle_gbps,
+        "raw_bytes": round(raw),
+        "net_bytes": round(net),
+        "net_bytes_per_bin": round(net / n, 1),
+        "raw_gbps": round(raw / wall_sec / 1e9, 3) if wall_sec > 0 else None,
+        "net_gbps": round(net / wall_sec / 1e9, 3) if wall_sec > 0 else None,
+        "busy_raw_bytes": round(busy_raw),
+        "busy_net_bytes": round(busy_net),
+        "busy_seconds": round(busy_sec, 4),
+        "busy_gbps": round(busy_net / busy_sec / 1e9, 3) if busy_sec > 0 else None,
+        "gap_raw_bytes": round(gap_raw),
+        "gap_net_bytes": round(gap_net),
+        "gap_seconds": round(gap_sec, 4),
+        "gap_gbps": round(gap_net / gap_sec / 1e9, 3) if gap_sec > 0 else None,
+        "gap_byte_fraction": (gap_net / net) if net > 0 else None,
+    }
+    if not overlap:
+        out["reason"] = (
+            f"trace window [{lo_s}, {hi_s}] does not overlap dram timeline [{ts[0]}, {ts[-1]}]"
+        )
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("prefix")
@@ -360,6 +502,7 @@ def main():
         help="measurement bins are the last N anchor bins (0 = all)",
     )
     ap.add_argument("--sampler")
+    ap.add_argument("--dram-timeline")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--json-out")
     ap.add_argument("--bins-tsv")
@@ -510,11 +653,14 @@ def main():
     kept = list(range(first_kept, n_bins))
 
     bins = []
+    bin_busy_iv: dict[int, list[tuple[int, int]]] = {}
     for b in range(n_bins):
         lo = bounds[b]
         hi = bounds[b + 1] if b + 1 < n_bins else None
         wall_ns = (hi - lo) if hi is not None else None
         gpu_merged = _merge(_clip(gpu_iv[b], lo, hi) if hi is not None else gpu_iv[b])
+        if hi is not None:
+            bin_busy_iv[b] = gpu_merged
         api_merged = _merge(_clip(api_iv[b], lo, hi) if hi is not None else api_iv[b])
         gpu_busy = _total_len(gpu_merged)
         api_union = _total_len(api_merged)
@@ -612,6 +758,11 @@ def main():
         lo_s = bounds[min(complete_kept)] / 1e9
         hi_s = bounds[max(complete_kept) + 1] / 1e9
     sampler = _sampler_summary(a.sampler, lo_s, hi_s)
+    dram = _dram_timeline_summary(
+        getattr(a, "dram_timeline", None), bounds, bins, complete_kept, bin_busy_iv
+    )
+    if dram.get("available") and complete_kept:
+        summary["dram"] = dram
     report = {
         "prefix": a.prefix,
         "files": files,
@@ -632,6 +783,7 @@ def main():
         "summary": summary,
         "bins": bins,
         "sampler": sampler,
+        "dram": dram,
     }
 
     if a.bins_tsv:
@@ -651,6 +803,16 @@ def main():
             "copy_calls",
             "hip_api_calls",
         ]
+        if dram.get("available"):
+            cols += [
+                "dram_raw_bytes",
+                "dram_net_bytes",
+                "dram_net_gbps",
+                "dram_busy_net_bytes",
+                "dram_busy_gbps",
+                "dram_gap_net_bytes",
+                "dram_gap_gbps",
+            ]
         with open(a.bins_tsv, "w") as fh:
             fh.write("\t".join(cols) + "\n")
             for row in bins:
@@ -770,6 +932,27 @@ def main():
                 f"  sclk: n={sclk['n']} mean {sclk['mean_mhz']:.0f} median {sclk['median_mhz']:.0f} "
                 f"min {sclk['min_mhz']} max {sclk['max_mhz']} MHz"
             )
+    if dram.get("available"):
+
+        def _fnum(v, nd=2):
+            return "-" if v is None else f"{float(v):.{nd}f}"
+
+        print(
+            f"# dram timeline: group={dram.get('group')} interval={dram.get('interval_s')} s "
+            f"idle={_fnum(dram.get('idle_combined_gbps'))} GB/s "
+            f"window={_fnum(dram.get('window_s'), 3)} s"
+        )
+        print(
+            f"  net {_fnum(dram.get('net_gbps'))} GB/s ({dram.get('net_bytes')} B, "
+            f"{dram.get('net_bytes_per_bin')} B/{'token' if a.decode else 'ubatch'}); "
+            f"GPU busy {_fnum(dram.get('busy_gbps'))} GB/s over "
+            f"{_fnum(dram.get('busy_seconds'), 3)} s, "
+            f"host gap {_fnum(dram.get('gap_gbps'))} GB/s over "
+            f"{_fnum(dram.get('gap_seconds'), 3)} s "
+            f"(gap byte fraction {dram.get('gap_byte_fraction')})"
+        )
+    elif getattr(a, "dram_timeline", None):
+        print(f"# dram timeline: {dram.get('reason', 'unavailable')}")
 
 
 if __name__ == "__main__":

@@ -3293,3 +3293,26 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `MEMORY-BW-SOURCES-2026-12-13.md`, `HARDWARE-gfx1152.md`, `ROOFLINE.md`,
   `METHOD.md`, `HANDOFF.md`; `peak_ops.cpp` tool source changed, baseline
   `d830ee1d3` unchanged.
+- Profiling-gaps follow-up implemented and measured 2026-12-20
+  (`bench/results/PROFILING-GAPS-2026-12-20.md`): `run.py host --dram` +
+  `host_profile.py --dram-timeline` (0.5 ms timeline busy/gap split); `run.py
+  server --dram` per-rep/slot PMU windows + `--image/--audio/--image-max-tokens`;
+  `peak_ops.cpp` clock scan + `dram_read`/`dram_write`/`dram_matvec_{q4k,q4_0,
+  iq4xs}`; new `tools/vk_perf_query.cpp`+`vk_stream.comp`. Results: quantized
+  matvec roof proxy 98.7–101.9 GB/s (PMU raw 99.7–103.4; net 94.7–101
+  depending idle); host gap Qwen 16.2 % wall/
+  10.5 % bytes (busy64.9/gap39.3 GB/s), Gemma 9.8 %/7.6 % (64.8/49.5); spec
+  decode Gemma np1 MTP −31 % net bytes/output tok (+36 % cached speed), np4
+  no-draft1.17→MTP0.74–0.76 (−36 %, +11–12 %), Muse DFlash15 15.5→3.16–3.46
+  (−78 %, ~3× cached); slot restore0.926 GB/0.104 s (file380 MB), save1.499 GB/
+  0.110 s; vision +25.1 GB Gemma /+55.8 GB Muse per request, audio +5.19 GB
+  E4B with prompt latency +0.89/+3.84/+1.03 s; long context decode Qwen64K
+  2.875 GB/tok net (+1.2 % vs16K), Gemma64K3.211 (+22.5 %), Gemma128K4.024
+  (+25.3 %, 16.17±0.15 t/s, KV+other45.6 %), Muse64K16.137 (+5.2 %,5.03 t/s);
+  fills 219/358/1489/800 s; 384K unmeasured. Rootless VK perf query: 16 RADV
+  counters, single-counter passes1 ~0.05 s; copy stream VRAM read
+  2,684,364,224 B vs expected 2,684,354,560 (+0.0004 %), write 1.50× expected
+  (needs calibration), L2 hit33.33 %, cycles151.1M/waves10,485,760/VALU42.29M;
+  multi-counter passes2 stalls; standalone tool not wired into Vulkan backend.
+  Updated README/METHOD/PROFILING/HANDOFF; no model/source patch; no active job;
+  next high `iter14-gemma-recovery-plan`; muse iter34 prepared.

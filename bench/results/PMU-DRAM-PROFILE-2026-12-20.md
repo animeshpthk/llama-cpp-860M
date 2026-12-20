@@ -3,7 +3,10 @@
 Status: **method implemented and validated (including a same-session PMU
 ceiling calibration); first full read/write DRAM byte profile for the three
 active models. No source/model change; baseline unchanged.** Raw model runs:
-`$BENCH_ROOT/results/runs/pmu-*` (24 tags, all exit 0).
+`$BENCH_ROOT/results/runs/pmu-*` (24 tags, all exit 0). Follow-up profiling
+gaps (time-resolved host timeline, spec/concurrent/slot/multimodal accounting,
+64K/128K long context, quantized weight-stream roofs, rootless VK counters):
+`PROFILING-GAPS-2026-12-20.md`.
 
 ## Question
 

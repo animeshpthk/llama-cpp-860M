@@ -1,7 +1,56 @@
 # HANDOFF — current state
 
-Updated **2026-12-20** after completing the PMU DRAM read/write byte profile
-(24 tester runs, result doc `bench/results/PMU-DRAM-PROFILE-2026-12-20.md`).
+Updated **2026-12-20** after closing the PMU profiling-gap follow-up pass
+(time-resolved host timeline, spec/concurrent/slot/multimodal accounting,
+64K/128K long context, quantized weight-stream roofs, rootless VK counters).
+
+## Completed follow-up (2026-12-20) — profiling gaps closed
+
+- **Docs/result:** `bench/results/PROFILING-GAPS-2026-12-20.md`; harness code
+  in the closeout commit: `run.py host --dram ... --dram-interval` +
+  `host_profile.py --dram-timeline` (busy/gap net bytes),
+  `run.py server --dram... --image/--audio/--image-max-tokens` + slot-action
+  timestamp hooks, `peak_ops.cpp` clock scan + pure-read/write and quantized
+  matvec cases, new `tools/vk_perf_query.cpp`/`vk_stream.comp` rootless VK
+  counter reader. No model/source patch; baseline `d830ee1d3`/build unchanged.
+- **Weight-stream roofs:** quantized matvec `Q4_K`/`Q4_0`/`IQ4_XS` proxy
+  98.69/101.89/101.43 GB/s (4000 reps; PMU raw 99.7–103.4, net 94.7–101
+  depending idle; clocks ramp to ~2.90 GHz). The matvec kernel itself is at
+  the pure-read roof; model decode gaps are attention/other kernels/host/launch.
+- **Host timeline:** Qwen d0 decode wall 46.03 ms = 38.57 busy + 7.45 gap;
+  net read 60.74 GB/s total, busy 64.88, gap 39.33; gap time 16.2 % wall carries
+  **10.5 %** of net DRAM bytes. Gemma wall 35.65 =32.17+3.48; net 63.30,
+  busy 64.80, gap 49.47; gap 9.75 % time carries **7.6 %** bytes. Gap traffic
+  is platform-wide (CPU/PLE/copies/background + 0.5 ms sampling blur), not idle.
+- **Spec decode/concurrency/slots/multimodal:** Gemma np1 cached net bytes/out
+  tok 2.31 no-draft → **1.58 MTP** (−31 %, +36 % cached speed; acceptance
+  47/61); np4 no-draft 1.17 → **0.74–0.76 MTP** (−36 %, +11–12 % speed);
+  concurrency itself cuts bytes/output ~49 %. Muse cached 15.5 → **3.16–3.46
+  DFlash15** (−78 %, ~3× cached speed; 53/139 accepted). Slot restore
+  0.926 GB net / 0.104 s for 380 MB file (save 1.499 GB/0.110 s); bad files
+  rejected. Vision deltas: Gemma +25.1 GB / +0.89 s prompt, Muse +55.8 GB /
+  +3.84 s; E4B audio +5.19 GB / +1.03 s (same prompt/text controls).
+- **Long context (decode):** Qwen 64K 2.875 net GB/tok (+1.2 % vs16K),
+  21.36 t/s, 59.6 GB/s; sparse keeps bytes flat. Gemma 64K 3.211 (+22.5 %),
+  20.56 t/s, 64.7 GB/s; **128K (J4) 4.024 net GB/tok (+25.3 % vs64K),
+  16.17 ± 0.15 t/s, 63.2 GB/s** — linearly growing global KV; KV+other is
+  45.6 % of read bytes at128K. Muse 64K 16.137 (+5.2 %), 5.03 t/s, 80.9 GB/s
+  (~80 % pure-read roof). Fills: Qwen64K 219 s/7.19 TB, Gemma64K 358 s/6.69 TB,
+  Muse64K 800 s/29.18 TB, Gemma128K 1489 s/16.43 TB. 384K unmeasured.
+- **Rootless VK perf query:** RADV exposes 16 counters; single-counter queries
+  complete ~0.05 s passes=1. Copy stream 20×128 MiB: VRAM read 2,684,364,224 B
+  vs expected 2,684,354,560 (+0.0004 % exact); VRAM write 4,025,909,952 (~1.50×
+  expected; needs calibration); L2 hit 33.33 %, L1 ~3e-6; GPU cycles
+  151.1 M (~2.93 GHz), Waves 10,485,760 exact, VALU instr 42.29 M. Combining
+  memory counters (passes=2) stalls the tool; standalone tool only, not wired
+  into llama Vulkan backend dispatches yet. Script/compile in source header.
+- **Next:** no active/ongoing checklist item or GPU job after this closeout;
+  same backlog: next high `iter14-gemma-recovery-plan`; `muse-adaptive-draft-
+  length` iter34 plan/worktree prepared (DFlash deep 64K acceptance 12.15 % and
+  near-bandwidth target make adaptive width a plausible follow-up, unmeasured).
+  Remaining gaps updated in `PROFILING.md`: 384K, long prefill, cached/repeated
+  multimodal, real llama-swap concurrency, HIP per-kernel counters, VK backend
+  wiring, power/temperature attribution.
 
 ## Completed task (2026-12-20) — PMU DRAM byte profiling
 
@@ -726,6 +775,18 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
+0. **Profiling-gaps follow-up DONE 2026-12-20** (`PROFILING-GAPS-2026-12-20.md`;
+   harness/docs commit at this closeout): time-resolved host PMU busy/gap split
+   (Qwen gap 16.2 % time/10.5 % bytes, Gemma 9.8 %/7.6 %), server PMU spec/
+   concurrent/slot/multimodal accounting (Gemma MTP −31 % bytes np1/36 % np4;
+   Muse DFlash15 −78 %; slot restore 0.93 GB/0.10 s; vision/audio deltas),
+   long-context decode PMU (Qwen64K 2.875 GB/tok flat; Gemma64K 3.211→128K
+   4.024, 16.17 t/s, KV 45.6 %; Muse64K 16.137, 5.03 t/s), quantized matvec
+   roofs ~99–102 GB/s, rootless VK perf-query microbench validated (VRAM read
+   exact, graphics counters exact; write 1.5× needs calibration; standalone
+   only). 384K/long prefill/repeated media/HIP per-kernel remain unmeasured.
+   No active GPU job; next high `iter14-gemma-recovery-plan`, muse iter34
+   prepared.
 1. **No active GPU job. `host-stage-profile-method` DONE 2026-12-20** (added
    `run.py host`, `tools/host_profile.py`, `op` in-band sclk; first Qwen4 PLE
    d0 captures in `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`: prefill

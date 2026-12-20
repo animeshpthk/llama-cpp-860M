@@ -46,47 +46,46 @@ capture without the exact pipeline variant is not actionable.
 
 Covered now: `bench/run.py p` kernel traces (64K+ with `--allow-deep-trace`
 only; 16K cap default), `bench/run.py host` (runtime/kernel/sys trace + /proc
-sampler CPU/faults/I/O/GGUF RSS/sclk, `bench/tools/host_profile.py` wall-vs-kernel
-bins), `bench/run.py b/suite --dram read|write` (`amd_df` PMU DRAM bytes with
-llama-bench progress phase markers and idle baseline), in-band `op` sclk,
-`run.py server --spec-profile/--trace`, llama-bench and server end-to-end,
-static ISA/objdump metadata (`RDNA35-ISA-ROOFLINE`, `MODEL-ISA-AUDIT`,
-`MUSE-ISA`), `amdgpu_top`, and independent
+sampler CPU/faults/I/O/GGUF RSS/sclk + optional `--dram` PMU timeline aligned
+to anchor bins with busy/gap split; `bench/tools/host_profile.py` wall-vs-kernel
++ `dram_*` columns), `run.py b/suite --dram read|write` (`amd_df` PMU DRAM bytes
+with llama-bench progress phase markers and idle baseline), `run.py server
+--dram read|write` (per-rep and slot-action PMU windows; `--image`/`--audio`
+multimodal requests), in-band `op` sclk, `run.py server
+--spec-profile/--trace`, llama-bench and server end-to-end, static ISA/objdump
+metadata (`RDNA35-ISA-ROOFLINE`, `MODEL-ISA-AUDIT`, `MUSE-ISA`), `amdgpu_top`,
+and rootless `VK_KHR_performance_query` via `tools/vk_perf_query.cpp` (standalone
+compute stream; 16 RADV counters validated) plus independent
 `VK_KHR_pipeline_executable_properties` (not yet wired into the harness).
 
 Remaining gaps:
 
-- **Host/async timeline depth and attribution:** `run.py host` captures only
-  d0 Qwen4 PLE so far (d16K trace allowed; d64K needs `--allow-deep-trace`).
-  The 7.6 ms decode host gap is aggregate `idle_host`; there is no named phase
-  timer for PLE/graph splits/input copies. Server async phase brackets are
-  perturbed/absorbed by pending prefill and need source-timestamp or default-off
+- **Host/async depth and phase attribution:** `run.py host --dram` gives
+  0.5 ms time-resolved busy-vs-gap bytes for Qwen4/Gemma d0 decode (gap bytes
+  still include CPU/PLE/page-cache/background and boundary blur). Depth host
+  traces (d16K+; d64K needs `--allow-deep-trace`) and named CPU phase timers
+  are still absent; server async brackets need source timestamps/default-off
   phase timers. Continuous llama-server/llama-swap request paths, tokenization,
-  scheduler, slot restore/checkpoint and image/audio host costs are unprofiled.
-- **DRAM PMU wired into `run.py` and profiled; no GPU shader/stall counters:**
-  `amd_df` / `amd_umc_0..3` PMUs are exposed and work through a CAP_PERFMON
-  Python copy (`BENCH_PERF_PYTHON`, `~/bin/python3.15-perf`;
-  `dram_counters.py --probe` opens channel 0). `run.py b/suite --dram
-  read|write` samples data-beat bytes with `llama-bench --progress` phase
-  markers and idle baseline (artifact `dram-*.json`, README/METHOD). First
-  workload profile done (`PMU-DRAM-PROFILE-2026-12-20.md`; Qwen4/Gemma4-26B/
-  Muse d0/d16K qwen prefill+decode, 24 runs). It counts platform-wide DRAM
-  (GPU+CPU+background) and cannot give per-kernel or GPU-only attribution;
-  idle baseline varies by phase/session, so read raw and net. Debugfs
-  `/sys/kernel/debug/dri` is absent even for admin, so UMR/RGP and deep
-  SQ/TCC/shader counters are unavailable; a debugfs GPU VM is not viable on
-  this integrated APU. `amdgpu_top` remains whole-run time-filtered rates.
-  Vulkan rootless `VK_KHR_performance_query` is available in principle but not
-  implemented in `bench/tools`.
+  scheduler, real concurrent slots and multi-image/video serving are unprofiled.
+- **GPU-only/per-kernel counters:** `amd_df`/`amd_umc` and the rootless
+  `vk_perf_query` path are available, but HIP per-kernel instruction/stall and
+  DRAM counters still need debugfs/UMR/RGP (debugfs absent; integrated APU no
+  passthrough VM). VK counters are validated only on a standalone compute
+  stream, not hooked into llama.cpp Vulkan backend dispatches; VK VRAM write
+  counter needs calibration (1.5× expected on the copy stream) and multi-counter
+  queries hit a slow multi-pass path (select one counter per query). Platform-
+  wide PMU idle background and `net` uncertainty remain.
 - **Short-op clocks:** `run.py op` sclk now records target-process samples, but
   the mean includes process init/ramp; tiny ops still need longer repeated
   loops or a warmed-clock check, not a single short run.
-- **Serving/workload coverage:** Gemma 4×128K decode is warm-cache; uncached
-  concurrent prefill, multi-stream async isolation, checkpoint restore and
-  multimodal (Muse/Gemma/E4B) serving are not profiled. Qwen host traces at
-  depth and Gemma-26B per-kernel runtime traces are incomplete (its DRAM byte
-  profile is in `PMU-DRAM-PROFILE-2026-12-20.md`); Gemma SWA decode q8_0
-  share and D=256 WMMA spill path (static audit only) need targeted profiles.
+- **Long-context and serving coverage:** 64K decode PMU profiles cover
+  Qwen4/Gemma4-26B/Muse and 128K Gemma is measured (J4: 16.17 t/s, 4.024 GB/tok
+  net, KV+other 45.6 % of read bytes); 384K, long prefill timed phases and
+  uncached concurrent prefill are unmeasured. Spec-decode DRAM accounting (Muse
+  DFlash15, Gemma MTP np1/np4), checkpoint restore and one image/audio request
+  per model are measured (`PROFILING-GAPS-2026-12-20.md`); repeated cached
+  media, multi-image/video, real-chat np4-vs-np1 across models and Gemma SWA
+  decode q8_0 share / D256 WMMA spill targeted profiles remain.
 - **Power/thermal attribution:** sclk is sampled; package power/temperature
   per phase are not in `run.py`, so shared 65 W CPU/GPU throttling can be seen
   only as run-to-run noise unless `amdgpu_top` is run separately.
@@ -94,7 +93,7 @@ Remaining gaps:
 Useful docs/references: `HARDWARE-gfx1152.md`, `ROOFLINE.md`, `METHOD.md`,
 `RDNA35-ISA-ROOFLINE-2026-12-18.md`, `MODEL-ISA-AUDIT-2026-12-19.md`,
 `MUSE-ISA-2026-12-19.md`, `HOST-STAGE-PROFILE-2026-12-20.md`,
-`PMU-DRAM-PROFILE-2026-12-20.md`,
+`PMU-DRAM-PROFILE-2026-12-20.md`, `PROFILING-GAPS-2026-12-20.md`,
 `DECODE-BUDGET-2026-12-14.md`, `GEMMA4-PREFILL-PROFILE-2026-12-16.md`,
 `MUSE-PROFILE-2026-12-19.md`, `PP2048-0-16K-PROFILE-2026-12-15.md`,
 `FUSION-INVENTORY-2026-12-13.md`, `OPTIMIZATION-STRATEGY-SYNTHESIS-2026-12-17.md`,

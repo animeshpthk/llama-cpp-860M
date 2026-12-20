@@ -32,15 +32,19 @@ bench/run.py b pair TAG A B DEPTH [--ub N --batch N]  # A B B A, order-reversed 
 bench/run.py p      TAG BIN DEPTH [--tg N] [--ub N --batch N]  # rocprofv3 trace + bins (<= 16K; --tg traces decode)
                                       # --ctk T/--ctv T override K/V cache types separately (e.g. q8_0/q5_1)
                                       # --no-bins aggregates whole trace into one inventory bin (no marker/indexer)
-bench/run.py host   TAG BIN DEPTH [--tg N] [--ub N --batch N --trace-mode runtime|kernel|sys --sample-interval S]
+bench/run.py host   TAG BIN DEPTH [--tg N] [--ub N --batch N --trace-mode runtime|kernel|sys --sample-interval S
+                                      --dram read|write [--dram-idle S --dram-interval S]]
                                       # host-stage timeline: rocprof trace + /proc sampler + wall-vs-kernel report
+                                      # optional PMU DRAM timeline aligned to anchor bins (busy vs gap bytes)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
-bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos]
+bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos
+                                      --dram read|write [--dram-idle S --dram-interval S]]
                                     # multi-stream server: N concurrent requests per rep
                                     # optional --mmproj P, --draft-model P, --spec-type T, --spec-draft-n-max N
                                     # --prompts-file F --chat --chat-template-file P (real prompts via chat template)
+                                    # --image P [--image-max-tokens N] / --audio P: typed chat content parts
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
                                     # --spec-profile: parse lv4 spec stats + DFLASH_PROFILE probe lines
@@ -70,6 +74,16 @@ Those flags alter timing/acceptance conditions, so compare only runs with the
 same prompt mode. `--chat` still requires `--prompts-file` (or
 `--depth-prompt`); synthetic raw `/completion` is the unchanged default for
 existing callers.
+
+`server` accepts optional `--dram read|write` (CAP_PERFMON auto re-exec): a
+PMU timeline records `dram-server-<shape>-<stamp>-<group>.json` with idle
+baselines, every request rep window (`t0`/`t1`, prompt/predicted/draft tokens,
+cache_n) and each slot action hook (`save`/`erase`/`restore` window times) so
+bytes/token and slot-restore traffic can be integrated afterwards. `--image`
+and `--audio` attach an OpenAI `image_url`/`input_audio` content part to
+`--chat` requests (requires the matching mmproj/audio-capable model; optional
+`--image-max-tokens` forwards the server cap). These flags change request
+shape/timing and therefore only compare against same-flag controls.
 
 Server profiling extensions (all optional; existing `summary.tsv` columns are
 unchanged, new artifacts are named in the note; each request row in
@@ -197,13 +211,20 @@ cuts bins at each `qsa` indexer start (or `--marker`) and reports per
 ubatch/token: period wall, kernel + copy union busy, host gap = wall − GPU
 busy split into idle time inside HIP API vs host outside HIP API; the sampler
 window adds CPU by thread, faults, block reads, GGUF mapping RSS (page-cache
-residency) and in-band sclk. **Diagnostic only:** tracing/sampling perturb
-timings and traced throughput is never e2e evidence. Use `-r >= 2` so measured
-bins and their following anchor periods are complete; the final anchor bin has
-no next boundary and is excluded from wall/gap means. `run.py op` also records
-in-band sclk sampled only while the op binary is alive (in the `sclk` column;
-still includes process init/ramp, so use it to reject cold-clock runs, not as
-the steady work clock).
+residency) and in-band sclk. `--dram read|write` adds an `amd_df` PMU timeline
+(`dram-timeline-<shape>.json`, interval `--dram-interval`, default 10 ms)
+sampled while the target runs, with 2 s idle baselines; `host_profile.py`
+integrates it per bin and splits net DRAM bytes between GPU-busy and host-gap
+intervals (`dram_net_gbps`, `dram_busy_gbps`, `dram_gap_gbps`,
+`dram_gap_byte_fraction`), printed in `host-<shape>.txt` and `host-report`.
+Use `--dram-interval 0.0005` when resolving sub-10 ms host gaps. **Diagnostic
+only:** tracing/sampling perturb timings and traced throughput is never e2e
+evidence; the PMU is platform-wide (CPU+GPU+background). Use `-r >= 2` so
+measured bins and their following anchor periods are complete; the final
+anchor bin has no next boundary and is excluded from wall/gap means. `run.py op`
+also records in-band sclk sampled only while the op binary is alive (in the
+`sclk` column; still includes process init/ramp, so use it to reject
+cold-clock runs, not as the steady work clock).
 
 `suite` is the "full bench": either one binary, or a plan file that owns the
 whole matrix.
@@ -327,7 +348,8 @@ a row. `$BENCH_ROOT/results/logs/` is legacy and should not grow.
 | `tools/rocm_closure.py` | container-side runtime copy behind `run.py bundle` |
 | `charts/plot_depth.py`, `charts/pyproject.toml`, `charts/README.md` | depth-chart renderer (seaborn/matplotlib); style, offline and `--suffix` notes |
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
-| `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter reader (`PmuGroup`; `run.py --dram` backend) |
+| `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter reader (`PmuGroup`/`sample_idle`; `run.py --dram` + `host`/`server` timeline backend) |
+| `tools/vk_perf_query.cpp`, `tools/vk_stream.comp` | rootless `VK_KHR_performance_query` counter reader; compiled SPIR-V compute stream validates GPU-only VRAM/cache/cycle counters (build in `/tmp`; see source header) |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
 | `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
