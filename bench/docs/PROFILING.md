@@ -61,11 +61,15 @@ Remaining gaps:
   perturbed/absorbed by pending prefill and need source-timestamp or default-off
   phase timers. Continuous llama-server/llama-swap request paths, tokenization,
   scheduler, slot restore/checkpoint and image/audio host costs are unprofiled.
-- **No HIP per-dispatch hardware counters:** debugfs/CAP_PERFMON and deep
-  SQ/TCP/TCC counters are unavailable; `amdgpu_top` is whole-run time-filtered
-  rates and `dram_counters.py` needs CAP_PERFMON. Static ISA + targeted op A/B
-  + traces substitute. Vulkan rootless `VK_KHR_performance_query` is available
-  in principle but not implemented in `bench/tools`.
+- **DRAM PMU now usable; no GPU shader/stall counters:** `amd_df` /
+  `amd_umc_0..3` PMUs are exposed and work through a CAP_PERFMON Python copy
+  (`BENCH_PERF_PYTHON`, `~/bin/python3.15-perf`; `dram_counters.py --probe`
+  opens channel 0). This gives real DRAM beat bytes/GB/s; it is not yet wired
+  into `bench/run.py` summaries. Debugfs `/sys/kernel/debug/dri` is absent even
+  for admin, so UMR/RGP and deep SQ/TCC/shader counters are unavailable; a
+  debugfs GPU VM is not viable on this integrated APU. `amdgpu_top` remains
+  whole-run time-filtered rates. Vulkan rootless `VK_KHR_performance_query` is
+  available in principle but not implemented in `bench/tools`.
 - **Short-op clocks:** `run.py op` sclk now records target-process samples, but
   the mean includes process init/ramp; tiny ops still need longer repeated
   loops or a warmed-clock check, not a single short run.

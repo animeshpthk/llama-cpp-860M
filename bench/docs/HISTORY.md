@@ -3216,3 +3216,11 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   note for iter20 stack. `PROFILING.md` now records current coverage/gaps
   (host depth/phase timers, no HIP HW counters, short-op clocks, serving and
   power attribution) and reference docs.
+- PERFMON enabled 2026-12-20: CAP_PERFMON Python copy at
+  `/home/fine/bin/python3.15-perf` (`BENCH_PERF_PYTHON` in `.env`);
+  `bench/tools/dram_counters.py --probe` opens `amd_df` channel 0 (idle
+  0.5 s count 2,127,466 beats). Debugfs `/sys/kernel/debug/dri` is absent even
+  for admin; UMR/RGP/shader counters closed, no VM/DKMS path (integrated APU,
+  uncore PMUs in-tree). `PROFILING.md` updated: DRAM PMU usable but not yet
+  wired into `run.py` summaries; next data use is real DRAM read/write bytes
+  during Qwen4/Gemma/Muse decode and prefill.
