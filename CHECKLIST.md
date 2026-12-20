@@ -243,6 +243,24 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Backlog
 
+- [ ] **Plan restoring iter14 sparse-KV tile without Gemma regression**
+  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `iter14-gemma-recovery-plan`
+
+  <details><summary>2 notes · 5 refs</summary>
+
+  **Notes**
+  - Focused plan to bring back iter14 A1 (read q8_0 K/V directly in sparse tile): bit-exact, removes 20 conversions/token, +1.1-1.4% @16K/64K and +1.9-2.5% @8K on top of `_fq`; dropped at iter22 for Gemma 128K q8_0 decode regression (split-TU fix rejected).
+  - Plan must diagnose the Gemma regression (codegen/split-TU vs shared-path fix, no shape hardcoding), then re-measure cumulative decode stack (`_fq` + GET_ROWS_RAW + A1, optional unmeasured A2 threshold) with Gemma 128K guard and KLD/PPL floor.
+
+  **Refs**
+  - `bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md`
+  - `bench/results/TUNING-PLAN-iter14.md`
+  - `bench/results/TUNING-EVIDENCE-iter14.md`
+  - `bench/results/TUNING-EVIDENCE-iter22.md`
+  - `bench/results/TUNING-VERDICT-iter22-final.md`
+
+  </details>
+
 - [ ] **Gate-on KLD table for current 6-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`
 
@@ -395,18 +413,52 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Build GDN chunk prologue fusion v2 (override-map + LDS-staged x)**
   - **Priority:** `medium` · **Area:** `qwen4-prefill` · **ID:** `gdn-chunk-fusion-v2`
 
-  <details><summary>2 notes · 5 refs</summary>
+  <details><summary>2 notes · 6 refs</summary>
 
   **Notes**
   - Prior graph-gather attempt was -1.6% @16K/+0.6% @64K because fused conv had no LDS staging (4x x reads + serialized work); do not revive that implementation.
-  - New attempt: strix override-map pattern, stage x in LDS (or two-phase norm+gate), fold output norm; target ~1-3% prefill (strix v2 +1.1%, inventory ceiling ~3-4%), 0% decode; gate pp2048 paired >=2% at 16K/64K + KLD --chunks1 --ub512.
+  - New attempt: strix override-map pattern, stage x in LDS (or two-phase norm+gate), fold output norm; target ~1-3% prefill (strix v2 +1.1%, inventory ceiling ~3-4%), 0% decode; gate pp2048 paired >=2% at 16K/64K + KLD --chunks1 --ub512; potential cumulative stack with iter20 mask bounds (measure incrementally, no additivity assumption).
 
   **Refs**
   - `bench/results/GDN-CHUNK-FUSION-2026-12-14.md`
   - `bench/results/GDN-CHUNK-PORT-2026-12-13.md`
   - `bench/results/FUSION-INVENTORY-2026-12-13.md`
   - `bench/results/GDN-GAP-2026-12-13.md`
+  - `bench/results/TUNING-EVIDENCE-iter20.md`
   - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/ggml/src/ggml-cuda/gated-delta-net-chunk.cu`
+
+  </details>
+
+- [ ] **Revalidate iter20 exact FA mask bounds on current stack + stacks**
+  - **Priority:** `medium` · **Area:** `qwen4-prefill` · **ID:** `iter20-mask-bounds-stack`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - iter20 was bit-exact and removed SWA/full-tile work (-22.4ms d0, -28.3ms 16K), +1.01% d0/+0.61% 16K both directions; rejected only by old 2% bar, missing tg128/64K/128K guards; measured on old base with dropped patch8.
+  - Re-test on current d830ee1d3 cumulative stack and check Qwen4/Muse/Gemma26B (not only Gemma E4B); evaluate prefill stack with GDN fusion v2 and Gemma decode stack with upstream #34122, measuring incrementally (no additive assumptions).
+
+  **Refs**
+  - `bench/results/TUNING-EVIDENCE-iter20.md`
+  - `bench/results/TUNING-PLAN-iter20.md`
+  - `bench/results/TUNING-VERDICT-iter20.md`
+  - `bench/results/OPTIMIZATION-STRATEGY-SYNTHESIS-2026-12-17.md`
+
+  </details>
+
+- [ ] **Check Gemma #34122 producer q8_1 overlap with MMVQ_FQ=2**
+  - **Priority:** `medium` · **Area:** `gemma4-decode` · **ID:** `gemma-q8-producer-fq-overlap`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Upstream #34122 (producer q8_1) is now in baseline (8d406b03c); Gemma4-26B showed ~+1.9% decode (sub-2%) with 236->90 quantize launches, but carried `_fq` dispatches in `mmvq.cu` before cached q8_1 lookup, potentially shadowing the producer.
+  - Measure Gemma4-26B `MMVQ_FQ=0/2` x `CONVERT_SCRATCH=0/1` (paired, KLD/PPL floor), determine whether `_fq` ignores the producer cache and whether a generic dispatch/no-op fix recovers a stacked gain; Qwen4 is no-op.
+
+  **Refs**
+  - `bench/results/Q8-PROD-QUANT-2026-12-14.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `bench/docs/STACK.md`
 
   </details>
 

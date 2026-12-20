@@ -461,11 +461,17 @@ a llama-swap-routed catalogue:
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.
-- **Next queued high:** none (both high targets consumed: iter32 PLE advice
-  rejected Stage-0, iter33 decode weight prefetch rejected Stage-0).
-  `muse-adaptive-draft-length` is active planning. No GPU job started.
+- **Next queued high:** `iter14-gemma-recovery-plan` (focused plan to restore
+  iter14 A1 sparse q8_0 KV tile without Gemma 128K regression; stacks with
+  current `_fq` + `GET_ROWS_RAW` decode and optional unmeasured A2 threshold).
+  Active/ongoing `muse-adaptive-draft-length` (iter34 plan prepared). No GPU
+  job started.
 - **Backlog high:** none otherwise.
-- **Backlog medium:** `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
+- **Backlog medium:** `iter20-mask-bounds-stack` (revalidate iter20 exact FA
+  mask bounds on current stack + missing guards; prefill stack with
+  `gdn-chunk-fusion-v2` and Gemma decode stack with upstream #34122),
+  `gemma-q8-producer-fq-overlap` (check whether carried `_fq` shadows
+  upstream #34122 producer q8_1 on Gemma4-26B), `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
   `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K, target
   ~1-3% prefill / 0% decode), `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
   short-row, bit-identical), `strix-decode-fusion-sweep` (grouped

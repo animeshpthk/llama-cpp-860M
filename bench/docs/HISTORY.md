@@ -3205,3 +3205,14 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   acceptance speed bar >=5% deep steady decode-phase or stackable >=0.5% paired
   (both directions, second block near threshold, less work proof, guard no
   regression); worktree `llama-iter34` prepared, no GPU job yet.
+- Checklist: added owner-requested recovery/stack items (2026-12-20):
+  high `iter14-gemma-recovery-plan` (focused plan to restore iter14 A1 sparse
+  q8_0 KV tile without Gemma 128K regression; stacks with `_fq` + GET_ROWS_RAW
+  decode and optional A2 threshold); medium `iter20-mask-bounds-stack`
+  (revalidate exact mask bounds on current base, missing guards and stacks with
+  `gdn-chunk-fusion-v2` prefill / upstream #34122 Gemma decode);
+  medium `gemma-q8-producer-fq-overlap` (check whether `_fq` dispatch shadows
+  upstream #34122 producer q8_1 on Gemma4-26B). Updated `gdn-chunk-fusion-v2`
+  note for iter20 stack. `PROFILING.md` now records current coverage/gaps
+  (host depth/phase timers, no HIP HW counters, short-op clocks, serving and
+  power attribution) and reference docs.
