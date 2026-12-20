@@ -1,14 +1,15 @@
 # HANDOFF — current state
 
-Updated **2026-12-20 10:55 IST** after iter31 Q4_0 MMQ ubatch/grid probe
-rejected/no-ship (compaction-ready).
+Updated **2026-12-20 11:20 IST** after strix/upstream info sweep and new high
+checklist items (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through iter30 docs/harness commit (on top of
-  `7b39dfe8c`; iter30 plan/evidence/result and `bench/run.py`/
-  `server_profile.py`/README changes pushed same session). No stale untracked
-  files. Local `upstream/master` is still **`075e6c75d9`** (2026-12-19).
+- **Repo:** `main` pushed through iter31 docs/evidence (`4f604ea30`,
+  on top of iter30 `266f93202`) plus this info-sweep doc/checklist commit.
+  No stale untracked files. Local `upstream/master` was fetched to
+  **`cd2112da8`** (2026-12-20); baseline worktree remains `d830ee1d3`
+  (upstream `075e6c75d9` + 6 patches) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -54,6 +55,14 @@ rejected/no-ship (compaction-ready).
   with **no production patch** (probe rejected at Stage-0b; see below).
   `muse-profile-dflash` completed 2026-12-20 with no production cache/pipeline
   patch (see below).
+  **Strix/upstream info sweep 2026-12-20** (`bench/results/INFO-SWEEP-2026-12-20.md`):
+  found high backlog targets `qwen4-decode-smallweight-prefetch` (strix
+  Qwen4-35B-A3B tg128 50.4→54.4 t/s, +7.9%), `qwen4-ple-host-profile`
+  (host PLE gather invisible in kernel traces; upstream PR #33976 claims
+  +14.6% gen/+32% prompt), and promoted `muse-adaptive-draft-length` to high
+  (strix `--spec-draft-adaptive` prior art, upstream #34109). Also recorded
+  profiling gaps (host stages, async server timers, op sclk, uncached serving)
+  and medium items; no GPU job started.
   Active llama-swap models: `MuseChat`, `GemmaChat`, `GemmaE4BChat`,
   `QwenChat`, `QwenVision` (5). Model dir cleaned ~97GB→~78GB (Inkling,
   Qwen DFlash2, E4B dspark, stories15M deleted; GemmaE4BDspark profile
@@ -148,7 +157,7 @@ rejected/no-ship (compaction-ready).
   KLD/PPL/e2e. Worktree/branch deleted; baseline `d830ee1d3`/binaries
   unchanged. D128 GQA16 prefill attention width/tile/spill hypothesis is
   falsified; do not reopen without a new mechanism. Next:
-  `muse-adaptive-draft-length` medium (queued); `q4-mulmat-ubatch` and
+  `muse-adaptive-draft-length` high (strix prior art); `q4-mulmat-ubatch` and
   `muse-profile-dflash` completed 2026-12-20 below.
 - **Muse DFlash2 pipeline + slot profile COMPLETE — no cache/pipeline patch
   (2026-12-20):** `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
@@ -188,7 +197,8 @@ rejected/no-ship (compaction-ready).
   (deep corpus low acceptance), #33537 reserve not evidenced (draft shares
   parent compute buffers; device feature #35226 active). 384K unmeasured.
   Probe worktree/branch/dist deleted; baseline unchanged; next target
-  `muse-adaptive-draft-length` medium (queued separately; no GPU job started).
+  `muse-adaptive-draft-length` high (strix `--spec-draft-adaptive` prior art;
+  info sweep 2026-12-20; no GPU job started).
 - **Gemma Q4_0 MMQ ubatch/grid probe COMPLETE — REJECTED at Stage-0b, no patch
   (2026-12-20):** `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
   `TUNING-{PLAN,EVIDENCE,VERDICT}-iter31.md`, diff `/tmp/opencode/iter31.diff`,
@@ -211,8 +221,9 @@ rejected/no-ship (compaction-ready).
   sclk 600-2465 MHz (`run.py op` sclk empty). Probe worktree/branch deleted;
   build/dist/object/remap copies removed; baseline `d830ee1d3` and binaries
   unchanged; no patches/manifest/STACK/BENCHMARKS/README changes; checklist
-  `q4-mulmat-ubatch` removed. Next target `muse-adaptive-draft-length`
-  (medium, queued separately).
+  `q4-mulmat-ubatch` removed. Next targets: high
+  `qwen4-decode-smallweight-prefetch`, `qwen4-ple-host-profile`,
+  `muse-adaptive-draft-length`; see INFO-SWEEP-2026-12-20.
 
 ## Model-catalogue direction (owner, 2026-12-19)
 
@@ -413,14 +424,21 @@ a llama-swap-routed catalogue:
   Stage-0b reject/no-patch (Q4_0 MMQ ubatch/grid probe; see result doc);
   `muse-profile-dflash` completed 2026-12-20 with **no patch**
   (shallow+64K DFlash stages/slots; see result doc).
-- **Next queued medium:** `muse-adaptive-draft-length` (generic adaptive
-  DFlash draft length at long context; no GPU job started).
-- **Backlog high:** none.
-- **Backlog medium:** `qwen-config-smoke` (QwenChat183552/QwenVision98304),
+- **Next queued high:** `qwen4-decode-smallweight-prefetch` (strix side-stream
+  small-weight prefetch, +7.9% Qwen4 tg128 prior), `qwen4-ple-host-profile`
+  (host PLE profiling then async/hot-row cache), `muse-adaptive-draft-length`
+  (strix `--spec-draft-adaptive`; long-context low acceptance). No GPU job
+  started.
+- **Backlog high:** none otherwise.
+- **Backlog medium:** `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
+  short-row, bit-identical), `strix-decode-fusion-sweep` (grouped
+  matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
+  `host-stage-profile-method`, `qwen-config-smoke` (QwenChat183552/QwenVision98304),
   `muse-image-384k-smoke` (also deep64K+vision+DFlash GTT peak headroom42.7
-  MiB caution), `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (other
-  D256 model classes, not Muse D128), `gate-on-kld-table`, `next-igpu-release`
-  (baseline now upstream075e/6 patches), `gemma-e4b-audio-role`.
+  MiB caution), `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (PR #31746
+  prior with exactness caveat), `gate-on-kld-table`, `next-igpu-release`
+  (baseline now upstream075e/6 patches; upstream master fetched cd2112da8),
+  `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
 - **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
@@ -544,7 +562,8 @@ a llama-swap-routed catalogue:
 ## Compaction block — next moves for a fresh context
 
 1. **No active GPU job or tuning iteration; baseline is ready; next queued
-   target is `muse-adaptive-draft-length` (medium).** Rebased
+   high targets are `qwen4-decode-smallweight-prefetch`, `qwen4-ple-host-profile`,
+   and `muse-adaptive-draft-length`.** Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
@@ -610,7 +629,8 @@ a llama-swap-routed catalogue:
    capacity return shown; prior art #30196/#33379 not material, #34109
    adaptive length separate untested policy, #33537 not evidenced. No
    production patch; 384K unmeasured; probe worktree/branch deleted; next
-   ranked `muse-adaptive-draft-length` medium (queued separately).
+   ranked `muse-adaptive-draft-length` high (strix prior art found in
+   INFO-SWEEP-2026-12-20).
 6. **Gemma Q4_0 MMQ ubatch/grid probe DONE — REJECTED at Stage-0b, NO PATCH
    (2026-12-20):** `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
    `TUNING-{PLAN,EVIDENCE,VERDICT}-iter31.md`, diff
@@ -667,7 +687,8 @@ a llama-swap-routed catalogue:
    Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
    `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
    messages); commit/push changes before compaction end.
-11. **Key artifacts:** `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
+11. **Key artifacts:** `bench/results/INFO-SWEEP-2026-12-20.md`,
+   `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`,
    `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
    `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
    CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,

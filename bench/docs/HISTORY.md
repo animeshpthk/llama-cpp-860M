@@ -3031,3 +3031,38 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `q4-mulmat-ubatch` removed; added `muse-adaptive-draft-length` (medium) as
   next queued target. Do not reopen dense row-innermost/Q4_0 ubatch grid
   tuning without a new mechanism.
+
+## 2026-12-20 11:20 — strix/upstream info sweep: Qwen4 decode/prefetch + PLE high targets, profiling gaps
+
+- Read-only sweep (no GPU/source change; upstream fetched `075e6c75d9`→
+  `cd2112da8` +22 commits; strix fetched `87a536be`→`0d74e79f`; PR/issue
+  searches for Muse/Qwen/Gemma/RDNA3.5/HIP/dflash). Result doc
+  `bench/results/INFO-SWEEP-2026-12-20.md`.
+- High: strix PR #347 (`1bbb0aa4`, commits `e59e505d` small-weight L2 prefetch
+  side stream for QWEN4EXP + `cf73b18e/2058da6f` fixed-grid RDNA3.5 Q8_0
+  short-row matvec with bit-identical `MUL_MAT_EXACT_BATCH`) reports
+  Qwen4-35B-A3B gfx1151 `tg128` 50.4→54.4 t/s (+7.9%); not in baseline.
+  Qwen4 PLE host path is a profiling blind spot: baseline synchronously
+  prefetches/gathers 20.27 GiB Q8_0 PLE table via `-ot per_layer_token_embd=CPU`
+  with per-row madvise and CPU `get_rows`; kernel-only traces miss it. Strix
+  has async ring/host threads/adaptive madvise (`LLAMA_PLE_ASYNC`,
+  `LLAMA_PLE_ADVISE=2`, `LLAMA_PLE_HOST_THREADS`), strix comments cite
+  100-130 ms per 2048-token ubatch warm / 550+ cold; upstream PR #33976
+  (open, 36 MiB hot-row cache/direct F32) reports +14.6% gen/+32% prompt on
+  RTX4070 Q3_K_XL. Muse adaptive draft length has direct strix
+  `--spec-draft-adaptive` prior art (upstream #34109; deep corpus acceptance
+  12.15%, draft 10.9% steady).
+- Medium/watch: strix grouped decode/MoE/router/RoPE fusions (Qwen3-Coder
+  metrics, eligibility on our models unverified), UMA input ring, spec-prefill
+  (approximate, not policy-compatible), Gemma D256 PR #31746 (op 0.70-0.84x on
+  gfx1100 but KLD differs ~0.0023; exactness check first), Gemma SWA decode
+  q8_0 vec share unmeasured, upstream #35226 multi-device only, #35055 mtmd
+  refactor watch. Profiling gaps: host stages/copies/graph splits invisible in
+  kernel traces; async server brackets; `run.py op` empty sclk; warm-cache-only
+  serving numbers.
+- Checklist: added high `qwen4-decode-smallweight-prefetch`,
+  `qwen4-ple-host-profile`; promoted `muse-adaptive-draft-length` to high;
+  added medium `qwen4-shortrow-q8-matvec`, `strix-decode-fusion-sweep`,
+  `gemma-swa-decode-profile`, `host-stage-profile-method`; updated
+  `wmma-d256-spill-probe` with PR #31746 exactness caveat; HANDOFF updated.
+  No GPU job started.

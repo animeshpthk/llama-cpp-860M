@@ -223,6 +223,57 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Backlog
 
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream feature request #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - Port/validate with same-binary deep steady + shallow real-chat e2e, exact greedy/KLD control, and 64K/384K capacity checks.
+
+  **Refs**
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
+
+  </details>
+
+- [ ] **Port strix Qwen4 small decode-weight L2 prefetch**
+  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-decode-smallweight-prefetch`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Strix side-stream prefetch of small decode weights on RDNA3.5 for QWEN4EXP; Qwen4-35B-A3B gfx1151 tg128 50.4→54.4 t/s (+7.9%) claimed; read-only/identical outputs.
+  - Not in baseline; test on our IQ4_XS with paired 0/16K/64K decode, prefill guard, exact outputs/KLD.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/e59e505d24e3bfcf8bf6cd0cd88f1191a600af63`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/28caec6484b312a96eb876beacdb34c52dc05b87`
+  - `https://github.com/halo-box/strix-llama.cpp/pull/347`
+
+  </details>
+
+- [ ] **Profile Qwen4 PLE host path and evaluate async/hot-row cache**
+  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-ple-host-profile`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Host PLE gather/prefetch/CPU get_rows is invisible in kernel traces; measure wall-vs-kernel gap, stall/upload, page-cache residency on QwenChat config first.
+  - Prior art: upstream PR #33976 (36 MiB hot-row cache/direct F32; +15% gen/+32% prompt claim on RTX4070) and strix async ring/adaptive madvise; port only if measured material.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `bench/results/DECODE-BUDGET-2026-12-14.md`
+  - `https://github.com/ggml-org/llama.cpp/pull/33976`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/src/models/qwen4exp.cpp`
+
+  </details>
+
 - [ ] **Gate-on KLD table for current 6-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`
 
@@ -253,14 +304,17 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **D256 WMMA dense attention spills probe**
   - **Priority:** `medium` · **Area:** `gemma4-prefill` · **ID:** `wmma-d256-spill-probe`
 
-  <details><summary>1 note · 2 refs</summary>
+  <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
   - Test smaller ncols/config rows or scheduling on D256 WMMA shapes; all compiled variants spill.
+  - Upstream PR #31746 open: gfx1100 op 0.70-0.84x GQA2/4/6, fixes spills, but KLD differs vs master (~0.0023); exactness check/bit-exact variant required before GPU.
 
   **Refs**
   - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
   - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/pull/31746`
 
   </details>
 
@@ -319,18 +373,70 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
-  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+- [ ] **Port strix fixed-grid Q8_0 short-row matvec**
+  - **Priority:** `medium` · **Area:** `qwen4-decode` · **ID:** `qwen4-shortrow-q8-matvec`
 
-  <details><summary>2 notes · 2 refs</summary>
+  <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
-  - Deep 64K corpus acceptance was 39/321 (12.15%, mean 2.70); test a generic adaptive draft-length policy (#34109) to reduce wasted draft work without lowering shallow real-chat acceptance/speed.
-  - Deep-corpus acceptance is not comparable to shallow real-chat; hold same-binary control and measure both deep steady decode and shallow e2e.
+  - RDNA3.5 Q8_0 single-column K<=512 >=4096 rows (qwen4 HC projection 8192x256); strix cf73b18e/2058da6f, bit-identical MUL_MAT_EXACT_BATCH.
+  - Independent of the L2 prefetch arm; measure standalone on Qwen4 IQ4_XS.
 
   **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/cf73b18e20226980e4643611041e5a988249e690`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/2058da6f7492807d33052ebd7abef369729aa820`
+  - `https://github.com/halo-box/strix-llama.cpp/pull/347`
+
+  </details>
+
+- [ ] **Profile Gemma SWA decode q8_0 vec share**
+  - **Priority:** `medium` · **Area:** `gemma4-decode` · **ID:** `gemma-swa-decode-profile`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Trace Gemma4 E4B/26B decode SWA q8_0 vec share and run Q=1 D256 GQA2 op q8_0 vs F16 vec comparison; static instr inflation is not proof of loss.
+  - No matching upstream fix found (#30792 is asymmetric F16-K/Q8_0-V only); profile before proposing code.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
+  - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
+
+  </details>
+
+- [ ] **Add host-stage/wall-vs-kernel profile method**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `host-stage-profile-method`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - GPU kernel traces miss CPU PLE gather, graph splits, input copies and host gaps; server async timers can absorb pending work (iter30).
+  - Add host timeline/perf capture and in-band sclk for short ops before attributing host-stage costs.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `bench/results/DECODE-BUDGET-2026-12-14.md`
+  - `bench/results/TUNING-EVIDENCE-iter14-step0.md`
   - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `https://github.com/ggml-org/llama.cpp/pull/34109`
+
+  </details>
+
+- [ ] **Evaluate strix grouped decode/MoE fusions on Qwen4/Gemma**
+  - **Priority:** `medium` · **Area:** `qwen4-decode` · **ID:** `strix-decode-fusion-sweep`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Strix fused router+topk, Q/K/V groups, norm/RoPE pair, residual add cut Qwen3-Coder kernels/launch cost (individual commits ~2-7% decode pieces); graph eligibility on our models unverified.
+  - Check Qwen4/Gemma graph op patterns and profile before porting any one mechanism; avoid bundling without isolation.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/f58716c3`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/49a847a3`
+  - `https://github.com/halo-box/strix-llama.cpp/commit/2f2b6012`
 
   </details>
 
