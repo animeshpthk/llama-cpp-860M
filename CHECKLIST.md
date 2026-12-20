@@ -16,13 +16,14 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Profile Qwen4 PLE host path and evaluate async/hot-row cache**
   - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `qwen4-ple-host-profile`
 
-  <details><summary>2 notes · 5 refs</summary>
+  <details><summary>2 notes · 6 refs</summary>
 
   **Notes**
-  - Host-stage method implemented (`run.py host`, `tools/host_profile.py`); first d0 capture done in HOST-STAGE-PROFILE-2026-12-20: prefill exposes ~134 ms prompt-boundary gap (~8.3k minor faults, ~29 MiB reads per 512-ubatch); decode ~7.6 ms traced gap and ~2.32 MiB/token read vs ~120 KiB mapped (~19x readahead), consistent with per-row MADV_WILLNEED on 20.27 GiB lazy table.
-  - Next: default-off/adaptive madvise/prefetch ablation (strix LLAMA_PLE_ADVISE=2/mincore) and/or hot-row cache/async ring (PR #33976); paired d0/16K/64K prefill+decode with untraced controls and KLD/PPL gates. Depth16K+ and server continuous paths unmeasured.
+  - Host-stage method implemented (`run.py host`, `tools/host_profile.py`); d0 capture in HOST-STAGE-PROFILE-2026-12-20: prefill exposes ~134 ms prompt-boundary gap (~8.3k minor faults, ~29 MiB reads per 512-ubatch); decode ~7.6 ms traced gap and ~2.32 MiB/token read vs ~120 KiB mapped (~19x readahead), consistent with per-row MADV_WILLNEED on 20.27 GiB lazy PLE table.
+  - iter32 plan (`TUNING-PLAN-iter32.md`): default-off `LLAMA_PLE_ADVISE` host prefetch policy in `llama_prefetch_rows` (1=current/off, 0=no-advice diagnostic, 2=adaptive small-gather skip + mincore warm skip); Stage-0 host-trace/ablation then d0/16K/64K paired prefill+decode; depth16K+ and server continuous paths unmeasured.
 
   **Refs**
+  - `bench/results/TUNING-PLAN-iter32.md`
   - `bench/results/INFO-SWEEP-2026-12-20.md`
   - `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`
   - `bench/results/DECODE-BUDGET-2026-12-14.md`

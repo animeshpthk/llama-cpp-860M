@@ -426,9 +426,12 @@ a llama-swap-routed catalogue:
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
 - **Active/ongoing:** `qwen4-ple-host-profile` (high) moved to active
-  2026-12-20; planner iter32 launched (default-off/adaptive madvise or
-  async/hot-row cache on the d0 host evidence; depth 16K/64K host captures
-  first). No GPU job active. `host-stage-profile-method` removed 2026-12-20
+  2026-12-20; iter32 plan written (`bench/results/TUNING-PLAN-iter32.md`):
+  default-off `LLAMA_PLE_ADVISE` host prefetch policy in `llama_prefetch_rows`
+  (1=current/off, 0=no-advice diagnostic, 2=adaptive small-gather skip +
+  mincore warm skip); Stage-0 host-trace/ablation then d0/16K/64K paired
+  prefill+decode; implementer next. No GPU job active.
+  `host-stage-profile-method` removed 2026-12-20
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.

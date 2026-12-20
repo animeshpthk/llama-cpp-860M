@@ -3108,3 +3108,10 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   target ~1-3% prefill / 0% decode).
 - Checklist: `qwen4-ple-host-profile` moved from backlog to active (ongoing)
   2026-12-20; iter32 planner launched.
+- iter32 plan written (`bench/results/TUNING-PLAN-iter32.md`): default-off
+  `LLAMA_PLE_ADVISE` host prefetch policy probe in `llama_prefetch_rows`
+  (`1`=current unconditional per-row `MADV_WILLNEED`, `0`=no-advice
+  diagnostic, `2`=adaptive small-gather skip + Linux `mincore` warm skip),
+  Stage-0 host-trace/ablation then tier-1 paired d0/16K/64K prefill+decode;
+  strix `fd9dde00` adaptive-advice prior art adopted, async ring (`ace2e7b8`)
+  and PR #33976 hot-row cache deferred as separate mechanisms.
