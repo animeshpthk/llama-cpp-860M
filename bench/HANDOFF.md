@@ -1,15 +1,15 @@
 # HANDOFF — current state
 
-Updated **2026-12-20 11:20 IST** after strix/upstream info sweep and new high
-checklist items (compaction-ready).
+Updated **2026-12-20 11:30 IST** after setting `host-stage-profile-method` as
+the current working task (compaction-ready).
 
 ## Live state
 
-- **Repo:** `main` pushed through iter31 docs/evidence (`4f604ea30`,
-  on top of iter30 `266f93202`) plus this info-sweep doc/checklist commit.
-  No stale untracked files. Local `upstream/master` was fetched to
-  **`cd2112da8`** (2026-12-20); baseline worktree remains `d830ee1d3`
-  (upstream `075e6c75d9` + 6 patches) — no rebase yet.
+- **Repo:** `main` pushed through info-sweep doc/checklist commit
+  (`469aae182`, on top of iter31 docs/evidence `4f604ea30`) plus this
+  task-state update. No stale untracked files. Local `upstream/master` was
+  fetched to **`cd2112da8`** (2026-12-20); baseline worktree remains
+  `d830ee1d3` (upstream `075e6c75d9` + 6 patches) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
@@ -49,12 +49,15 @@ checklist items (compaction-ready).
       IDX_K_RAW=1` test, same config): identical numbers mean **-0.000000**,
       max **0.000038**, top-p 100%, PPL identical; base logits file sha
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
-- **No GPU job or code-tuning iteration is active.** No probe worktree has been
-  left behind (iter26–31 worktrees/branches deleted; raw runs retained).
-  No active/ongoing checklist item; `q4-mulmat-ubatch` completed 2026-12-20
-  with **no production patch** (probe rejected at Stage-0b; see below).
-  `muse-profile-dflash` completed 2026-12-20 with no production cache/pipeline
-  patch (see below).
+- **No GPU job is active; current working task is `host-stage-profile-method`
+  (ongoing/medium).** No probe worktree left behind (iter26–31 worktrees/
+  branches deleted; raw runs retained). Working task: build host-side
+  wall-vs-kernel profiling method (CPU PLE gather, graph splits, input copies,
+  async server brackets; in-band sclk for short ops); first target is Qwen4
+  PLE host path before deciding Qwen4 async/hot-row cache. No GPU run or plan
+  started yet. `q4-mulmat-ubatch` completed 2026-12-20 with **no production
+  patch** (probe rejected at Stage-0b; see below); `muse-profile-dflash`
+  completed 2026-12-20 with no production cache/pipeline patch (see below).
   **Strix/upstream info sweep 2026-12-20** (`bench/results/INFO-SWEEP-2026-12-20.md`):
   found high backlog targets `qwen4-decode-smallweight-prefetch` (strix
   Qwen4-35B-A3B tg128 50.4→54.4 t/s, +7.9%), `qwen4-ple-host-profile`
@@ -420,10 +423,12 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** none. `q4-mulmat-ubatch` removed 2026-12-20 after
-  Stage-0b reject/no-patch (Q4_0 MMQ ubatch/grid probe; see result doc);
-  `muse-profile-dflash` completed 2026-12-20 with **no patch**
-  (shallow+64K DFlash stages/slots; see result doc).
+- **Active/ongoing:** `host-stage-profile-method` (medium) — current working
+  task: build host-side/wall-vs-kernel profiling method; first target Qwen4
+  PLE host path (feeds `qwen4-ple-host-profile`) and short-op clock capture.
+  No GPU run/plan started. Prior `q4-mulmat-ubatch` removed 2026-12-20 after
+  Stage-0b reject/no-patch; `muse-profile-dflash` completed 2026-12-20 with
+  **no patch** (shallow+64K DFlash stages/slots; see result doc).
 - **Next queued high:** `qwen4-decode-smallweight-prefetch` (strix side-stream
   small-weight prefetch, +7.9% Qwen4 tg128 prior), `qwen4-ple-host-profile`
   (host PLE profiling then async/hot-row cache), `muse-adaptive-draft-length`
@@ -433,7 +438,7 @@ a llama-swap-routed catalogue:
 - **Backlog medium:** `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
   short-row, bit-identical), `strix-decode-fusion-sweep` (grouped
   matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
-  `host-stage-profile-method`, `qwen-config-smoke` (QwenChat183552/QwenVision98304),
+  `qwen-config-smoke` (QwenChat183552/QwenVision98304),
   `muse-image-384k-smoke` (also deep64K+vision+DFlash GTT peak headroom42.7
   MiB caution), `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (PR #31746
   prior with exactness caveat), `gate-on-kld-table`, `next-igpu-release`
@@ -561,9 +566,10 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-1. **No active GPU job or tuning iteration; baseline is ready; next queued
-   high targets are `qwen4-decode-smallweight-prefetch`, `qwen4-ple-host-profile`,
-   and `muse-adaptive-draft-length`.** Rebased
+1. **No active GPU job; current working task is `host-stage-profile-method`
+   (ongoing/medium; no GPU run yet). Next queued high targets are
+   `qwen4-decode-smallweight-prefetch`, `qwen4-ple-host-profile`, and
+   `muse-adaptive-draft-length`.** Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max

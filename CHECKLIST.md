@@ -11,6 +11,25 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
+## Active
+
+- [ ] **Add host-stage/wall-vs-kernel profile method**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `host-stage-profile-method`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Current working task: build host-side/wall-vs-kernel profiling method; GPU kernel traces miss CPU PLE gather, graph splits, input copies and host gaps; server async timers can absorb pending work (iter30).
+  - First targets: Qwen4 PLE host path (feeds qwen4-ple-host-profile) and in-band sclk/host timeline for short ops; no GPU run/plan started yet.
+
+  **Refs**
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `bench/results/DECODE-BUDGET-2026-12-14.md`
+  - `bench/results/TUNING-EVIDENCE-iter14-step0.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+
+  </details>
+
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
@@ -403,23 +422,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   - `bench/results/INFO-SWEEP-2026-12-20.md`
   - `bench/results/MODEL-ISA-AUDIT-2026-12-19.md`
   - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
-
-  </details>
-
-- [ ] **Add host-stage/wall-vs-kernel profile method**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `host-stage-profile-method`
-
-  <details><summary>2 notes · 4 refs</summary>
-
-  **Notes**
-  - GPU kernel traces miss CPU PLE gather, graph splits, input copies and host gaps; server async timers can absorb pending work (iter30).
-  - Add host timeline/perf capture and in-band sclk for short ops before attributing host-stage costs.
-
-  **Refs**
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `bench/results/DECODE-BUDGET-2026-12-14.md`
-  - `bench/results/TUNING-EVIDENCE-iter14-step0.md`
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
 
   </details>
 

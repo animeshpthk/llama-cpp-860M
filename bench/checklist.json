@@ -453,13 +453,13 @@
     },
     {
       "id": "host-stage-profile-method",
-      "status": "backlog",
+      "status": "ongoing",
       "priority": "medium",
       "area": "benchmarks",
       "title": "Add host-stage/wall-vs-kernel profile method",
       "notes": [
-        "GPU kernel traces miss CPU PLE gather, graph splits, input copies and host gaps; server async timers can absorb pending work (iter30).",
-        "Add host timeline/perf capture and in-band sclk for short ops before attributing host-stage costs."
+        "Current working task: build host-side/wall-vs-kernel profiling method; GPU kernel traces miss CPU PLE gather, graph splits, input copies and host gaps; server async timers can absorb pending work (iter30).",
+        "First targets: Qwen4 PLE host path (feeds qwen4-ple-host-profile) and in-band sclk/host timeline for short ops; no GPU run/plan started yet."
       ],
       "refs": [
         "bench/results/INFO-SWEEP-2026-12-20.md",
