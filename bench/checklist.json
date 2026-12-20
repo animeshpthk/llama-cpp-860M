@@ -2,24 +2,6 @@
   "schema": 1,
   "items": [
     {
-      "id": "q4-mulmat-ubatch",
-      "status": "ongoing",
-      "priority": "medium",
-      "area": "gemma4-prefill",
-      "title": "Sweep Q4_0 mul_mat_q ubatch/grid-X",
-      "notes": [
-        "Test n_tokens 256/512/1024/2048 vs ~5.8 TF roof; only propose a generic exact config/scheduling fix.",
-        "Next target after iter30 Muse DFlash profile no-go (MUSE-DFLASH-PIPELINE-2026-12-20.md): DFlash decode target verify dominates 84-87%, draft 11-14% no exact >=40% removal; shallow prefill Q4_K MMQ is 89.8% at d0 / 61.4% at d64K in MUSE-PROFILE."
-      ],
-      "refs": [
-        "bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md",
-        "bench/results/MUSE-PROFILE-2026-12-19.md",
-        "bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md",
-        "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
-        "bench/docs/ROOFLINE.md"
-      ]
-    },
-    {
       "id": "streaming-perplexity-pr",
       "status": "waiting-external",
       "priority": "medium",
@@ -380,6 +362,21 @@
       ],
       "refs": [
         "bench/HANDOFF.md"
+      ]
+    },
+    {
+      "id": "muse-adaptive-draft-length",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "muse-decode",
+      "title": "Evaluate Muse DFlash adaptive draft length at long context",
+      "notes": [
+        "Deep 64K corpus acceptance was 39/321 (12.15%, mean 2.70); test a generic adaptive draft-length policy (#34109) to reduce wasted draft work without lowering shallow real-chat acceptance/speed.",
+        "Deep-corpus acceptance is not comparable to shallow real-chat; hold same-binary control and measure both deep steady decode and shallow e2e."
+      ],
+      "refs": [
+        "bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md",
+        "https://github.com/ggml-org/llama.cpp/pull/34109"
       ]
     }
   ]

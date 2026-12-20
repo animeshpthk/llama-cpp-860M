@@ -11,26 +11,6 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
-## Active
-
-- [ ] **Sweep Q4_0 mul_mat_q ubatch/grid-X**
-  - **Priority:** `medium` · **Area:** `gemma4-prefill` · **ID:** `q4-mulmat-ubatch`
-
-  <details><summary>2 notes · 5 refs</summary>
-
-  **Notes**
-  - Test n_tokens 256/512/1024/2048 vs ~5.8 TF roof; only propose a generic exact config/scheduling fix.
-  - Next target after iter30 Muse DFlash profile no-go (MUSE-DFLASH-PIPELINE-2026-12-20.md): DFlash decode target verify dominates 84-87%, draft 11-14% no exact >=40% removal; shallow prefill Q4_K MMQ is 89.8% at d0 / 61.4% at d64K in MUSE-PROFILE.
-
-  **Refs**
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `bench/results/MUSE-PROFILE-2026-12-19.md`
-  - `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`
-  - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
-  - `bench/docs/ROOFLINE.md`
-
-  </details>
-
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
@@ -336,6 +316,21 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   **Refs**
   - `bench/HANDOFF.md`
+
+  </details>
+
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Deep 64K corpus acceptance was 39/321 (12.15%, mean 2.70); test a generic adaptive draft-length policy (#34109) to reduce wasted draft work without lowering shallow real-chat acceptance/speed.
+  - Deep-corpus acceptance is not comparable to shallow real-chat; hold same-binary control and measure both deep steady decode and shallow e2e.
+
+  **Refs**
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/pull/34109`
 
   </details>
 

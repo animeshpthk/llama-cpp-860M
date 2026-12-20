@@ -2991,3 +2991,43 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   binaries unchanged; raw runs `$BENCH_ROOT/results/runs/iter30-*` retained.
   Checklist `muse-profile-dflash` removed; next target `q4-mulmat-ubatch`
   (medium, shallow Q4_K MMQ scheduling/L2); keep pending small ops smokes.
+
+## 2026-12-20 10:55 — iter31 Gemma Q4_0 MMQ ubatch/grid probe: rejected at Stage-0b, no patch
+
+- Planner/reviewer approved probe in worktree `llama-iter31` branch
+  `iter31-q4-dense-grid` at `d830ee1d3`; two files (`mmq.cuh` +337/-2 default-
+  off cached gate `GGML_CUDA_MMQ_RDNA35_DENSE_ROWINNER` dense Q4_0 J128
+  fallback=false !fusion !stream_k HIP RDNA3.5 row-innermost grid swap; new
+  compile-time `mul_mat_q_dense_rowinner` only; `gemm.cpp` +37 removable
+  `iter31_tag` fixture). Prior art #32344/#31599/#29948/#28195/#28925,
+  stream-K/JIWZ unavailable on RDNA3.5, strix dense row-innermost commit
+  `6db0c538` tested as arm. Build canonical dual rc0, 174 objects; static
+  174/174 equal, metadata diffs0, controlled `-fmacro-prefix-map` remap proof
+  81/81 non-q4_0 raw device `.text` bit-exact and q4_0 existing 131/131 funcs
+  equal (only new symbol extra); new kernel metadata 229 VGPR/40 SGPR/0
+  spills/0 private/2483 instr same; candidate `test-backend-ops`
+  `f44e51d3...`. Reviewer verdict accept for probe only.
+- Stage-0a baseline singleton sweep (24/24 rc0): per-token `us/N` means
+  N2048/N256 penalties ffnup +3.27%, ffndown +2.28%, attnq +8.15%; N512
+  vs N256 flat +0.009% ffnup / +1.05% ffndown => D1-partial amendment (N2048
+  effect real, N512 shape-dependent); proceeded with original absolute
+  >=1.03x N512 bar unchanged.
+- Tier-1 correctness PASS 33 invocations rc0: full Q4_0 `MUL_MAT` 134/134
+  both gates, 3/3 backends; 22 eval siblings 1/1; Q8_0 129/129, Q4_K 159/159,
+  `MUL_MAT_ID q4_0` 146/146 equal; invalid `-1/999/abc` warn once/behave off;
+  no markers.
+- Stage-0b 64/64 rc0 (cycle1 48 all points, cycle2 16 ffnup/ffndown
+  N512/2048; arm order 0,1,1,0). Paired gate1/gate0 speed: N512 ffnup
+  1.0012x (+0.12%, mixed), ffndown 0.9938x (-0.62% slower); N256 ffnup
+  0.9831x (-1.69%), ffndown 0.9869x (-1.31%); N2048 ffnup 1.0497x (+4.97%)
+  but ffndown 1.0082x (+0.82%) with N2048/N256 penalty +1.50%; attnq N256
+  0.9758x (-2.42%); stop gate fails (N512 bar, N256 guard, ffndown N2048,
+  attnq guard). Clock caveat: short op runs/sysfs sclk 600-2465 MHz (`run.py
+  op` summary sclk empty). Reject/no-ship: no KLD/PPL/e2e/trace, no
+  BENCHMARKS/README change. Result doc `bench/results/Q4_0-MMQ-UBATCH-2026-12-20.md`,
+  plan/evidence/verdict iter31; probe worktree/branch deleted, build/dist/
+  object/remap copies removed; baseline `d830ee1d3` and binaries unchanged;
+  raw runs `$BENCH_ROOT/results/runs/iter31-*` (121 dirs) retained; checklist
+  `q4-mulmat-ubatch` removed; added `muse-adaptive-draft-length` (medium) as
+  next queued target. Do not reopen dense row-innermost/Q4_0 ubatch grid
+  tuning without a new mechanism.
