@@ -3103,3 +3103,6 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   hot-row cache/async ring at d0/16K/64K with untraced controls + KLD/PPL.
   Checklist: `host-stage-profile-method` removed; `qwen4-ple-host-profile`
   updated with evidence. HANDOFF updated.
+- Checklist: added medium `gdn-chunk-fusion-v2` (strix override-map +
+  LDS-staged `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K,
+  target ~1-3% prefill / 0% decode).

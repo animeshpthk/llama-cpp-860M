@@ -438,7 +438,9 @@ a llama-swap-routed catalogue:
   `muse-adaptive-draft-length` (strix `--spec-draft-adaptive`; long-context
   low acceptance). No GPU job started.
 - **Backlog high:** none otherwise.
-- **Backlog medium:** `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
+- **Backlog medium:** `gdn-chunk-fusion-v2` (strix override-map + LDS-staged
+  `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K, target
+  ~1-3% prefill / 0% decode), `qwen4-shortrow-q8-matvec` (strix fixed-grid Q8_0
   short-row, bit-identical), `strix-decode-fusion-sweep` (grouped
   matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
   `qwen-config-smoke` (QwenChat183552/QwenVision98304),

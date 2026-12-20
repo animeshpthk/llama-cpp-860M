@@ -424,6 +424,24 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
+- [ ] **Build GDN chunk prologue fusion v2 (override-map + LDS-staged x)**
+  - **Priority:** `medium` · **Area:** `qwen4-prefill` · **ID:** `gdn-chunk-fusion-v2`
+
+  <details><summary>2 notes · 5 refs</summary>
+
+  **Notes**
+  - Prior graph-gather attempt was -1.6% @16K/+0.6% @64K because fused conv had no LDS staging (4x x reads + serialized work); do not revive that implementation.
+  - New attempt: strix override-map pattern, stage x in LDS (or two-phase norm+gate), fold output norm; target ~1-3% prefill (strix v2 +1.1%, inventory ceiling ~3-4%), 0% decode; gate pp2048 paired >=2% at 16K/64K + KLD --chunks1 --ub512.
+
+  **Refs**
+  - `bench/results/GDN-CHUNK-FUSION-2026-12-14.md`
+  - `bench/results/GDN-CHUNK-PORT-2026-12-13.md`
+  - `bench/results/FUSION-INVENTORY-2026-12-13.md`
+  - `bench/results/GDN-GAP-2026-12-13.md`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/ggml/src/ggml-cuda/gated-delta-net-chunk.cu`
+
+  </details>
+
 - [ ] **Engram page-fault diagnostic**
   - **Priority:** `low` · **Area:** `model-experiments` · **ID:** `engram-page-faults`
 
