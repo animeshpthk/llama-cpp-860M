@@ -127,3 +127,18 @@ it on a model run.
 Not measurable today, and not needed for any current claim: every roofline
 number in `docs/ROOFLINE.md` is a measured op, and the DRAM figure is stated as
 80 % of a stated peak, not as a counter result.
+
+## Addendum 2026-12-20 — same-session PMU ceiling calibration
+
+Re-ran the `dram_add` stream on the current `d830ee1d3` baseline with the
+`amd_df` read/write counters and idle subtraction (1-rep control + 2000-rep
+target, 2 s idle before/after): read **62.60 GB/s** + write **31.13 GB/s** =
+**93.71 GB/s net mixed** (96.72 raw including 3.01 GB/s idle) over 17.075 s;
+measured net bytes match nominal 1999×768 MiB within 0.5–0.9 %. Same-run
+`peak_ops` op proxy is 94.38–94.61 GB/s (0.7–1.0 % above the PMU net ceiling).
+The earlier 102.3 GB/s proxy was a dated measurement at different conditions;
+use the same-session 93.7 GB/s PMU mixed ceiling for the 2026-12-20 profile.
+Details and commands: `PMU-DRAM-PROFILE-2026-12-20.md` §Same-session practical
+DRAM ceiling calibration. Caveat: 2-read/1-write stream, not a pure-read roof;
+the `peak_ops` clock fields read `?` (card0 sysfs path), only `gpu-first`
+profile state was confirmed.

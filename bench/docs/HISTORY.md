@@ -3258,3 +3258,20 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   removed; no active GPU job; next queued high `iter14-gemma-recovery-plan`,
   `muse-adaptive-draft-length` iter34 plan/worktree/state intact. Baseline
   `d830ee1d3` unchanged; no source/patch change.
+- PMU roof calibration follow-up 2026-12-20: measured the practical mixed
+  DRAM ceiling with the same `amd_df` read/write method before trusting the
+  roof: built `peak_ops_hip` from current baseline in `/tmp/opencode`,
+  ran `dram_add` 64M f32 (768 MB/rep, 2 read:1 write) control 1 rep + target
+  2000 reps with `dram_counters.py --group read|write`, idle 2 s before/after
+  (inner `env LD_LIBRARY_PATH=...` required because CAP_PERFMON secure-exec
+  strips outer LD_LIBRARY_PATH). Read 62.60 GB/s + write 31.13 GB/s =
+  **93.71 GB/s net mixed** (96.72 raw incl 3.01 idle) over 17.075 s; net
+  bytes within 0.5–0.9 % of nominal 1999×768 MiB; same-run `peak_ops` proxy
+  94.38–94.61 GB/s (0.7–1.0 % apart). Corrects the earlier same-day profile
+  entry's comparison to the dated 102.3 GB/s proxy: use 93.7 GB/s for this
+  session. Prefill is 32–51 % raw / 29–47 % net of 93.7; Muse decode 83.3–83.7
+  raw read / 81.0 net = 86–90 % of the same-session roof; Qwen/Gemma 66–73 %;
+  active-weight, KV-delta and phase-cutting findings unchanged. Caveat: 2:1
+  mixed roof, no pure-read roof; `peak_ops` clocks printed `?`. Updated
+  `PMU-DRAM-PROFILE-2026-12-20.md`, `MEMORY-BW-SOURCES-2026-12-13.md`
+  addendum, `METHOD.md`, `HANDOFF.md`; no source/model/patch change.

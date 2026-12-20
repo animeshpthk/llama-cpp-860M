@@ -13,16 +13,26 @@ Updated **2026-12-20** after completing the PMU DRAM read/write byte profile
   `bench/results/PMU-DRAM-PROFILE-2026-12-20.md`; raw runs
   `$BENCH_ROOT/results/runs/pmu-*`.
 - **Headlines:** prefill is not DRAM-bound (clean timed raw total 30.2–47.5
-  GB/s, net 27.4–43.7; depth lowers t/s without raising bandwidth). Decode
-  net read bytes/token match GGUF active weights within 1.2–2.4 % at d0
-  (Qwen 2.690 GB vs 2.659; Gemma 2.242 vs 2.190; Muse 15.210 vs 14.917);
-  Muse decode runs at 83.3–83.7 GB/s raw read / 81.0 net (~80 % of the
-  102.3 GB/s practical ceiling), Qwen/Gemma lower due host-gap/launch
-  efficiency not DRAM saturation. 16K decode extra read bytes vs d0:
-  Qwen +0.152 GB/tok (5.7 %), Gemma +0.380 GB/tok (14.5 %), Muse +0.124
-  GB/tok (0.8 %) — caps KV/sparse byte-removal gains. Phase cutting is
-  mandatory: whole-process counters include 78–217 GB read load/init,
-  warmup and 704–7143 GB depth fill; whole-process/timed ratio 2.1–11.0×.
+  GB/s, net 27.4–43.7; 32–51 % raw / 29–47 % net of the 93.7 GB/s
+  same-session PMU mixed ceiling; depth lowers t/s without raising bandwidth).
+  Decode net read bytes/token match GGUF active weights within 1.2–2.4 % at
+  d0 (Qwen 2.690 GB vs 2.659; Gemma 2.242 vs 2.190; Muse 15.210 vs 14.917);
+  Muse decode runs at 83.3–83.7 GB/s raw read / 81.0 net (84.3–84.6 raw
+  total = 89–90 % of the same-session roof), Qwen/Gemma lower (66–73 % of
+  roof) due host-gap/launch efficiency not DRAM saturation. 16K decode extra
+  read bytes vs d0: Qwen +0.152 GB/tok (5.7 %), Gemma +0.380 GB/tok (14.5 %),
+  Muse +0.124 GB/tok (0.8 %) — caps KV/sparse byte-removal gains.
+- **Same-session roof calibration:** built `peak_ops_hip` from current
+  baseline in `/tmp`, ran `peak_ops_hip 1 1` control + `2000 1` target under
+  `dram_counters.py --group read|write` with 2 s idle before/after:
+  read 62.60 GB/s + write 31.13 GB/s = **93.71 GB/s net mixed** (96.72 raw
+  incl 3.01 idle) vs same-run op proxy 94.38–94.61 GB/s (0.7–1.0 % apart);
+  net bytes within 0.5–0.9 % of nominal 1999×(512+256) MiB. The dated 102.3
+  GB/s proxy is superseded for this session; caveat 2:1 mix, no pure-read
+  roof yet.
+- **Phase cutting mandatory:** whole-process counters include 78–217 GB read
+  load/init, warmup and 704–7143 GB depth fill; whole-process/timed ratio
+  2.1–11.0×.
 - **Access / limits:** CAP_PERFMON via `/home/fine/bin/python3.15-perf`
   (`BENCH_PERF_PYTHON` in `.env`/`.env.example`), `dram_counters.py --probe`
   opens `amd_df` type 11 channel 0; `amd_umc_0..3`/`amd_l3` exposed.
@@ -730,13 +740,16 @@ a llama-swap-routed catalogue:
    **PMU DRAM byte profile DONE 2026-12-20**
    (`bench/results/PMU-DRAM-PROFILE-2026-12-20.md`): harness
    `run.py b/suite --dram read|write --model` at `c45dccc75`; 24 tester runs
-   all exit 0. Prefill 30.2–47.5 GB/s raw total (27.4–43.7 net), not
-   DRAM-bound; decode net read bytes/token matches GGUF active weights within
-   1.2–2.4 % (Qwen 2.690 vs 2.659 GB, Gemma 2.242 vs 2.190, Muse 15.210 vs
-   14.917), Muse decode 83.3–83.7 GB/s raw read / 81.0 net (~80 % practical
-   ceiling); 16K decode KV deltas Qwen +0.152 GB/tok, Gemma +0.380, Muse
-   +0.124; phase cutting mandatory (load/init 78–217 GB read, depth fill
-   704–7143 GB; whole-process/timed 2.1–11.0×). Checklist item removed.
+   all exit 0; same-session `peak_ops` dram_add PMU ceiling **93.71 GB/s net
+   mixed** (94.38–94.61 op proxy, bytes within 0.5–0.9 % nominal; read 62.60 +
+   write 31.13). Prefill 30.2–47.5 GB/s raw total (27.4–43.7 net; 32–51 % raw
+   of roof), not DRAM-bound; decode net read bytes/token matches GGUF active
+   weights within 1.2–2.4 % (Qwen 2.690 vs 2.659 GB, Gemma 2.242 vs 2.190,
+   Muse 15.210 vs 14.917), Muse decode 83.3–83.7 GB/s raw read / 81.0 net
+   (86–90 % of the 93.71 GB/s mixed roof); 16K decode KV deltas Qwen +0.152
+   GB/tok, Gemma +0.380, Muse +0.124; phase cutting mandatory (load/init
+   78–217 GB read, depth fill 704–7143 GB; whole-process/timed 2.1–11.0×).
+   Checklist item removed.
    `muse-adaptive-draft-length`
    paused to backlog high with iter34 plan/worktree/prepared state intact;
    next queued high `iter14-gemma-recovery-plan`. No active GPU job. Rebased

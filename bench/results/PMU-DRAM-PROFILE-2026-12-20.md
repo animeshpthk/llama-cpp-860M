@@ -1,8 +1,9 @@
 # PMU DRAM read/write byte profile — Qwen4, Gemma4-26B, Muse (2026-12-20)
 
-Status: **method implemented and validated; first full read/write DRAM byte
-profile for the three active models. No source/model change; baseline
-unchanged.** Raw runs: `$BENCH_ROOT/results/runs/pmu-*` (24 tags, all exit 0).
+Status: **method implemented and validated (including a same-session PMU
+ceiling calibration); first full read/write DRAM byte profile for the three
+active models. No source/model change; baseline unchanged.** Raw model runs:
+`$BENCH_ROOT/results/runs/pmu-*` (24 tags, all exit 0).
 
 ## Question
 
@@ -61,6 +62,53 @@ bench/run.py b abs <TAG> /var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin/
 with `pp=2048,tg=0` or `pp=0,tg=128`, `DEPTH=0` or `16384`. Total elapsed
 2266.8 s for 24 runs. t/s values are `-r 2` diagnostics from these runs, not
 published benchmark rows.
+
+### Same-session practical DRAM ceiling calibration
+
+Before using a roof number, `dram_add` was measured with the same `amd_df`
+read/write counter method on the current baseline (2026-12-20, same
+`gpu-first` profile, shortly after the model matrix; `peak_ops_hip` was built
+from `bench/tools/peak_ops.cpp` against `build-igpu/bin` libs in `/tmp`, not
+committed). `dram_add` is the same 2-read/1-write f32 stream: 64M elements,
+256 MiB/array, 768 MB nominal traffic/rep (512 MiB read + 256 MiB write).
+Commands per direction (idle before/after 2 s, 1-rep control to remove
+process setup/warmups, 2000-rep target):
+
+```
+~/bin/python3.15-perf bench/tools/dram_counters.py --group read --seconds 2
+~/bin/python3.15-perf bench/tools/dram_counters.py --group read -- \
+  env LD_LIBRARY_PATH=/var/home/fine/llama-swap/bench/direct/dist/rocm/lib \
+  PEAK_CASE=dram_add GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 \
+  /tmp/opencode/peakops/peak_ops_hip 1 1
+~/bin/python3.15-perf bench/tools/dram_counters.py --group read -- \
+  env LD_LIBRARY_PATH=/var/home/fine/llama-swap/bench/direct/dist/rocm/lib \
+  PEAK_CASE=dram_add GGML_CUDA_ENABLE_UNIFIED_MEMORY=0 \
+  /tmp/opencode/peakops/peak_ops_hip 2000 1
+~/bin/python3.15-perf bench/tools/dram_counters.py --group read --seconds 2
+```
+
+and the same four with `--group write` (the inner `env` is required: the
+CAP_PERFMON interpreter runs in secure-exec mode and strips an outer
+`LD_LIBRARY_PATH`). Measured (all exit 0; 82.57 s total for the nine
+commands):
+
+| group | idle before/after GB/s (combined) | 1-rep control s / raw GB | 2000-rep target s / raw GB | Δt / raw bytes over 1999 reps | net bytes (idle subtracted) | net GB/s | nominal bytes | net vs nominal | `peak_ops` proxy GB/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| read | 2.21 / 1.94 (2.074) | 1.546 / 11.026 | 18.611 / 1114.650 | 17.065 s / 1103.624 GB | 1068.24 GB | **62.60** | 1073.20 GB | −0.46 % | 94.61 (median 8512 µs) |
+| write | 0.98 / 0.89 (0.937) | 1.279 / 5.805 | 18.364 / 553.613 | 17.085 s / 547.808 GB | 531.80 GB | **31.13** | 536.60 GB | −0.90 % | 94.38 (median 8533 µs) |
+
+The read and write runs execute the same mixed kernel; taking the common
+elapsed window (17.075 s mean) gives a same-method mixed ceiling of
+**(1068.24 + 531.80) / 17.075 = 93.71 GB/s net** (96.72 GB/s raw including
+3.01 GB/s idle background). The `peak_ops` op proxy from the same runs is
+94.38–94.61 GB/s, **0.7–1.0 % above** the PMU net ceiling; per-rep PMU bytes
+match nominal 512 MiB read / 256 MiB write within **0.5–0.9 %**. This
+validates both the counter direction split and the idle subtraction on known
+traffic, and replaces the dated 102.3 GB/s proxy figure as the roof for this
+session. (Caveat: the stream is 2:1 mixed, not a pure-read ceiling; the
+`peak_ops` clock fields read `?` on this host. The prior 2026-12-13
+calibration found 88.8 GB/s counter-vs-89.6 proxy; the current baseline session
+gives 93.7 vs 94.4–94.6.)
 
 ## Results — timed phase (`timed_marker_bounded`)
 
@@ -141,31 +189,34 @@ which is why the phase watcher and `timed_marker_bounded` are required.
 ## Roofline conclusions
 
 1. **Prefill is not DRAM-bandwidth-bound on this box.** Clean timed total
-   DRAM bandwidth is **27–48 GB/s** raw (27–44 GB/s net), well below the
-   measured 102.3 GB/s practical mixed ceiling and its 128 GB/s bound. Depth
-   scaling does not raise bandwidth: Qwen 40.6→43.3 GB/s raw while t/s falls
-   393→301; Gemma 46.5→30.2 GB/s raw while 445→258; Muse 47.5→43.9 GB/s raw
-   while 102→90. Prefill remains limited by instructions/launches/attention
-   compute (the same conclusion as the earlier 38.4 GB/s whole-process 16K
-   Qwen proxy, now measured per timed phase). Writes are 20–31 % of prefill
-   total DRAM traffic (4–12.4 GB/s net 1–10 GB/s) and are part of the total;
-   they are not separately attributable without a per-op trace.
+   DRAM bandwidth is **30.2–47.5 GB/s raw / 27.4–43.7 GB/s net**, i.e.
+   32–51 % raw / 29–47 % net of the **93.7 GB/s same-session PMU mixed
+   ceiling** (and far under the 128 GB/s theoretical bound). Depth scaling
+   does not raise bandwidth: Qwen 40.6→43.3 GB/s raw while t/s falls 393→301;
+   Gemma 46.5→30.2 GB/s raw while 445→258; Muse 47.5→43.9 GB/s raw while
+   102→90. Prefill remains limited by instructions/launches/attention compute
+   (the same conclusion as the earlier 38.4 GB/s whole-process 16K Qwen
+   proxy, now measured per timed phase). Writes are 20–31 % of prefill total
+   DRAM traffic (4–12.4 GB/s net 1–10 GB/s) and are part of the total; they
+   are not separately attributable without a per-op trace.
 2. **Decode weight stream matches the GGUF active bytes within ~2 %.** Net
    read bytes/token at d0 are 2.690 GB Qwen, 2.242 GB Gemma, 15.210 GB Muse vs
    2.659 / 2.190 / 14.917 GB active weights. Muse achieves **83.3–83.7 GB/s
-   raw read / 81.0 GB/s net (84.3–84.6 raw total)** over the wall — about
-   80 % of the 102.3 GB/s practical mixed ceiling and near the measured
-   matvec ceiling (DECODE-BUDGET E2: 88–100 GB/s); its gap to the ceiling is
-   small and largely the matvec/cache efficiency, not a missing stream.
+   raw read / 81.0 GB/s net (84.3–84.6 raw total)** over the wall — **89–90 %
+   of the 93.7 GB/s same-session mixed ceiling raw** (86 % net read/total) —
+   near the measured matvec ceiling (DECODE-BUDGET E2: 88–100 GB/s); its
+   ~10–14 % gap to the roof is small and largely matvec/cache efficiency, not
+   a missing weight stream. (The roof is a 2:1 mixed stream; a pure-read
+   ceiling is not separately measured.)
 3. **Qwen/Gemma decode wall-average bandwidth is lower (Qwen net 61–62 GB/s
    read / 62–65 total; Gemma 67.5–68 GB/s read / 68 total) for different
    reasons.** Qwen's ~7.6 ms/token host gap (`HOST-STAGE-PROFILE-2026-12-20`)
    is ~15 % of wall during which the weight stream is not moving; removing
    host gap raises effective DRAM GB/s at the same byte count. Gemma stays at
-   ~68 GB/s across d0/16K (about 67 % of the practical ceiling) with only
-   ~0.4–0.5 GB/s net writes, so its wall-average decode has ~30 % bandwidth
-   headroom but is limited by instruction/launch or host overhead rather than
-   by DRAM saturation.
+   ~68 GB/s across d0/16K (72–73 % of the 93.7 GB/s same-session ceiling;
+   Qwen 66–70 %) with only ~0.4–0.5 GB/s net writes, so its wall-average
+   decode has ~27–34 % bandwidth headroom but is limited by instruction/launch
+   or host overhead rather than by DRAM saturation.
 4. **Decode writes are negligible/net near background.** Raw write 1.0–4.2
    GB/s is close to the 0.7–2.9 GB/s idle baseline; net write is 0.4–2.7 GB/s
    (Muse d16K net −0.2 due idle variance). Decode is a read-weight stream.
@@ -207,12 +258,21 @@ which is why the phase watcher and `timed_marker_bounded` are required.
   `MMVQ_FQ=2` + `LLAMA_IDX_K_RAW=1`; no 64K/128K/384K shapes and no Vulkan arm.
   Counters are diagnostic evidence, not a speed gate and not a substitute for
   paired e2e/quality gates.
+- The practical ceiling (93.7 GB/s net) is a same-session `dram_add` 2-read/
+  1-write stream, not a pure-read or per-workload roof; `peak_ops` printed `?`
+  clocks (hard-coded card0 sysfs path), so clock state is only the active
+  `gpu-first` profile, not a numeric sclk. A pure-read roof or same-shape
+  ceiling could differ and is not measured yet.
 
 ## Next actions suggested by the data
 
 - Keep `--dram read|write` as the byte-account instrument for paired
   byte-removal patches (same command family, artifact per arm; compare
   `timed_marker_bounded` raw/net bytes/token alongside e2e and KLD).
+- Use **93.7 GB/s same-session PMU mixed ceiling** (94.4–94.6 op proxy) for
+  this session's roof claims; re-run the `dram_add` PMU ceiling calibration
+  whenever the session/clock/thermal state changes instead of reusing a dated
+  proxy. A pure-read ceiling microbench would sharpen the decode roof.
 - Decode targets remain launch/host-gap and weight-stream efficiency; at 16K
   Qwen/Gemma KV byte removal is bounded to the deltas above, Muse's 15 GB/token
   stream is the starkest bandwidth-bound target where every weight-byte or
