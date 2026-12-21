@@ -894,6 +894,22 @@
         "https://github.com/ggml-org/llama.cpp/pull/34878",
         "https://github.com/ggml-org/llama.cpp/pull/35314"
       ]
+    },
+    {
+      "id": "adaptive-draft-warmup-schedule",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "muse-decode",
+      "title": "Evaluate adaptive draft warm-up/cooling schedule",
+      "notes": [
+        "Current iter34 constant alpha=0.25/init=1.0 needs ~9 rounds (true-zero tail) to ~16 rounds (near-floor) to shrink; Stage1b d16K on totals are consistent with ~9 early rounds at width15 then ~13 at ~4. Keep steady-state alpha=0.25/floor=0.10/probe=0.25; use faster early alpha or sample-count/Bayesian posterior for the first few observations, then clamp to current defaults.",
+        "Evaluate after iter34 Tier1: current vs early-fast schedule at shallow/d16K/d64K paired, with per-round width logging and hard digest/KLD/prompt/GTT gates. Risks: early noise/shallow 43.5% guard, DFlash2 width-quality coupling (Stage0 fixed5 d64K), graph shapes, and preserving non-monotonic probe-up recovery."
+      ],
+      "refs": [
+        "bench/results/TUNING-PLAN-iter34.md",
+        "bench/results/TUNING-EVIDENCE-iter34.md",
+        "bench/results/TUNING-VERDICT-iter34.md"
+      ]
     }
   ]
 }
