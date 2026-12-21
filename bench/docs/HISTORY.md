@@ -3426,3 +3426,41 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `TUNING-{PLAN,EVIDENCE,VERDICT}-iter35.md`, raw runs
   `$BENCH_ROOT/results/runs/iter35f-*` and `iter35-*`, scratch logs
   `/tmp/opencode/iter35-tester/`, proof `/tmp/opencode/iter35e-proof/`.
+
+## 2026-12-21 (late) — Muse/Gemma hybrid KV serving, switch latency, batch roadmap
+
+- **Live serving config:** MuseChat moved to scratch native-HIP hybrid build
+  `/var/home/fine/llama-swap/muse-kv/bin/llama-server` (base `d830ee1d3` +
+  PR #35154 SWA-cache types + native HIP IQ4_NL vec/tile FA), `PARALLEL=2`,
+  `KV_UNIFIED=1`, `CTX=393216`, `CTK/CTV=iq4_nl`, `CTK_SWA/CTV_SWA=f16`,
+  `IMAGE_MAX_TOKENS=4096`, slot `MuseChat-iq4nl-swa16-np2-kvu.slot`. Measured
+  peak **21,957MiB / 931MiB headroom** (np1 384K+4K 21,830MiB/1,058MiB).
+  GemmaChat moved to same binary, `PARALLEL=4`, `CTX=524288` (4×128K),
+  `CTK/CTV=iq4_nl`, `CTK_SWA/CTV_SWA=f16`, slot `GemmaChat-iq4nl-swa16.slot`;
+  measured peak **19,824MiB / 3,064MiB headroom** (old default binary rejected
+  `--cache-type-k-swa`, fixed via `SERVER_BIN`). Results:
+  `bench/results/HYBRID-KV-SERVING-2026-12-21.md`; raw runs under
+  `$BENCH_ROOT/results/runs/`.
+- **KVU findings:** `resolve_fused_ops` on ROCm assigns `Flash Attention over
+  K/V rows` to CPU and disables `fused_kv_rows`; unified cache uses dense-mask
+  fallback over `used_max_p1`. Muse SWA cache grows 2560→4608 cells under
+  np2+kvu (`n_swa*n_seq_max+n_ubatch`). Checklist added `kvu-hip-kv-rows`
+  (high/ongoing), `kvu-swa-cache-reuse` (medium), `kvu-dense-compaction`
+  (low). Wrapper `KV_UNIFIED` boolean `-kvu` bug fixed.
+- **llama-swap switch optimization:** wrapper health/restore polling 50/100 ms,
+  `SAVE_TIMEOUT=30`, `unloadTimeout=45`; shutdown saves slot then SIGKILLs
+  actual `llama-server` `$pid` immediately (`SERVER_STOP_WAIT_MS=0`), avoiding
+  TERM-wait while preserving slot save and setsid child cleanup. Unload-only
+  **2.062 s → 0.103 s**; warm Muse→Gemma switches ~0.6–2.5 s faster; cold disk
+  load variance noted. Added `bench/tools/llama_swap_switch.py` and
+  `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`.
+- **Batch roadmap / checklist:** added `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+  (vLLM PagedAttention/prefix-sharing, iteration-level scheduler, batched
+  GEMM/graph mechanisms; upstreamable subset). Replaced parked `vllm-sglang`
+  with `batch-vllm-scope`, `batch-serving-throughput` (high), plus
+  `batch-scheduler-token-budget`, `batch-decode-graph-gemm`, and
+  `batch-paged-kv-prefix` (low); removed closed `gemma-d512-tile`; demoted
+  `muse-adaptive-draft-length` to medium behind serving/batching priorities;
+  updated `gate-on-kld-table`, `llamaswap-timeslice-smoke`,
+  `muse-image-384k-smoke`. Added tool row in `bench/README.md`; HANDOFF live
+  state/priorities updated.

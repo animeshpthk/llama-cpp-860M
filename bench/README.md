@@ -369,6 +369,7 @@ and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
 | `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
+| `tools/llama_swap_switch.py` | times tiny requests through the live llama-swap router across a model sequence (cold load + switch walls; not a throughput benchmark) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |

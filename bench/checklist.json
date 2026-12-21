@@ -33,9 +33,9 @@
       "status": "backlog",
       "priority": "medium",
       "area": "benchmarks",
-      "title": "Gate-on KLD table for current 6-patch series",
+      "title": "Gate-on KLD table for current 7-patch series",
       "notes": [
-        "Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Now for the 7-patch series (includes iter35 sparse q8 tile env GGML_CUDA_FA_SPARSE_QUANT_KV=1)."
+        "Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Current series has 7 patches (adds iter35 sparse q8 tile gate GGML_CUDA_FA_SPARSE_QUANT_KV=1)."
       ],
       "refs": [
         "bench/docs/METHOD.md"
@@ -129,17 +129,6 @@
       ]
     },
     {
-      "id": "vllm-sglang",
-      "status": "parked",
-      "priority": "low",
-      "area": "misc",
-      "title": "vLLM/SGLang",
-      "notes": [
-        "No near-term lever on gfx1152; revisit only if serving becomes priority."
-      ],
-      "refs": []
-    },
-    {
       "id": "video-audio-mmproj",
       "status": "backlog",
       "priority": "misc",
@@ -180,20 +169,6 @@
         "bench/docs/RELEASE-igpu.md",
         "bench/HANDOFF.md",
         "bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md"
-      ]
-    },
-    {
-      "id": "gemma-d512-tile",
-      "status": "parked",
-      "priority": "low",
-      "area": "gemma4-prefill",
-      "title": "Gemma D512 Q8_0 full-attention tile (closed)",
-      "notes": [
-        "Closed by iter20-25 evidence; no production patch."
-      ],
-      "refs": [
-        "bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md",
-        "bench/results/TUNING-EVIDENCE-iter25.md"
       ]
     },
     {
@@ -354,9 +329,11 @@
       "area": "serving",
       "title": "Smoke Muse image request at 384K",
       "notes": [
-        "Send image request at CTX393216 with Q4 mmproj + DFlash15 + IMAGE_MAX_TOKENS4096; verify GTT headroom and no OOM."
+        "Muse now np2+kvu @384K, iq4_nl global/f16 SWA, IMAGE_MAX_TOKENS=4096; load-only validation peak21,957MiB/931MiB headroom.",
+        "Send actual image request at 384K+4096 through live/guarded smoke; verify GTT headroom and no OOM."
       ],
       "refs": [
+        "bench/results/HYBRID-KV-SERVING-2026-12-21.md",
         "bench/results/CAPACITY-ROLES-2026-12-19.md",
         "bench/results/FIT-MUSE-2026-12-19.md"
       ]
@@ -366,18 +343,20 @@
       "status": "backlog",
       "priority": "medium",
       "area": "serving",
-      "title": "Smoke llama-swap time-slicing and KV slot restore",
+      "title": "Smoke llama-swap disk KV slot save/restore",
       "notes": [
-        "Switch across GemmaChat/MuseChat/Qwen profiles without co-residency; verify disk KV slot and draft/spec state restore."
+        "2026-12-21 switch path optimized and measured (unload-only 2.06s -> 0.10s; Muse<->Gemma switch sequence measured).",
+        "Still verify disk KV slot save/restore with >512-token context and draft/spec state restore across Muse/Gemma/Qwen."
       ],
       "refs": [
+        "bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md",
         "bench/HANDOFF.md"
       ]
     },
     {
       "id": "muse-adaptive-draft-length",
       "status": "backlog",
-      "priority": "high",
+      "priority": "medium",
       "area": "muse-decode",
       "title": "Evaluate Muse DFlash adaptive draft length at long context",
       "notes": [
@@ -557,6 +536,122 @@
       "refs": [
         "bench/results/PROFILING-GAPS-2026-12-20.md",
         "bench/results/MUSE-PROFILE-2026-12-19.md"
+      ]
+    },
+    {
+      "id": "kvu-hip-kv-rows",
+      "status": "ongoing",
+      "priority": "high",
+      "area": "serving",
+      "title": "HIP flash_attn_ext_rows for unified KV",
+      "notes": [
+        "ROCm resolve_fused_ops assigns K/V rows to CPU and disables fused_kv_rows; unified decode falls back to dense mask over used span (cross-slot + holes).",
+        "Enable/validate HIP vec decode + tile prefill rows paths for iq4_nl/q8_0/f16 GQA shapes (Muse/Gemma); then A/B np2 kvu vs np1/one-slot and run correctness tests."
+      ],
+      "refs": [
+        "bench/results/HYBRID-KV-SERVING-2026-12-21.md",
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md",
+        "bench/results/SERVING-KVU-2026-12-16.md"
+      ]
+    },
+    {
+      "id": "kvu-swa-cache-reuse",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "serving",
+      "title": "Recycle SWA cells earlier under unified KV",
+      "notes": [
+        "size_swa=n_swa*n_seq_max+n_ubatch (Muse np2: 4608 cells vs 2560 np1); one active slot fills slack before ring wrap so SWA layers scan larger span.",
+        "Prefer SWA-masked reusable cells / earlier head reset (or per-seq ring segments); measure single-slot np2 kvu vs np1."
+      ],
+      "refs": [
+        "bench/results/HYBRID-KV-SERVING-2026-12-21.md",
+        "bench/results/SERVING-KVU-2026-12-16.md"
+      ]
+    },
+    {
+      "id": "kvu-dense-compaction",
+      "status": "backlog",
+      "priority": "low",
+      "area": "serving",
+      "title": "Compact unified KV holes when kv_rows is unavailable",
+      "notes": [
+        "Dense-mask fallback scans holes left by slot clear/truncate via used_max_p1; compaction on slot release would shrink span.",
+        "Lower priority if HIP kv_rows lands; evaluate copy cost against savings."
+      ],
+      "refs": [
+        "bench/results/HYBRID-KV-SERVING-2026-12-21.md"
+      ]
+    },
+    {
+      "id": "batch-serving-throughput",
+      "status": "backlog",
+      "priority": "high",
+      "area": "serving",
+      "title": "Small-model multi-slot batching throughput ladder",
+      "notes": [
+        "Baseline np=8/16/32/64 small-model short-ctx ladder via run.py server: aggregate prompt/decode, p95 latency, GTT; compare unified vs non-unified.",
+        "Identify scheduler, dense-mask, M=8-64 kernel/graph and prefix-cache gaps vs vLLM before selecting general fixes."
+      ],
+      "refs": [
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md",
+        "bench/results/SERVING-KVU-2026-12-16.md"
+      ]
+    },
+    {
+      "id": "batch-vllm-scope",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "serving",
+      "title": "Massively batched inference optimization ideas (vLLM-informed)",
+      "notes": [
+        "vLLM advantage = PagedAttention block KV + prefix sharing + iteration-level mixed prefill/decode scheduler + batched GEMM/graph capture/fused ops; not all upstreamable.",
+        "Scope general batching plan after ladder/kv_rows: keep upstreamable server scheduler + decode kernels separate from long-term paged-KV/prefix-cache redesign."
+      ],
+      "refs": [
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md"
+      ]
+    },
+    {
+      "id": "batch-scheduler-token-budget",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "serving",
+      "title": "Server scheduler: work-conserving prefill/decode token budget",
+      "notes": [
+        "Upstreamable server-only direction: chunked prefill, mixed prefill/decode iteration budgets, preemption instead of equal-split stalls; benchmark np16-64 mixed prompt lengths.",
+        "Measure after batch-serving-throughput baseline + HIP kv_rows; gate single-stream latency and exactness."
+      ],
+      "refs": [
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md"
+      ]
+    },
+    {
+      "id": "batch-decode-graph-gemm",
+      "status": "backlog",
+      "priority": "medium",
+      "area": "serving",
+      "title": "Batch decode efficiency M=8-64 on HIP (GEMM/fusion/graphs)",
+      "notes": [
+        "Profile batched decode at M=8/16/32/64 on a small model; separate matmul vs attention vs elemwise/launch/CPU gap.",
+        "Try tall-skinny GEMM paths, fused elementwise/norm, and HIP graph replay/capture where robust; upstreamable backend/graph work, not a model-specific kernel."
+      ],
+      "refs": [
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md"
+      ]
+    },
+    {
+      "id": "batch-paged-kv-prefix",
+      "status": "backlog",
+      "priority": "low",
+      "area": "serving",
+      "title": "Paged KV blocks + prefix sharing (vLLM-inspired scoping)",
+      "notes": [
+        "PagedAttention-style block allocator + block-level prefix cache; large cross-cutting change across SWA/hybrid/recurrent/MTP/checkpoint/backends.",
+        "Scope only after HIP rows + scheduler/kernel ladder; likely not a small upstream patch."
+      ],
+      "refs": [
+        "bench/results/BATCH-SERVING-IDEAS-2026-12-21.md"
       ]
     }
   ]

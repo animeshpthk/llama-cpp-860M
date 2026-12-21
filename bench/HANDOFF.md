@@ -5,6 +5,47 @@ accepted as series entry 7 (`hip-fa-sparse-quant-kv.patch`) under Path-2
 deterministic work-removal + reduced re-gate; baseline/build unchanged until
 next rebuild.
 
+## Live serving state — 2026-12-21 (latest)
+
+- **MuseChat:** scratch native-HIP hybrid build `/var/home/fine/llama-swap/muse-kv/bin/llama-server`
+  (source `$BENCH_SRC/llama-iter35`, saved patch
+  `/var/home/fine/llama-swap/muse-kv/muse-kv-hybrid.patch`; base `d830ee1d3` +
+  PR #35154 SWA-cache types + native HIP IQ4_NL vec/tile FA). Config:
+  `PARALLEL=2`, `KV_UNIFIED=1`, `CTX=393216`, `CTK/CTV=iq4_nl`,
+  `CTK_SWA/CTV_SWA=f16`, `IMAGE_MAX_TOKENS=4096`, slot
+  `MuseChat-iq4nl-swa16-np2-kvu.slot`. Validated with 4K cap: peak
+  **21,957 MiB**, headroom **931 MiB**; global 1404 MiB + SWA f16 175.5 MiB
+  (4608 cells because `kvu` reserves 2 windows); `kv_rows` disabled on ROCm so
+  unified falls back to dense mask. `unloadTimeout=45`; wrapper fast-stop.
+- **GemmaChat:** same hybrid binary (`SERVER_BIN=.../muse-kv/bin/llama-server`;
+  old default binary rejected `--cache-type-k-swa`), `PARALLEL=4`,
+  `CTX=524288` (4×128K), `CTK/CTV=iq4_nl`, `CTK_SWA/CTV_SWA=f16`, slot
+  `GemmaChat-iq4nl-swa16.slot`. Validated peak **19,824 MiB**, headroom
+  **3,064 MiB**; main global 2880 MiB + SWA f16 1200 MiB.
+- **Wrapper/llama-swap:** `KV_UNIFIED` boolean `-kvu` fix; 50 ms health/slot
+  polling; shutdown saves slot then SIGKILLs actual server `$pid` (no orphan,
+  no TERM wait); unload-only **2.062 → 0.103 s** (final logs `server_stop_ms=12`
+  Gemma unload); warm Muse→Gemma switches ~10.7→10.1 s and 13.7→11.2 s (cold
+  Gemma→Muse load noise dominated). `unloadTimeout=45`; old slot names remain
+  untouched; stale llama-swap capability cache cleared (repopulates on load).
+- **Evidence:** `bench/results/HYBRID-KV-SERVING-2026-12-21.md`,
+  `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`,
+  `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`; tool
+  `bench/tools/llama_swap_switch.py`; raw runs under
+  `$BENCH_ROOT/results/runs/{muse-smoke-hip-iq4nl-f16swa-perf,
+  muse-ctx384k-iq4nl-f16swa-img4k,muse-smoke-hip-iq4nl-f16swa-np2-kvu-img4k,
+  gemma-smoke-hip-iq4nl-f16swa-np4-512k}`.
+- **Checklist priority readout (2026-12-21):** high = `kvu-hip-kv-rows`
+  (ongoing, prerequisite for unified and batched KV) and
+  `batch-serving-throughput` (small-model np ladder); medium next =
+  `batch-vllm-scope`, `batch-scheduler-token-budget`,
+  `batch-decode-graph-gemm`, `kvu-swa-cache-reuse`,
+  `muse-adaptive-draft-length` (demoted behind serving/batching),
+  `next-igpu-release`; low/backlog = `batch-paged-kv-prefix` (large
+  cross-cutting scoping), `kvu-dense-compaction`, and parked areas; removed
+  stale closed `gemma-d512-tile` and replaced `vllm-sglang` with the
+  vLLM-informed batched-inference items above.
+
 ## Completed task (2026-12-21) — iter35 ACCEPT, q8_0 sparse KV tile as patch 7
 
 - **Outcome:** iter35 **ACCEPT** for series entry **7**
@@ -455,15 +496,18 @@ a llama-swap-routed catalogue:
     native FP4 on gfx1152; INT4 dot instruction exists but llama.cpp uses int8
     decode path.
   - **Config:** `MuseChat` in `/home/fine/llama-swap/config/config.yaml`
-    (CTX=393216 (1×384K, verified 2026-12-19), batch2048, ub512, q8_0/q8_0 KV,
-    cache_ram1024, checkpoints8, Q4 mmproj re-enabled with rebased server,
-    draft-dflash2 Q4_K_M n_max15, IMAGE_MAX_TOKENS=4096 (wrapper passes
-    --image-max-tokens; server default cap was 1024), temp1.0/top_p0.95/top_k64,
-    reasoning_effort=xhigh, slot MuseChat.slot). Wrapper default
-    `build-igpu/bin/llama-server` (now d830ee1d3/upstream075e with #35153);
-    llama-swap restarted after CTX change and lists MuseChat. **Vision smoke
-    PASS on new baseline; 384K load smoke PASS (peak 22,174MiB, 714MiB
-    headroom; image request at 384K not yet smoked).**
+    (**updated 2026-12-21, supersedes 2026-12-19 config below:** `PARALLEL=2`,
+    `KV_UNIFIED=1`, `CTX=393216`, native-HIP hybrid `CTK/CTV=iq4_nl` global /
+    `CTK_SWA/CTV_SWA=f16` with `SERVER_BIN=/var/home/fine/llama-swap/muse-kv/bin/llama-server`,
+    IMAGE_MAX_TOKENS=4096, slot `MuseChat-iq4nl-swa16-np2-kvu.slot`; validated
+    peak21,957MiB/931MiB headroom. Historical 2026-12-19: CTX=393216 (1×384K),
+    batch2048, ub512, q8_0/q8_0 KV, cache_ram1024, checkpoints8, Q4 mmproj,
+    draft-dflash2 Q4_K_M n_max15, temp1.0/top_p0.95/top_k64,
+    reasoning_effort=xhigh, slot MuseChat.slot; wrapper default
+    `build-igpu/bin/llama-server` (now d830ee1d3/upstream075e with #35153).
+    **Vision smoke PASS on old baseline; old 384K load smoke PASS (peak
+    22,174MiB, 714MiB headroom); new hybrid config load probes pass; image
+    request at 384K still not smoked.**)
   - **opencode global config** `/home/fine/.config/opencode/opencode.json`:
     MuseChat added (default model), context131072/output32768, **input
     restored to `text`,`image`** after rebase; variants low/medium/high/xhigh,
@@ -517,9 +561,12 @@ a llama-swap-routed catalogue:
   config/speed done): ~14 GiB weights + `Gemma4-26B-A4B-mmproj-BF16.gguf`
   ~1.2GB + `mtp-gemma-4-26B-A4B-it.gguf` ~241MB (draft-mtp). Config
   `GemmaChat` configured with `SPEC_TYPE=draft-mtp`, draft path, N_MAX4,
-  `PARALLEL=4 CTX=524288` (4×131072, verified 2026-12-19: peak 21,891MiB,
-  997MiB peak headroom/1.20GiB tail, no context warning), mmproj/template,
-  q8 KV/batch2048/ub512. Strong
+  `PARALLEL=4 CTX=524288` (4×131072), mmproj/template,
+  **2026-12-21 updated:** `SERVER_BIN=/var/home/fine/llama-swap/muse-kv/bin/llama-server`,
+  `CTK/CTV=iq4_nl`, `CTK_SWA/CTV_SWA=f16`, slot `GemmaChat-iq4nl-swa16.slot`;
+  hybrid validation peak **19,824MiB / 3,064MiB headroom**; batch2048/ub512.
+  Historical 2026-12-19 q8_0/q8_0 peak 21,891MiB, 997MiB headroom no warning.
+  Strong
   worker scores MMLU Pro82.6/AIME88.3/GPQA82.3; 25 SWA+5 global layers small
   KV; batched subagents via continuous batching np4–8; time-slice with Muse
   via llama-swap + disk KV slot restore (no co-residency).
@@ -669,42 +716,39 @@ a llama-swap-routed catalogue:
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.
-- **Next queued high:** `muse-adaptive-draft-length` (iter34 plan/worktree/
-  state prepared, paused in backlog high; no active/ongoing checklist item and
-  no GPU job active). `iter14-gemma-recovery-plan` was closed/accepted 2026-12-21
-  as series entry 7 and is pending next rebuild/tag.
-- **Backlog high:** none otherwise.
-- **Backlog medium:** `muse-dflash-depth-paired` (paired no-draft/DFlash
-  deep16K/32K/64K/128K curve; shallow2–2.3× vs unpaired64K ~1.1–1.2×),
-  `hip-host-gap-attribution` (phase timers/finer PMU to split CPU/PLE/copies/
-  background in gap bytes), `vk-perf-query-backend-wiring` (calibrate write1.5×
-  and wire rootless VK counters into Vulkan dispatches), `iter20-mask-bounds-stack`
-  (revalidate exact FA mask bounds on current stack + missing guards),
-  `gemma-q8-producer-fq-overlap` (check whether carried `_fq` shadows upstream
-  #34122 producer q8_1 on Gemma4-26B), `gdn-chunk-fusion-v2` (strix override-map
-  + LDS-staged `x` + output norm; old graph-gather attempt -1.6% @16K/+0.6% @64K,
-  target ~1-3% prefill / 0% decode), `qwen4-shortrow-q8-matvec` (strix
-  fixed-grid Q8_0 short-row, bit-identical), `strix-decode-fusion-sweep`
-  (grouped matvec/router/MoE fusions eligibility), `gemma-swa-decode-profile`,
-  `qwen-config-smoke` (QwenChat183552/QwenVision98304), `muse-image-384k-smoke`
-  (also deep64K+vision+DFlash GTT peak headroom42.7 MiB caution),
-  `llamaswap-timeslice-smoke`, `wmma-d256-spill-probe` (PR #31746 prior with
-  exactness caveat), `gate-on-kld-table`, `next-igpu-release` (baseline now
-  upstream075e/6 patches; upstream master fetched cd2112da8),
-  `gemma-e4b-audio-role`.
+- **Active/ongoing:** `kvu-hip-kv-rows` (high; ROCm `kv_rows` disabled,
+  prerequisite for unified KV and multi-slot batching).
+- **Backlog high:** `batch-serving-throughput` (small-model np=8/16/32/64
+  ladder; general batching baseline). `muse-adaptive-draft-length` demoted to
+  medium behind serving/batching (iter34 plan/worktree still prepared).
+- **Backlog medium:** new `batch-vllm-scope`,
+  `batch-scheduler-token-budget`, `batch-decode-graph-gemm` (upstreamable
+  vLLM-informed pieces); `kvu-swa-cache-reuse`; `muse-adaptive-draft-length`;
+  `muse-dflash-depth-paired`; `hip-host-gap-attribution`;
+  `vk-perf-query-backend-wiring`; `iter20-mask-bounds-stack`;
+  `gemma-q8-producer-fq-overlap`; `gdn-chunk-fusion-v2`;
+  `qwen4-shortrow-q8-matvec`; `strix-decode-fusion-sweep`;
+  `gemma-swa-decode-profile`; `qwen-config-smoke`; `muse-image-384k-smoke`
+  (now np2+kvu/iq4_nl/f16 SWA load-validated; actual image request pending);
+  `llamaswap-timeslice-smoke` (switch path measured; disk slot restore >512
+  tokens pending); `wmma-d256-spill-probe`; `gate-on-kld-table` (7-patch);
+  `next-igpu-release`; `gemma-e4b-audio-role`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
-- **Low:** `gemma4-draft-cost-benefit` (parked after Dspark deletion),
-  `gemma-serving-uncached` (np4/np1 PMU now measured; real llama-swap/uncached
-  prefill/multi-media remain), `isa-cache-policy-probe`, `engram-page-faults`,
-  `shallow-nonmatmul-overhead`, `video-audio-mmproj` (single-request
-  vision/audio PMU deltas measured; repeated cached/multi-image/video remain),
-  `longctx-prefill-384k-pmu` (parked: multi-hour fills/GTT; run only as guard).
-- **Parked/blocked:** `gemma-d512-tile`, `gemma-swa-mask-bounds`, upstream
-  follow-ups (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`,
-  `gdn-chunk-upstream`, `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
-  `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`,
-  `vllm-sglang`.
+- **Low:** `batch-paged-kv-prefix` (large cross-cutting vLLM-inspired
+  PagedAttention/prefix-cache scoping), `kvu-dense-compaction`,
+  `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
+  measured; real llama-swap/uncached prefill/multi-media remain),
+  `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
+  `video-audio-mmproj` (single-request vision/audio PMU deltas measured;
+  repeated cached/multi-image/video remain), `longctx-prefill-384k-pmu`
+  (parked: multi-hour fills/GTT; run only as guard).
+- **Parked/blocked:** `gemma-swa-mask-bounds`, upstream follow-ups
+  (`fq-parked`, `a1-flash-attn`, `a1b-get-rows-raw`, `gdn-chunk-upstream`,
+  `dsv4-hc-post`, `gdn-nofuse`, `decode-tile-followup`),
+  `dense-requant-blocked`, `bf16-native-encoder`, `npu-offload-xdna`.
+  Removed closed `gemma-d512-tile` and parked `vllm-sglang` replaced by the
+  vLLM-informed batch items above.
 
 ## Key measured truth (do not relitigate)
 
@@ -1051,34 +1095,41 @@ prepared, paused).
    `q4-mulmat-ubatch` removed.
 7. **Pending ops smokes (small, after/alongside focus):** QwenChat new
    `CTX=183552` sysfs load smoke; QwenVision `CTX=98304`/UB256 smoke; Muse
-   image request at `CTX=393216` (Q4 mmproj + DFlash15 +
-   IMAGE_MAX_TOKENS4096); Muse↔Gemma llama-swap orchestration/time-slicing via
-   disk KV slots; optional audio E4B longer take; Qwen MTP remains
-   untested/not enabled (fit with mmproj+MTP only ~79K and tight).
+   actual image request at `CTX=393216` np2+kvu + Q4 mmproj + DFlash15 +
+   IMAGE_MAX_TOKENS4096; disk KV slot save/restore with >512-token context
+   across Muse/Gemma/Qwen (switch path itself measured 2026-12-21); optional
+   audio E4B longer take; Qwen MTP remains untested/not enabled (fit with
+   mmproj+MTP only ~79K and tight).
 8. **Current role/config state:** Muse master/vision/long (Q4_K_XL QAT,
    Q4 mmproj, DFlash15, CTX393216, roundtrip; DFlash 2.32× real-chat,
-   vision smoke pass); Qwen technical/programming specialist (IQ4_XS + Q8_0
-   engram; active profiles only `QwenChat` CTX183552 text and `QwenVision`
-   CTX98304 mmproj UB256; Unsloth sampling thinking temp1.0/top_p.95/top_k20/
-   min_p0/presence0/repeat1 and non-thinking via `off` variant temp0.7/
-   top_p0.8/top_k20/min_p0/presence1.5/repeat1; opencode agents.chat is
-   QwenChat#off example; Qwen fit target2309/file notes); Gemma 26B parallel
-   breadth worker (MTP n_max4, PARALLEL=4 CTX524288 =4×131072, real-chat np1
-   31.68 vs23.89, np4 51.11 vs44.53, np8 66.44 vs51.11 t/s); E4B only
-   audio/lightweight (GemmaE4BChat, audio pass; dspark removed). Backups
-   `/tmp/opencode/{config.yaml,opencode.json}.before-{qwen-shrink,qwen-chat-fitctx,model-cleanup}-20261219`.
-9. **Capacity/fit facts:** Gemma 4×128K peak21890.9MiB headroom997MiB (tail
-   1.20GiB), no context warning; Muse 384K vision+DFlash peak22174MiB
-   headroom714MiB (833MiB tail); deep d64K + vision+DFlash actual prompt
-   peak22,845.4/22,888.2MiB (headroom42.7MiB peak, tail1,779.1MiB) — caution
-   for long-prompt serving. Muse fit target512 over-optimistic: base
-   903936 OOMs compute, vision-only 688896 loads headroom395MiB, DFlash arms
-   ignore draft (ctx_other) and OOM. Compensated: target1024 base844544
-   headroom912MiB, vision629248 headroom932MiB; DFlash target2309 (512+file
-   1797) draft695040 headroom109MiB/both480000 headroom127MiB; use ~2837
-   (512+total draft cost2325) to aim512. Qwen main fit ctx183552 target512;
-   mmproj+MTP fit auto np4 picks78848 headroom289MiB; use larger target/verify
-   sysfs. Qwen/Gemma model refs see docs under `bench/results/`.
+   vision smoke pass; **now np2+kvu, iq4_nl global/f16 SWA, IMAGE_MAX_TOKENS
+   4096, native-HIP scratch binary**); Qwen technical/programming specialist
+   (IQ4_XS + Q8_0 engram; active profiles only `QwenChat` CTX183552 text and
+   `QwenVision` CTX98304 mmproj UB256; Unsloth sampling thinking
+   temp1.0/top_p.95/top_k20/min_p0/presence0/repeat1 and non-thinking via
+   `off` variant temp0.7/top_p0.8/top_k20/min_p0/presence1.5/repeat1; opencode
+   agents.chat is QwenChat#off example; Qwen fit target2309/file notes);
+   Gemma 26B parallel breadth worker (MTP n_max4, PARALLEL=4 CTX524288 =
+   4×131072; **now iq4_nl global/f16 SWA with same hybrid binary, new slot**;
+   real-chat np1 31.68 vs23.89, np4 51.11 vs44.53, np8 66.44 vs51.11 t/s);
+   E4B only audio/lightweight (GemmaE4BChat, audio pass; dspark removed).
+   Backups `/tmp/opencode/{config.yaml,opencode.json}.before-*` and fast-switch
+   `/tmp/opencode/*.pre-fastswitch-20261221`.
+9. **Capacity/fit facts:** hybrid 2026-12-21 measured Muse np2+kvu 384K+4K
+   peak21,957MiB/headroom931MiB (np1 384K+4K peak21,830MiB/1,058MiB); Gemma
+   np4 512K hybrid peak19,824MiB/headroom3,064MiB. Historical q8-only: Gemma
+   4×128K peak21890.9MiB headroom997MiB (tail1.20GiB), no context warning;
+   Muse 384K vision+DFlash peak22174MiB headroom714MiB (833MiB tail); deep
+   d64K + vision+DFlash actual prompt peak22,845.4/22,888.2MiB (headroom42.7MiB
+   peak, tail1,779.1MiB) — caution for long-prompt serving. Muse fit
+   target512 over-optimistic: base 903936 OOMs compute, vision-only 688896
+   loads headroom395MiB, DFlash arms ignore draft (ctx_other) and OOM.
+   Compensated: target1024 base844544 headroom912MiB, vision629248
+   headroom932MiB; DFlash target2309 (512+file1797) draft695040
+   headroom109MiB/both480000 headroom127MiB; use ~2837 (512+total draft
+   cost2325) to aim512. Qwen main fit ctx183552 target512; mmproj+MTP fit auto
+   np4 picks78848 headroom289MiB; use larger target/verify sysfs. Qwen/Gemma
+   model refs see docs under `bench/results/`.
 10. **Release/upstream:** `next-igpu-release` still open; published tag stale
    9-patch `igpu-20261217`; accepted iter35 patch 7 (`hip-fa-sparse-quant-kv.patch`)
    on baseline `d830ee1d3` is pending the next rebuild/tag and refreshed suite
@@ -1086,7 +1137,11 @@ prepared, paused).
    mutations without owner); Cascade-3 waiting for official GGUF; Mistral5
    dropped. Docs via `check_docs.py` and gated `commit` (no upstream PR/issue
    numbers in commit messages); commit/push changes before compaction end.
-11. **Key artifacts:** `bench/results/DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
+11. **Key artifacts:** `bench/results/HYBRID-KV-SERVING-2026-12-21.md`,
+   `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`,
+   `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`,
+   `bench/tools/llama_swap_switch.py`,
+   `bench/results/DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
    `bench/results/PLE-ADVISE-iter32-2026-12-20.md`,
    `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
    `bench/results/INFO-SWEEP-2026-12-20.md`,

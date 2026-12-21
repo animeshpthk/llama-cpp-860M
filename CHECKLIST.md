@@ -11,6 +11,24 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
+## Active
+
+- [ ] **HIP flash_attn_ext_rows for unified KV**
+  - **Priority:** `high` · **Area:** `serving` · **ID:** `kvu-hip-kv-rows`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - ROCm resolve_fused_ops assigns K/V rows to CPU and disables fused_kv_rows; unified decode falls back to dense mask over used span (cross-slot + holes).
+  - Enable/validate HIP vec decode + tile prefill rows paths for iq4_nl/q8_0/f16 GQA shapes (Muse/Gemma); then A/B np2 kvu vs np1/one-slot and run correctness tests.
+
+  **Refs**
+  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+  - `bench/results/SERVING-KVU-2026-12-16.md`
+
+  </details>
+
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
@@ -119,30 +137,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **vLLM/SGLang**
-  - **Priority:** `low` · **Area:** `misc` · **ID:** `vllm-sglang`
-
-  <details><summary>1 note</summary>
-
-  **Notes**
-  - No near-term lever on gfx1152; revisit only if serving becomes priority.
-
-  </details>
-
-- [ ] **Gemma D512 Q8_0 full-attention tile (closed)**
-  - **Priority:** `low` · **Area:** `gemma4-prefill` · **ID:** `gemma-d512-tile`
-
-  <details><summary>1 note · 2 refs</summary>
-
-  **Notes**
-  - Closed by iter20-25 evidence; no production patch.
-
-  **Refs**
-  - `bench/results/GEMMA4-PREFILL-PROFILE-2026-12-16.md`
-  - `bench/results/TUNING-EVIDENCE-iter25.md`
-
-  </details>
-
 - [ ] **Exact SWA/full causal mask bounds (bundle-only)**
   - **Priority:** `low` · **Area:** `gemma4-prefill` · **ID:** `gemma-swa-mask-bounds`
 
@@ -238,33 +232,28 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Backlog
 
-- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
-  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+- [ ] **Small-model multi-slot batching throughput ladder**
+  - **Priority:** `high` · **Area:** `serving` · **ID:** `batch-serving-throughput`
 
-  <details><summary>3 notes · 6 refs</summary>
+  <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
-  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
-  - Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57–5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0–2.3×. Need paired deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2×.
+  - Baseline np=8/16/32/64 small-model short-ctx ladder via run.py server: aggregate prompt/decode, p95 latency, GTT; compare unified vs non-unified.
+  - Identify scheduler, dense-mask, M=8-64 kernel/graph and prefix-cache gaps vs vLLM before selecting general fixes.
 
   **Refs**
-  - `bench/results/TUNING-PLAN-iter34.md`
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/ggml-org/llama.cpp/issues/34109`
-  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
-  - `bench/results/PROFILING-GAPS-2026-12-20.md`
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+  - `bench/results/SERVING-KVU-2026-12-16.md`
 
   </details>
 
-- [ ] **Gate-on KLD table for current 6-patch series**
+- [ ] **Gate-on KLD table for current 7-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`
 
   <details><summary>1 note · 1 ref</summary>
 
   **Notes**
-  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Now for the 7-patch series (includes iter35 sparse q8 tile env GGML_CUDA_FA_SPARSE_QUANT_KV=1).
+  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Current series has 7 patches (adds iter35 sparse q8 tile gate GGML_CUDA_FA_SPARSE_QUANT_KV=1).
 
   **Refs**
   - `bench/docs/METHOD.md`
@@ -335,27 +324,51 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Smoke Muse image request at 384K**
   - **Priority:** `medium` · **Area:** `serving` · **ID:** `muse-image-384k-smoke`
 
-  <details><summary>1 note · 2 refs</summary>
+  <details><summary>2 notes · 3 refs</summary>
 
   **Notes**
-  - Send image request at CTX393216 with Q4 mmproj + DFlash15 + IMAGE_MAX_TOKENS4096; verify GTT headroom and no OOM.
+  - Muse now np2+kvu @384K, iq4_nl global/f16 SWA, IMAGE_MAX_TOKENS=4096; load-only validation peak21,957MiB/931MiB headroom.
+  - Send actual image request at 384K+4096 through live/guarded smoke; verify GTT headroom and no OOM.
 
   **Refs**
+  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
   - `bench/results/CAPACITY-ROLES-2026-12-19.md`
   - `bench/results/FIT-MUSE-2026-12-19.md`
 
   </details>
 
-- [ ] **Smoke llama-swap time-slicing and KV slot restore**
+- [ ] **Smoke llama-swap disk KV slot save/restore**
   - **Priority:** `medium` · **Area:** `serving` · **ID:** `llamaswap-timeslice-smoke`
 
-  <details><summary>1 note · 1 ref</summary>
+  <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Switch across GemmaChat/MuseChat/Qwen profiles without co-residency; verify disk KV slot and draft/spec state restore.
+  - 2026-12-21 switch path optimized and measured (unload-only 2.06s -> 0.10s; Muse<->Gemma switch sequence measured).
+  - Still verify disk KV slot save/restore with >512-token context and draft/spec state restore across Muse/Gemma/Qwen.
 
   **Refs**
+  - `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`
   - `bench/HANDOFF.md`
+
+  </details>
+
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
+
+  <details><summary>3 notes · 6 refs</summary>
+
+  **Notes**
+  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
+  - Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57–5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0–2.3×. Need paired deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2×.
+
+  **Refs**
+  - `bench/results/TUNING-PLAN-iter34.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
+  - `bench/results/PROFILING-GAPS-2026-12-20.md`
 
   </details>
 
@@ -509,6 +522,63 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
+- [ ] **Recycle SWA cells earlier under unified KV**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `kvu-swa-cache-reuse`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - size_swa=n_swa*n_seq_max+n_ubatch (Muse np2: 4608 cells vs 2560 np1); one active slot fills slack before ring wrap so SWA layers scan larger span.
+  - Prefer SWA-masked reusable cells / earlier head reset (or per-seq ring segments); measure single-slot np2 kvu vs np1.
+
+  **Refs**
+  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
+  - `bench/results/SERVING-KVU-2026-12-16.md`
+
+  </details>
+
+- [ ] **Massively batched inference optimization ideas (vLLM-informed)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `batch-vllm-scope`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - vLLM advantage = PagedAttention block KV + prefix sharing + iteration-level mixed prefill/decode scheduler + batched GEMM/graph capture/fused ops; not all upstreamable.
+  - Scope general batching plan after ladder/kv_rows: keep upstreamable server scheduler + decode kernels separate from long-term paged-KV/prefix-cache redesign.
+
+  **Refs**
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+
+  </details>
+
+- [ ] **Server scheduler: work-conserving prefill/decode token budget**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `batch-scheduler-token-budget`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Upstreamable server-only direction: chunked prefill, mixed prefill/decode iteration budgets, preemption instead of equal-split stalls; benchmark np16-64 mixed prompt lengths.
+  - Measure after batch-serving-throughput baseline + HIP kv_rows; gate single-stream latency and exactness.
+
+  **Refs**
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+
+  </details>
+
+- [ ] **Batch decode efficiency M=8-64 on HIP (GEMM/fusion/graphs)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `batch-decode-graph-gemm`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Profile batched decode at M=8/16/32/64 on a small model; separate matmul vs attention vs elemwise/launch/CPU gap.
+  - Try tall-skinny GEMM paths, fused elementwise/norm, and HIP graph replay/capture where robust; upstreamable backend/graph work, not a model-specific kernel.
+
+  **Refs**
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+
+  </details>
+
 - [ ] **Engram page-fault diagnostic**
   - **Priority:** `low` · **Area:** `model-experiments` · **ID:** `engram-page-faults`
 
@@ -557,6 +627,34 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   **Refs**
   - `bench/results/GEMMA4-Q4_0-MMQ-UB-2026-12-17.md`
+
+  </details>
+
+- [ ] **Compact unified KV holes when kv_rows is unavailable**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `kvu-dense-compaction`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Dense-mask fallback scans holes left by slot clear/truncate via used_max_p1; compaction on slot release would shrink span.
+  - Lower priority if HIP kv_rows lands; evaluate copy cost against savings.
+
+  **Refs**
+  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
+
+  </details>
+
+- [ ] **Paged KV blocks + prefix sharing (vLLM-inspired scoping)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `batch-paged-kv-prefix`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - PagedAttention-style block allocator + block-level prefix cache; large cross-cutting change across SWA/hybrid/recurrent/MTP/checkpoint/backends.
+  - Scope only after HIP rows + scheduler/kernel ladder; likely not a small upstream patch.
+
+  **Refs**
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
 
   </details>
 
