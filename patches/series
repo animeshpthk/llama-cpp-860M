@@ -6,3 +6,4 @@ hip-gdn-chunk-rdna35.patch
 hip-fa-decode-tile-rdna35.patch
 hip-mmvq-fq-rdna35.patch
 get-rows-raw-idx-k.patch
+hip-fa-sparse-quant-kv.patch

@@ -19,29 +19,38 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 4 | `hip-fa-decode-tile-rdna35` | HIP | **ours**, on top of upstream PR #32741's heuristic | `GGML_CUDA_FA_TILE_DECODE` | `tg128` 18.3→20.3 / 15.8→20.2 / 8.5→18.2 | 12K decode PPL 4.7780→4.7672 | **no PR** (extends #32741) |
 | 5 | `hip-mmvq-fq-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` (0 off default) | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
 | 6 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (0 off default) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
+| 7 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=1` (0 off default) | direct q8_0 K/V in sparse tile: removes 20 conversion calls/token; q8 sparse tile 61.5 µs vs F16 71.4 µs; Qwen 64K **+2.33 %** mean, 16K −1.45 % unresolved; FA 4721/4721 both gates; Gemma 64K guard +0.35 %; **no memory claim** | bit-exact: PPL 7.3911/4.7690 identical both gates; null/Gemma KLD control floor | **no PR yet** (accepted locally iter35; reduced re-gate) |
 
 Patch numbers are the 1-based position in `patches/series` (the authority for
 the list); merged work is not listed here, it lives in `UPSTREAMED.md`. Merged
 upstream and no longer carried: the Vulkan dequant+transpose fast path
 (`51071835c`, #34371), the Vulkan sparse-prefill patch (superseded by
 `0dd4d2268`, #34421), and **PR #32741** (`9eb67f8fe`, sparse tile FA on
-RDNA2/3/4). On 2026-12-19 the series was replayed against upstream master
+RDNA2/3/4). On 2026-12-19 the 6-patch series was replayed against upstream master
 `075e6c75d9` (48 commits after `c000059b`, including #32741 and Glimmer 1.5
 vision/video #35153): all **6** carried patches apply cleanly after updating
 the `fattn.cu` heuristic and `llama-context.cpp` resolution contexts for the
-squashed upstream #32741 changes.
+squashed upstream #32741 changes. iter35 accepted a 7th patch on that base on
+2026-12-21; the next rebuild/tag must include it.
 
-Backend split (active): all 6 carried patches are HIP (entries 1–6). Five are
-device or kernel-shape work; one (entry 3: chunked GDN) is algorithmic.
+Backend split (active): all **7** carried patches are HIP (entries 1–7). Six
+are device or kernel-shape work; one (entry 3: chunked GDN) is algorithmic.
 
-**Dropped/superseded 2026-12-18:** `sparse-prefill` (formerly entry 1) is
-superseded upstream by PR #34421; f0ld closed issue #33836 and dropped the
-carried gist patch. `hip-fa-sparse-quant-kv` (formerly entry 8) caused a Gemma
-HIP q8_0 decode regression; the split-TU fix failed the 128K acceptance bar, so
-the patch was rejected and removed from the series. Tag `igpu-20261217` still
-physically contains both; the next rebuild will not. Evidence:
+**Dropped 2026-12-18, restored 2026-12-21:** `sparse-prefill` (formerly entry
+1) is superseded upstream by PR #34421; f0ld closed issue #33836 and dropped the
+carried gist patch. `hip-fa-sparse-quant-kv` (formerly entry 8) was rejected at
+iter22 because it caused a Gemma HIP q8_0 decode regression (the split-TU fix
+left a dense residual), and was removed from the series. iter35 re-derived it
+as a truly sparse-only TU with predicate parity and the explicit occupancy
+override, verified dense gfx1152 device code/metadata/link layout unchanged
+(28/28 objects identical; baseline `.hip_fatbin` exact prefix), and accepted it
+as series entry 7 on 2026-12-21 under the Path-2 deterministic work-removal
+amendment plus reduced re-gate. Tag `igpu-20261217` still physically contains
+the old rejected patch 8 and the superseded sparse-prefill patch; the next
+rebuild will carry the 7-patch series. Evidence:
 `bench/results/TUNING-VERDICT-iter22-final.md`,
-`https://github.com/ggml-org/llama.cpp/issues/33836`.
+`bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+`bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md` (historical).
 
 ## 1. `hip-iter6-dsv4-hc-post` — ours, existing upstream op
 
@@ -128,6 +137,55 @@ physically contains both; the next rebuild will not. Evidence:
 - **Upstreamability**: generic core op + reused quantized indexer; no upstream
   PR yet (prior-art search found no same-type gather op). Needs a cross-backend
   op story (Vulkan/Metal/SYCL fallback or implementations) before proposing.
+
+## 7. `hip-fa-sparse-quant-kv` — ours, sparse-only q8_0 tile loader
+
+- **Files** (6 files, +339/−3): `ggml/src/ggml-cuda/fattn-common.cuh` (new
+  sparse-only q8_0 loader), `ggml/src/ggml-cuda/template-instances/fattn-tile-sparse-quant.cu`
+  (new appended TU, host launcher, predicate, four sparse q8 instances),
+  `ggml/src/ggml-cuda/fattn-tile.cu`/`.cuh` (gate/eligibility dispatch and
+  `can_use_quant` match), `ggml/cmake/common.cmake` (append the new TU last for
+  HIP + `q8_0-q8_0` with `GGML_CUDA_FA_Q8_0_Q8_0=1`), and
+  `tests/test-backend-ops/attention.cpp` (new `n_kv_max=2051` head256/head128
+  sparse q8 cases and dense/F16 controls).
+- **Mechanism**: sparse decode previously converted the selected q8_0 KV rows
+  to F16 (20 `dequantize_block_q8_0_f16<true,true>` launches/token = 10 QSA
+  layers × K/V) and then ran the F16 sparse tile. The sparse-only q8_0 loader
+  mirrors the F16 sparse row-list/padding semantics (including `oob_check`
+  false/true and float sibling) and reads q8_0 blocks in-tile, removing the
+  row conversion and F16 row-scratch round trip. The predicate matches gate0
+  selection (RDNA3.5, `Q->ne[1] <= 2`, Q8_0/Q8_0, `n_kv >= 8192` fast-convert
+  path, GQA/contiguity/stride checks, no bias/kv_rows/softcap, native RDNA q8
+  config) and falls back on any non-eligible shape. The sparse launcher passes
+  an explicit trailing `launch_fattn` occupancy override using the F16 table
+  occupancy (6 head256 / 8 head128); dense callers pass 0, and each
+  specialization links a single `launch_fattn` capsule. `may_use_sparse` stays
+  F16-only; dense tile/loader code is untouched (28/28 dense gfx1152 device
+  objects ELF/disasm/metadata identical, `.hip_fatbin` baseline exact prefix).
+- **Gate**: `GGML_CUDA_FA_SPARSE_QUANT_KV` — 0 off (default; invalid/unset
+  disables, invalid warns once), 1 on.
+- **Effect**: removes 20 conversion calls/token (`dequantize_block_q8_0_f16<true,true>`
+  absent on gate1 trace16; kernels/token 243,277 → 240,717 over 128 bins); q8
+  sparse tile 1,280 calls, 61.5 µs mean, LDS 13,312, VGPR 144 vs gate0 F16
+  tile 71.4 µs / LDS 21,504. Qwen4 `tg128` 64K: 21.18/21.33 → 21.68/21.82 t/s,
+  paired **+2.33 %** mean; 16K: −1.45 % mean (noisy, unresolved drift band, no
+  speed claim). Gemma E4B q8_0 16K same-binary neutral (−0.11 %); Gemma 64K
+  candidate-gate0 vs baseline guard spot **+0.35 %** mean. No capacity/memory
+  claim.
+- **Numerics**: bit-exact same-binary streaming decode PPL ctx8192 `7.3911 ±
+  0.29910` and ctx12288 `4.7690 ± 0.14651` on both gates; null KLD mean
+  `−0.000009`/max `1e-6`/top-p 100 %; Gemma KLD mean `−0.000000`/max `5.1e-5`/
+  top-p 100 %; full `FLASH_ATTN_EXT --test` 4721/4721 both gates; targeted
+  `n_kv_max=2051` 6/6 both gates.
+- **Acceptance note**: restored iter35 after iter22 rejected the original
+  all-in-one patch; accepted under the owner Path-2 deterministic work-removal
+  amendment and reduced re-gate (dense proof exact). Evidence:
+  `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter35.md`. Not yet in the rebuilt baseline/
+  tag.
+- **Upstreamability**: generic sparse-only loader/TU; no upstream PR yet.
+  Extends upstream #32741's sparse tile to q8_0 KV with the earlier #33682/
+  #31234 direction; ask the #32741 author before proposing.
 
 ## Rules this stack follows
 

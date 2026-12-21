@@ -1,8 +1,69 @@
 # HANDOFF — current state
 
-Updated **2026-12-20** after closing the PMU profiling-gap follow-up pass
-(time-resolved host timeline, spec/concurrent/slot/multimodal accounting,
-64K/128K long context, quantized weight-stream roofs, rootless VK counters).
+Updated **2026-12-21** after closing iter35: corrected q8_0 sparse-KV tile
+accepted as series entry 7 (`hip-fa-sparse-quant-kv.patch`) under Path-2
+deterministic work-removal + reduced re-gate; baseline/build unchanged until
+next rebuild.
+
+## Completed task (2026-12-21) — iter35 ACCEPT, q8_0 sparse KV tile as patch 7
+
+- **Outcome:** iter35 **ACCEPT** for series entry **7**
+  `hip-fa-sparse-quant-kv.patch` (ours; gate `GGML_CUDA_FA_SPARSE_QUANT_KV=1`,
+  default 0). Final diff sha256
+  `452f16bdfd9911a8150525dd8055d060f41a9971359d0e29803b57616871d25c` (6 files,
+  +339/−3); final candidate `libggml-hip.so.1.3.0` sha256
+  `148c6cbff1979ccadca6afb0e127d9e472088c510a1899f05952de20a15f7e16` on base
+  `d830ee1d3`. New sparse-only loader + appended TU
+  `template-instances/fattn-tile-sparse-quant.cu`; predicate matches gate0
+  selection; fast Q8 explicit trailing `launch_fattn` occupancy override (F16
+  table occupancy 6 head256 / 8 head128; dense callers 0; unique capsule
+  proof). Dense gfx1152 device ELFs/disassembly/metadata 28/28 identical,
+  baseline `.hip_fatbin` exact prefix (appended 167,808 B only sparse TU).
+- **Final reduced re-gate (2026-12-21, `iter35f-*`):** streaming decode PPL
+  ctx8192 `7.3911 ± 0.29910`, ctx12288 `4.7690 ± 0.14651` identical both gates;
+  trace16 gate0 243,277 kernels / 5,218.8 ms / median 39.3 ms/bin
+  (`dequantize_block_q8_0_f16<true,true>` 2,560 calls / 140.6 ms) vs gate1
+  240,717 / 5,088.2 / 38.6 ms (conversion absent; q8 sparse tile 1,280 calls,
+  61.5 µs mean, LDS 13,312, VGPR 144, grid `(32,48,2)` vs gate0 F16 tile
+  71.4 µs / LDS 21,504); full `FLASH_ATTN_EXT --test` 4721/4721 both gates;
+  targeted `n_kv_max=2051` 6/6 both (incl. head128 GQA8/GQA12); null KLD mean
+  −0.000009 / max 1e-6 / top-p 100 %; Gemma KLD mean −0.000000 / max 5.1e-5 /
+  top-p 100 %; Qwen 64K 21.18/21.33 vs 21.68/21.82 t/s paired +2.30/+2.36 %
+  mean **+2.33 %**; Qwen 16K −0.60/−2.30 % mean −1.45 % (g0-r2 sd 0.60;
+  unresolved, no speed claim); Gemma 16K same-binary neutral −0.11 %; Gemma
+  64K candidate-gate0 vs baseline guard spot 21.65/21.61 vs 21.73/21.68 t/s
+  paired +0.37/+0.32 % mean **+0.35 %**; invalid-env probes clean. No OOM; no
+  memory/capacity claim.
+- **History/diagnosis:** iter22 rejected old patch for Gemma q8 decode
+  regression; iter35 first candidate +2.5–2.9 % wall failed decode exactness;
+  Stage-3c config parity did not fix and slowed tile 58.5→117.3 µs; root cause
+  gate1 predicate selected TILE at `n_kv` 4352–7936 where gate0 used VEC;
+  Stage-3e predicate + Q8 config revert + occupancy override (after ODR fix)
+  fixed exactness, tile 61.5 µs; 16K wall gain did not survive, 64K did.
+  Old-lib/pre-fix numbers not final evidence.
+- **Waived cells / host note:** dense Gemma 128K baseline/same-binary, 64K
+  same-binary, F16 64K, prefill guards, 8K wall, GTT, reverse ctx12288 waived
+  under owner reduced matrix on dense device/fatbin proof. Guard-spot TuneD
+  daemon was `failed` (OOM-killed 12:41) with `tuned-adm active` DBus error;
+  sticky sysfs matched `gpu-first` (`platform_profile performance`, boost 1,
+  policies max 3.5 GHz, DPM card1 performance); post check daemon active again
+  (not by tester). Recorded caveat only.
+- **Owner amendment:** `TUNING-ROLES.md` records Path-2 deterministic
+  work-removal (bit-exact/same-binary quality, strict trace/static removal,
+  drift-aware ±3 % unresolved non-regression band, cumulative e2e deferred) and
+  sparse-only reduced-re-gate precedent (exact dense device proof required;
+  waived cells listed; invalid if dense device/linkage/dispatch changes).
+- **State/artifacts:** result
+  `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`; plan/evidence/
+  verdict `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter35.md`; raw
+  `$BENCH_ROOT/results/runs/iter35f-*`, `iter35-*`; old iter14 result marked
+  historical. Orchestrator adds patch file/manifest/series line and removes
+  checklist `iter14-gemma-recovery-plan`. **Not pushed/tagged**; baseline
+  `d830ee1d3` / build13526 / 6 patches and `igpu` branch/tag `igpu-20261217`
+  unchanged until next rebuild; no active GPU job; harness repo HEAD
+  `0486a007a2eb` and prior PMU/profiling state remain; next queued high
+  `muse-adaptive-draft-length` (iter34 plan/worktree/state prepared, paused).
+  Docs: `STACK.md`, `RELEASE-igpu.md`, `BENCHMARKS.md`, `README.md`, `HISTORY.md`.
 
 ## Completed follow-up (2026-12-20) — profiling gaps closed
 
@@ -137,15 +198,19 @@ Updated **2026-12-20** after closing the PMU profiling-gap follow-up pass
 
 - **Repo:** local `main` includes PMU harness commit `c45dccc75`, PMU ceiling
   commit `fd5723b0e`, pure-read/write ceiling `77ef5804c`, profiling-gaps
-  closeout `55607e897`, and this checklist/handoff sync; **not pushed** (no
-  stale untracked files). Earlier local commits: host-stage profiling,
-  info-sweep doc/checklist, task-state. Local `upstream/master` was fetched to
-  **`cd2112da8`** (2026-12-20); baseline worktree remains `d830ee1d3`
-  (upstream `075e6c75d9` + 6 patches) — no rebase yet.
+  closeout `55607e897`, harness HEAD `0486a007a2eb` (prior PMU/profiling state
+  remains), and the iter35 closeout docs (patch 7 + manifest/series and commit
+  handled in the same closeout after scribe); **not pushed** (no stale untracked
+  files). Earlier local commits: host-stage profiling, info-sweep doc/checklist,
+  task-state. Local `upstream/master` was fetched to **`cd2112da8`**
+  (2026-12-20); baseline worktree remains `d830ee1d3` (upstream `075e6c75d9` +
+  6 patches; accepted patch 7 pending next rebuild) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
-  (9 series commits). Build canonical dual succeeded in steambox with
+  (9 series commits). Accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) is
+  pending the next rebuild/tag; build13526 below remains the 6-patch build.
+  Build canonical dual succeeded in steambox with
   `SKIP_DEVICE_CHECK=1`, `JOBS=nproc` into this repo's
   `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin`:
   - version `1.2.0-dev (build 13526, commit d830ee1d3)`; includes upstream
@@ -557,14 +622,17 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** none. PMU DRAM byte profile completed 2026-12-20
+- **Active/ongoing:** none. iter35 completed 2026-12-21: `hip-fa-sparse-quant-kv`
+  accepted as series entry 7 under Path-2 deterministic work-removal + reduced
+  re-gate; checklist item `iter14-gemma-recovery-plan` removed by orchestrator
+  sync (result `FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`); no GPU job active.
+  Prior PMU DRAM byte profile completed 2026-12-20
   (`PMU-DRAM-PROFILE-2026-12-20.md`); checklist item `pmu-dram-byte-profile`
-  removed; no GPU job active.
-- **Next queued high:** `iter14-gemma-recovery-plan` (focused plan to restore
-  iter14 A1 sparse q8_0 KV tile without Gemma 128K regression; stacks with
-  current `_fq` + `GET_ROWS_RAW` decode and optional unmeasured A2 threshold).
-  `muse-adaptive-draft-length` is paused in high backlog with iter34 plan/
-  worktree/state prepared; choose between these two next, no GPU job started.
+  removed.
+- **Next queued high:** `muse-adaptive-draft-length` (paused; iter34 plan/
+  worktree/state prepared, no GPU job started). Baseline `d830ee1d3` /
+  build13526 remains 6 patches until the next rebuild; accepted patch 7
+  (`hip-fa-sparse-quant-kv.patch`) must be included in that rebuild/tag.
 - **Backlog high (paused, prepared):** `muse-adaptive-draft-length` was active
   during 2026-12-20; iter34 plan written
   (`TUNING-PLAN-iter34.md`: default-off generic per-position acceptance-EMA
@@ -601,11 +669,10 @@ a llama-swap-routed catalogue:
   after implementing/validating the host-stage method and first Qwen4 PLE d0
   diagnostic; `q4-mulmat-ubatch` removed after Stage-0b reject/no-patch;
   `muse-profile-dflash` completed with **no patch**.
-- **Next queued high:** `iter14-gemma-recovery-plan` (focused plan to restore
-  iter14 A1 sparse q8_0 KV tile without Gemma 128K regression; stacks with
-  current `_fq` + `GET_ROWS_RAW` decode and optional unmeasured A2 threshold).
-  No active/ongoing item; muse iter34 plan is prepared but paused in backlog
-  high. No GPU job active.
+- **Next queued high:** `muse-adaptive-draft-length` (iter34 plan/worktree/
+  state prepared, paused in backlog high; no active/ongoing checklist item and
+  no GPU job active). `iter14-gemma-recovery-plan` was closed/accepted 2026-12-21
+  as series entry 7 and is pending next rebuild/tag.
 - **Backlog high:** none otherwise.
 - **Backlog medium:** `muse-dflash-depth-paired` (paired no-draft/DFlash
   deep16K/32K/64K/128K curve; shallow2–2.3× vs unpaired64K ~1.1–1.2×),
@@ -814,6 +881,29 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
+**Latest (2026-12-21):** iter35 closed **ACCEPT** — corrected q8_0 sparse-KV
+tile accepted as series entry 7 (`hip-fa-sparse-quant-kv.patch`, gate
+`GGML_CUDA_FA_SPARSE_QUANT_KV=1` default 0; diff sha `452f16bd...`; final
+candidate lib sha `148c6cb...` on base `d830ee1d3`; result
+`bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`). Final reduced
+re-gate: streaming PPL ctx8192 `7.3911 ± 0.29910` / ctx12288 `4.7690 ±
+0.14651` identical both gates; trace16 removes 20 `dequantize_block_q8_0_f16`
+calls/token (gate0 243,277 kernels / 5,218.8 ms vs gate1 240,717 / 5,088.2;
+q8 sparse tile 1,280 calls, 61.5 µs, LDS 13,312, VGPR 144 vs gate0 F16 71.4 µs);
+FA test 4721/4721 both gates; targeted `n_kv_max=2051` 6/6 both; null/Gemma
+KLD at control floor; Qwen 64K paired **+2.33 %**, 16K −1.45 % unresolved (no
+speed claim); Gemma 16K −0.11 % neutral; Gemma 64K baseline guard +0.35 %.
+Waived dense 128K/64K same-binary/F16/prefill/8K/GTT cells on exact 28/28 dense
+device proof + `.hip_fatbin` prefix. Guard-spot TuneD daemon was OOM-failed
+(sticky sysfs matched `gpu-first`; recorded caveat). Path-2 work-removal
+amendment + sparse-only reduced-re-gate precedent recorded in `TUNING-ROLES.md`.
+**Not pushed/tagged**; orchestrator adds patch7 file/manifest/series and
+removes checklist `iter14-gemma-recovery-plan`; baseline build13526 /
+`d830ee1d3` / 6 patches unchanged until next rebuild/tag (must include patch7);
+harness HEAD `0486a007a` and prior PMU/profiling state remain; no active GPU
+job; next queued high `muse-adaptive-draft-length` (iter34 plan/worktree/state
+prepared, paused).
+
 0. **Profiling-gaps follow-up DONE 2026-12-20** (`PROFILING-GAPS-2026-12-20.md`;
    harness/docs commit at this closeout): time-resolved host PMU busy/gap split
    (Qwen gap 16.2 % time/10.5 % bytes, Gemma 9.8 %/7.6 %), server PMU spec/
@@ -824,8 +914,10 @@ a llama-swap-routed catalogue:
    roofs ~99–102 GB/s, rootless VK perf-query microbench validated (VRAM read
    exact, graphics counters exact; write 1.5× needs calibration; standalone
    only). 384K/long prefill/repeated media/HIP per-kernel remain unmeasured.
-   No active GPU job; next high `iter14-gemma-recovery-plan`, muse iter34
-   prepared. Direction readout: Gemma long-context KV/attention (32 %→45.6 %
+   No active GPU job; `iter14-gemma-recovery-plan` completed/accepted iter35
+   2026-12-21 (patch 7 pending rebuild); next queued high
+   `muse-adaptive-draft-length` (iter34 prepared). Direction readout: Gemma
+   long-context KV/attention (32 %→45.6 %
    bytes 64K→128K) raises `iter14-gemma-recovery-plan`; Muse DFlash shallow
    2–2.3× vs unpaired deep64K ~1.1–1.2× (acceptance12.15 %, draft10.9 % wall)
    bounds adaptive-width upside → run `muse-dflash-depth-paired` first; Qwen
@@ -866,7 +958,9 @@ a llama-swap-routed catalogue:
    depth fill 704–7143 GB; whole-process/timed 2.1–11.0×). Checklist item removed.
    `muse-adaptive-draft-length`
    paused to backlog high with iter34 plan/worktree/prepared state intact;
-   next queued high `iter14-gemma-recovery-plan`. No active GPU job. Rebased
+   next queued high `iter14-gemma-recovery-plan` (completed/accepted iter35
+   2026-12-21 as patch 7; next queued high now `muse-adaptive-draft-length`).
+   No active GPU job. Rebased
    source `igpu-build` HEAD `d830ee1d3` (upstream `075e6c75d9` + 6 patches),
    build13526 in `build-igpu/bin`; FLASH_ATTN_EXT 4715/4715 off+gates; Gemma
    q8_0 KLD control and gates-off-vs-on at floor (mean -0.000000, max
@@ -986,10 +1080,12 @@ a llama-swap-routed catalogue:
    mmproj+MTP fit auto np4 picks78848 headroom289MiB; use larger target/verify
    sysfs. Qwen/Gemma model refs see docs under `bench/results/`.
 10. **Release/upstream:** `next-igpu-release` still open; published tag stale
-   9-patch `igpu-20261217`; PR #34900 open (no mutations without owner);
-   Cascade-3 waiting for official GGUF; Mistral5 dropped. Docs via
-   `check_docs.py` and gated `commit` (no upstream PR/issue numbers in commit
-   messages); commit/push changes before compaction end.
+   9-patch `igpu-20261217`; accepted iter35 patch 7 (`hip-fa-sparse-quant-kv.patch`)
+   on baseline `d830ee1d3` is pending the next rebuild/tag and refreshed suite
+   (baseline build13526 remains 6 patches until then); PR #34900 open (no
+   mutations without owner); Cascade-3 waiting for official GGUF; Mistral5
+   dropped. Docs via `check_docs.py` and gated `commit` (no upstream PR/issue
+   numbers in commit messages); commit/push changes before compaction end.
 11. **Key artifacts:** `bench/results/DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
    `bench/results/PLE-ADVISE-iter32-2026-12-20.md`,
    `bench/results/HOST-STAGE-PROFILE-2026-12-20.md`,
@@ -1012,7 +1108,7 @@ a llama-swap-routed catalogue:
 
 | tree | role |
 |---|---|
-| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `075e6c75d9` + **6 patches** + CI workflow (9 series commits), branch `igpu-next` HEAD `d830ee1d3`, build13526; dual Vulkan+HIP gfx1152; includes merged #32741 and #35153 |
+| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `075e6c75d9` + **6 patches** + CI workflow (9 series commits), branch `igpu-next` HEAD `d830ee1d3`, build13526; dual Vulkan+HIP gfx1152; includes merged #32741 and #35153; iter35 accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) pending next rebuild/tag |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference: clean detached `98c03e148c`, dual build 2026-12-16 |
 | `$BENCH_SRC/llama-fork-dual` | prior `tools/kld-stream` worktree at `fca76e14b`; not the new baseline |
 | `$BENCH_SRC/llama-igpu` | old release worktree at `igpu-20261217` (`3bbb570ad9`, 9 patches); do not use for new measurements |

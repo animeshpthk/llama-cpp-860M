@@ -3343,3 +3343,86 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `mclk` 800–1000 MHz / `fclk` 1400–1600 MHz while `sclk` 600 MHz idle; host
   servers/GPU were idle; no model/source patch; baseline `d830ee1d3` unchanged.
   Updated `bench/README.md`, `bench/docs/METHOD.md`, `bench/docs/PROFILING.md`.
+
+## 2026-12-21 — iter35 closed: q8_0 sparse KV tile accepted as patch 7 (Path-2 work-removal + reduced re-gate)
+
+- **Outcome:** iter35 **ACCEPT** for series entry **7**
+  `hip-fa-sparse-quant-kv.patch` (ours) under the owner-approved Path-2
+  deterministic work-removal amendment and reduced re-gate. Final diff sha256
+  `452f16bdfd9911a8150525dd8055d060f41a9971359d0e29803b57616871d25c`
+  (6 files, +339/−3); final candidate `libggml-hip.so.1.3.0` sha256
+  `148c6cbff1979ccadca6afb0e127d9e472088c510a1899f05952de20a15f7e16` on base
+  `d830ee1d3`. Gate `GGML_CUDA_FA_SPARSE_QUANT_KV=1` default 0. Not pushed/
+  tagged; baseline `build-igpu` build13526 and `igpu` branch remain the prior
+  6-patch state until the next rebuild/tag. Result doc:
+  `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`.
+- **Change:** sparse-only q8_0/q8_0 RDNA3.5 decode reads q8_0 K/V directly in
+  the sparse tile via `template-instances/fattn-tile-sparse-quant.cu` (separate
+  top-level TU appended last for HIP+q8_0-q8_0, host launcher, predicate, four
+  sparse instances), a new sparse-only loader in `fattn-common.cuh` mirroring
+  F16 sparse padding/index semantics (`oob_check` false/true + float sibling),
+  gate/eligibility dispatch in `fattn-tile.cu`/`.cuh` with `can_use_quant`
+  allocation skip, and `attention.cpp` `n_kv_max=2051` cases (head256/head128,
+  GQA8/GQA12, second capacity, `nb=4` dense twin, F16 control). Predicate
+  matches gate0 selection (RDNA3.5, `Q->ne[1] <= 2`, Q8_0/Q8_0, no bias/kv_rows/
+  softcap, `n_kv >= 8192` fast-convert, config/stride/GQA checks). Fast Q8
+  config uses explicit trailing `launch_fattn` occupancy override (F16 table
+  occupancy 6 head256 / 8 head128); dense callers pass 0; ODR fixed so each
+  specialization has one linked capsule. Dense gfx1152 device
+  ELFs/disassembly/metadata/symbols 28/28 identical, `fattn.cu.o` device code
+  identical, baseline `.hip_fatbin` exact prefix (new bytes only appended sparse
+  TU, 167,808 B).
+- **History/diagnosis:** iter22 rejected the original patch for a Gemma HIP
+  q8_0 dense decode regression (64K/128K) because q8 `may_use_sparse` was
+  instantiated in dense head-size TUs. Iter35's first candidate showed
+  +2.5–2.9 % Qwen wall but failed decode exactness; Stage-3c config parity did
+  not fix it and slowed the tile ~58.5 → ~117.3 µs. Root cause: gate1 predicate
+  selected TILE at `n_kv` 4352–7936 where gate0 used VEC. Stage-3e fixed the
+  predicate, reverted the Q8 config, and added the explicit occupancy override
+  after the ODR fix; exactness matched and the sparse tile returned to 61.5 µs.
+  The 16K wall gain did not survive re-measurement (unresolved); 64K did.
+  Pre-fix/old-library numbers are not final evidence.
+- **Final reduced re-gate (2026-12-21, owner-approved):** streaming decode PPL
+  ctx8192 `7.3911 ± 0.29910` both gates; ctx12288 `4.7690 ± 0.14651` both
+  gates (identical at 4 dp); trace16 gate0 243,277 kernels / 5,218.8 ms /
+  median 39.3 ms/bin with `dequantize_block_q8_0_f16<true,true>` 2,560 calls /
+  140.6 ms total, F16 sparse tile 71.4 µs / LDS 21,504; gate1 240,717 kernels
+  / 5,088.2 ms / median 38.6 ms/bin, conversion absent, q8 sparse tile 1,280
+  calls / 61.5 µs mean / LDS 13,312 / VGPR 144 / grid `(32,48,2)`; no
+  `stream_k_fixup`; full `FLASH_ATTN_EXT --test` 4721/4721 both gates;
+  targeted `n_kv_max=2051` 6/6 both gates; null KLD mean −0.000009 / max 1e-6 /
+  top-p 100 %; Gemma KLD mean −0.000000 / max 5.1e-5 / top-p 100 %; Qwen 64K
+  gate0 21.18/21.33 vs gate1 21.68/21.82 t/s (paired +2.30/+2.36 %, mean
+  **+2.33 %**); Qwen 16K gate0 23.26/22.63 vs gate1 23.12/22.11 t/s (paired
+  −0.60/−2.30 %, mean **−1.45 %**, unresolved/no speed claim, g0-r2 sd 0.60);
+  Gemma 16K same-binary neutral −0.11 %; Gemma 64K candidate-gate0 vs baseline
+  guard spot 21.65/21.61 vs 21.73/21.68 t/s (paired +0.37/+0.32 %, mean
+  **+0.35 %**); invalid-env probes clean (unset/0 no warning; 2/garbage warn
+  once + disable). No OOM/service kills; no capacity/memory claim.
+- **Waived cells:** long dense Gemma 128K baseline/same-binary, Gemma 64K
+  same-binary, Gemma F16 64K, Qwen/Gemma `pp2048` prefill guards, Qwen 8K wall,
+  GTT, reverse ctx12288 pair — waived under the reduced matrix with the dense
+  device/fatbin proof. Guard-spot note: TuneD daemon was `failed` (OOM-killed
+  12:41 IST) before the 15:34–15:48 Gemma 64K pair and `tuned-adm active`
+  reported DBus failure; sticky sysfs matched `gpu-first` (`platform_profile
+  performance`, boost 1, policies max 3.5 GHz, DPM card1 `performance`), post
+  check found daemon active again (not by tester); measurement accepted with
+  that note, no profile change.
+- **Contract/doc updates:** `TUNING-ROLES.md` records the owner Path-2
+  deterministic work-removal amendment (bit-exact/same-binary quality, strict
+  trace/static work removal, drift-aware wall non-regression band ±3 % with
+  cumulative e2e deferred) and the sparse-only reduced-re-gate precedent
+  (exact dense device proof required; waived cells listed; invalid if dense
+  device/linkage/dispatch changes). `STACK.md`, `RELEASE-igpu.md`,
+  `BENCHMARKS.md`, `README.md`, `HANDOFF.md` updated; old
+  `FA-SPARSE-QUANT-KV-2026-12-14.md` marked historical. Orchestrator adds
+  patch file, manifest row, `patches/series` line and removes checklist
+  `iter14-gemma-recovery-plan`.
+- **State:** no active GPU job; harness repo HEAD `0486a007a2eb` and prior PMU/
+  profiling state remain; baseline `d830ee1d3` / build13526 / 6 patches
+  unchanged until next rebuild; next queued high `muse-adaptive-draft-length`
+  (iter34 plan/worktree/state prepared, paused). No push/tag/PR.
+- **Artifacts:** `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter35.md`, raw runs
+  `$BENCH_ROOT/results/runs/iter35f-*` and `iter35-*`, scratch logs
+  `/tmp/opencode/iter35-tester/`, proof `/tmp/opencode/iter35e-proof/`.

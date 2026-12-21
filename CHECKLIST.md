@@ -258,33 +258,13 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Plan restoring iter14 sparse-KV tile without Gemma regression**
-  - **Priority:** `high` · **Area:** `qwen4-decode` · **ID:** `iter14-gemma-recovery-plan`
-
-  <details><summary>3 notes · 6 refs</summary>
-
-  **Notes**
-  - Focused plan to bring back iter14 A1 (read q8_0 K/V directly in sparse tile): bit-exact, removes 20 conversions/token, +1.1-1.4% @16K/64K and +1.9-2.5% @8K on top of `_fq`; dropped at iter22 for Gemma 128K q8_0 decode regression (split-TU fix rejected).
-  - Plan must diagnose the Gemma regression (codegen/split-TU vs shared-path fix, no shape hardcoding), then re-measure cumulative decode stack (`_fq` + GET_ROWS_RAW + A1, optional unmeasured A2 threshold) with Gemma 128K guard and KLD/PPL floor.
-  - PMU depth data raises depth payoff: Gemma KV+attention is 32% of read bytes at 64K and 45.6% at 128K (3.211→4.024 GB/tok net, 16.17±0.15 t/s at128K); 64K/128K guards mandatory; Qwen sparse bytes stay flat (+1.2% 16K→64K).
-
-  **Refs**
-  - `bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md`
-  - `bench/results/TUNING-PLAN-iter14.md`
-  - `bench/results/TUNING-EVIDENCE-iter14.md`
-  - `bench/results/TUNING-EVIDENCE-iter22.md`
-  - `bench/results/TUNING-VERDICT-iter22-final.md`
-  - `bench/results/PROFILING-GAPS-2026-12-20.md`
-
-  </details>
-
 - [ ] **Gate-on KLD table for current 6-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`
 
   <details><summary>1 note · 1 ref</summary>
 
   **Notes**
-  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed.
+  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Now for the 7-patch series (includes iter35 sparse q8 tile env GGML_CUDA_FA_SPARSE_QUANT_KV=1).
 
   **Refs**
   - `bench/docs/METHOD.md`
@@ -294,14 +274,16 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Next igpu release rebuild/tag**
   - **Priority:** `medium` · **Area:** `release` · **ID:** `next-igpu-release`
 
-  <details><summary>1 note · 2 refs</summary>
+  <details><summary>2 notes · 3 refs</summary>
 
   **Notes**
-  - Rebuild/tag from rebased d830ee1d3 baseline; refresh BENCHMARKS/README tables and charts with shipped gates.
+  - iter35 accepted patch #7 hip-fa-sparse-quant-kv.patch on base d830ee1d3 (6→7 patches); baseline build13526/igpu branch still 6 patches until rebuild. Rebuild/tag from d830ee1d3 with patch 7, refresh BENCHMARKS/README tables and charts with shipped gates; reduced re-gate caveats: Qwen 64K +2.33 %, 16K unresolved, 64K Gemma guard spot +0.35 %, dense device ELFs 28/28 identical, streaming PPL exactness ctx8192 7.3911 / ctx12288 4.7690 both gates.
+  - Run full release suite on tagged build (full matrix on final 7-patch lib) before publishing headline numbers.
 
   **Refs**
   - `bench/docs/RELEASE-igpu.md`
   - `bench/HANDOFF.md`
+  - `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`
 
   </details>
 

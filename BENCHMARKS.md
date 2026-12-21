@@ -4,9 +4,14 @@ Numbers that this fork actually stands behind. Every row names the command that
 produced it, the config it was measured under, and the binary's commit. If a
 number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
-**Last updated: 2026-12-17** (overnight rebased 9-patch matrix
-`ovn-20261216-{qwen,gemma}` on upstream `98c03e148c`; prior 2026-12-15
-`cfg1215r5` / A1b rows retained below for the older `330962f16d` base).
+**Last updated: 2026-12-21** — added the accepted patch 7 (iter35) reduced
+re-gate note below; **the published matrix tables in this file remain the prior
+`igpu-20261217` tag record** (overnight rebased 9-patch matrix
+`ovn-20261216-{qwen,gemma}` on upstream `98c03e148c`, measured 2026-12-17;
+prior 2026-12-15 `cfg1215r5` / A1b rows retained below for the older
+`330962f16d` base). Patch 7 is accepted locally on the current baseline base
+`d830ee1d3` but is **not release-tagged or pushed**; a refreshed suite on the
+next rebuild is still required before these published tables are replaced.
 
 ## Host and shape
 
@@ -32,7 +37,7 @@ deviation stored in `summary.tsv`, `n = 5`). It covers rep-to-rep variance insid
 one run, not drift between runs; the alternating order cancels the latter. The
 charts below show the same 95 % CI as error bars.
 
-## Rebased 9-patch vs upstream master, 2026-12-17
+## Prior published tag `igpu-20261217` — rebased 9-patch vs upstream master, 2026-12-17
 
 Both builds dual-backend (Vulkan + HIP), same upstream base `98c03e148c`:
 
@@ -205,6 +210,39 @@ Fixed: `-p 2048 -n 0 -d DEPTH -r 5 -fa on -ngl 999 -t 7 -lm mmap -lzm on
 `-r 5` matters: with `-r 3` the median is the 2nd sample and lands in the clock
 ramp. The same 16K row read 283.7 ±19.0 at `-r 3` and 298.7 ±0.7 at `-r 5`.
 
+## Accepted patch 7 — iter35 sparse q8_0 KV tile (reduced re-gate, 2026-12-21; not yet release-tagged)
+
+Series entry 7 (`hip-fa-sparse-quant-kv.patch`) reads q8_0 K/V directly in the
+RDNA3.5 sparse decode tile via a separate appended TU and gate
+`GGML_CUDA_FA_SPARSE_QUANT_KV=1` (default off). It supersedes the rejected
+iter22 version that the prior `igpu-20261217` tag still contains. Final diff
+sha256 `452f16bd...`, candidate `libggml-hip.so.1.3.0` sha256 `148c6cb...` on
+base `d830ee1d3`; accepted locally under the owner Path-2 deterministic
+work-removal amendment and reduced re-gate (dense gfx1152 device
+ELFs/disassembly/metadata 28/28 identical; baseline `.hip_fatbin` exact prefix).
+**Not pushed/tagged; the 6-patch baseline build13526 and `igpu-20261217` tables
+above remain current until the next rebuild and refreshed suite.** Evidence:
+`bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+`bench/results/TUNING-EVIDENCE-iter35.md`; raw runs
+`$BENCH_ROOT/results/runs/iter35f-*`.
+
+| measured check | result |
+|---|---|
+| streaming decode PPL ctx8192 / ctx12288, gate0 vs gate1 | `7.3911 ± 0.29910` / `4.7690 ± 0.14651` identical at 4 dp both gates |
+| null KLD `-c 512 --chunks 4` both gates | mean `−0.000009`, max `1e-6`, top-p `100 %` |
+| Gemma E4B KLD both gates | mean `−0.000000`, max `5.1e-5`, top-p `100 %` |
+| `FLASH_ATTN_EXT --test` both gates | **4721/4721**; targeted `n_kv_max=2051` **6/6** (incl. head128 GQA8/GQA12) |
+| trace16 Qwen `tg128` 16K, gate0 → gate1 | 243,277 → 240,717 kernels; median 39.3 → 38.6 ms/bin; `dequantize_block_q8_0_f16<true,true>` 2,560 calls/140.6 ms → absent; q8 sparse tile 1,280 calls, **61.5 µs** mean, LDS 13,312, VGPR 144, grid `(32,48,2)` vs gate0 F16 tile 71.4 µs/LDS 21,504 |
+| Qwen4 `tg128` 64K, gate0 21.18/21.33 vs gate1 21.68/21.82 t/s | paired **+2.30 %/+2.36 %**, mean **+2.33 %** |
+| Qwen4 `tg128` 16K, gate0 23.26/22.63 vs gate1 23.12/22.11 t/s | paired −0.60 %/−2.30 %, mean **−1.45 %** = unresolved drift (noisy g0-r2 sd 0.60); **no speed claim** |
+| Gemma E4B q8_0 16K same-binary | neutral **−0.11 %** mean |
+| Gemma E4B q8_0 64K guard spot, candidate gate0 21.65/21.61 vs baseline 21.73/21.68 t/s | paired **+0.37 %/+0.32 %**, mean **+0.35 %** |
+
+No OOM; no capacity/memory claim. Reduced-matrix waived cells (full dense Gemma
+128K/same-binary 64K, F16 64K, prefill guards, 8K wall, GTT, reverse ctx12288)
+rest on the dense device/fatbin proof above; see the result doc for the full
+waiver list and the guard-spot TuneD-daemon note.
+
 ## History
 
 | date | tag | base | shape | HIP 64K | Vulkan 64K | config |
@@ -233,9 +271,11 @@ release history, not as a reference point.
   `_fq`, A1 and the FA/GDN patches are HIP-only).
 - **Decode is measured with the shipped gates on** (`_fq=2` +
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5`/`igpu-20261217` rows;
-  the sparse-quant gate was dropped on 2026-12-18, so future suite refreshes
-  enable `_fq=2` + A1b `LLAMA_IDX_K_RAW=1` only): HIP leads Vulkan at every
-  depth (+5.1 / +7.1 / +4.4 / +3.2 %).
+  that gate belonged to the old patch 8, rejected 2026-12-18 and dropped;
+  patch 7 restores a corrected sparse-quant gate accepted locally 2026-12-21,
+  so the next refresh after rebuild enables `_fq=2`, A1b
+  `LLAMA_IDX_K_RAW=1` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1`): the prior-tag rows
+  above show HIP leads Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
 - **128K decode** (new row, `-r 5`): shipped-gate HIP 17.96 t/s vs upstream HIP
   12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %). The 64K→128K drop is 12.3 %
   on ours HIP (20.49→17.96) and 20.7 % on upstream HIP (15.62→12.39).

@@ -1,5 +1,14 @@
 # q8_0 K/V read in the sparse tile (A1) — verdict
 
+> **Historical note (2026-12-21):** this is the iter14 record and is superseded
+> by `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`. Its "Accepted as
+> series entry 8" disposition was later reversed: the original all-in-one patch
+> was rejected at iter22 for the Gemma HIP q8_0 dense-decode regression. The
+> corrected sparse-only implementation (separate appended TU, predicate parity,
+> Q8 config revert, explicit occupancy override) was accepted on 2026-12-21 in
+> iter35 as series entry 7. The measurements below are retained unedited as
+> the iter14 historical evidence and are not the current final evidence.
+
 **Question.** Decode at `n_kv >= 8192` runs `dequantize_block_q8_0_f16` on the
 selected KV rows before the sparse tile reads them (20 calls/token). Does reading
 the q8_0 blocks in the tile itself pay, and does it free memory?

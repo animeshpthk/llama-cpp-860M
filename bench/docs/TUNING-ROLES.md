@@ -175,6 +175,61 @@ The A1b/iter16 precedent (16K weaker pairing accepted on control-floor KLD +
 identical PPL, trace-proven removed bytes/work, prefill no loss; see
 `bench/results/TUNING-EVIDENCE-iter16.md`) now also fits path 2.
 
+### 4. Deterministic work-removal (Path-2 amendment, owner 2026-12-20; iter35 precedent)
+
+On this shared 65 W APU, sub-0.5 % per-patch wall-clock proof is not achievable
+(iter35 Stage-1 observed +4.3 % monotonic drift at 64K). A patch may be
+accepted on deterministic work removal when the plan pre-registers and the
+evidence verifies all of:
+
+1. **Quality unchanged:** bit-exact or same-binary control-floor quality at a
+   shape that actually exercises the changed path; any digit/logit drift
+   rejects. (`ppl --ub 1` or the plan's exactness check; KLD floor where
+   applicable.)
+2. **Strict deterministic work removal:** trace and/or static proof that the
+   changed path removes real work — fewer launches/kernels, fewer bytes or
+   instructions, or a shorter critical path — and that any added work (for
+   example in-tile dequantisation) is strictly less than the removed work.
+   Per-token counts and mechanism are accounted.
+3. **Wall-clock non-regression (drift-aware):** same-session
+   order-balanced/interleaved blocks; use the **bracketed block mean** as the
+   only wall-clock statistic. A block mean **< −3.0 %** is a gross regression
+   and rejects. **−3.0 % ≤ mean ≤ +3.0 %** is unresolved drift: it cannot
+   reject, and is not acceptance evidence by itself. There is no per-patch
+   ≥0.5 % paired-mean requirement. Optional sysfs/clock diagnostics and
+   preconditioning are diagnostics, not gates. Positive gains above noise are
+   recorded as observed (iter35 Qwen 64K +2.33 %), not assumed additive.
+4. **Guards, generic code, off path, stack:** the same gross-regression rule
+   (>−3.0 % block mean) applies to guards; no model/layer/expert/shape
+   hardcoding; unset/off path identical to baseline; measured incrementally on
+   the current cumulative stack; no capacity/memory claim unless measured.
+5. **Cumulative e2e confirmation is deferred** until accumulated exact work
+   removals exceed this APU's noise floor; a single small or unresolved
+   wall-clock point is not a rejection basis and not a speed claim.
+
+A plan using this path must state the deterministic work-removal proof, the
+exactness shape, the drift-aware wall rule and the deferred cumulative
+confirmation before implementation.
+
+**Owner-approved reduced re-gate precedent (iter35, 2026-12-21).** For a
+sparse-only change with exact dense-device proof — every dense gfx1152 device
+ELF/disassembly/metadata/symbol identical (28/28 objects), `fattn.cu.o` device
+code identical, and baseline `.hip_fatbin` an exact byte prefix with appended
+bytes only from the new sparse TU — the owner may approve a reduced re-gate
+matrix instead of a full fresh release matrix. A reduced re-gate still must
+execute and pass: path-exercising same-binary exactness at ≥2 shapes/gates
+(streaming decode PPL at the shapes that exercise the changed path), mechanism
+trace16 at both gates, full op correctness tests at both gates plus targeted
+new cases, null and relevant model KLD controls at both gates, the target
+wall-clock bracket at its headline depth(s), invalid-env probes, and a dense
+guard spot. Every waived cell (for example long dense 128K/same-binary, dense
+F16, prefill guards, GTT) must be listed in the plan/evidence with the dense
+device/fatbin proof as the reason. The waiver is invalid if any dense device
+code, metadata, linkage layout, or gate0 dispatch changes, and it creates no
+capacity claim. Any post-review one-line/no-op or scratch-path note from the
+reviewer must be either resolved or recorded; no old-library/pre-fix numbers
+may be treated as final evidence.
+
 These are **paths with conditions**, not a lower quality bar: every condition
 must be listed before the measurement and verified in the evidence.
 

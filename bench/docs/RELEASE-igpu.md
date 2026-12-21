@@ -1,8 +1,14 @@
 # igpu — rolling autobuild branch
 
-Status: **live, updated 2026-12-17 (`igpu-20261217`, base `98c03e148c`).** `igpu` is not a frozen branch. It is rebuilt from
-**upstream master + `patches/series`** whenever upstream moves, and every build
-is tagged. Anything that needs a stable base pins the **tag**, never the branch.
+Status: **live**; last published tag **`igpu-20261217`** (base `98c03e148c`,
+prior 9-patch record, 2026-12-17). The accepted local series after iter35
+closeout is **7 patches** on the current baseline line (`d830ee1d3` =
+upstream `075e6c75d9` + 6 carried patches, plus the accepted patch 7 on
+2026-12-21); the next rebuild/release must include all 7 patches and refresh
+the matrix. **No push or tag since 2026-12-17.** `igpu` is not a frozen branch.
+It is rebuilt from **upstream master + `patches/series`** whenever upstream
+moves, and every build is tagged. Anything that needs a stable base pins the
+**tag**, never the branch.
 
 ## Model
 
@@ -20,20 +26,26 @@ The patch series (`patches/series` is the authoritative list, mirrored by
 1. `hip-iter6-dsv4-hc-post.patch` — one thread per (i0, token)
 2. `hip-iter7-gdn-nofuse.patch` — no GDN prologue fusion for multi-token
    non-replay HIP launches
-3. `hip-sparse-tile-rdna.patch` — PR #32741, sparse tile FA on RDNA2/3/4 plus the
-   masking-kernel rewrite (exact: 4K KLD max 4e-6, 8K PPL identical to dense)
-4. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
+3. `hip-gdn-chunk-rdna35.patch` — chunked GDN prefill for RDNA3.5 (op 3.3x,
    pp2048 +4.8 % at 16K, +4.0 % at 64K, KLD at floor)
-5. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
-6. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
-7. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
+4. `hip-fa-decode-tile-rdna35.patch` — the decode tile at GQA 8 on RDNA3.5
+5. `hip-mmvq-fq-rdna35.patch` — `_fq`, fused activation quantize in the matvec
+6. `get-rows-raw-idx-k.patch` — generic `GET_ROWS_RAW` + QSA pooled K gather
+7. `hip-fa-sparse-quant-kv.patch` — direct q8_0 K/V read in the RDNA3.5 sparse
+   tile (`GGML_CUDA_FA_SPARSE_QUANT_KV=1`, default off; accepted iter35
+   2026-12-21 on base `d830ee1d3`, pending next rebuild/tag; bit-exact PPL,
+   20 conversion calls/token removed, Qwen 64K +2.33 % paired mean, 16K
+   unresolved, FA 4721/4721 both gates; no PR yet)
 
 The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
 removed from the series (`bench/docs/UPSTREAMED.md`). The Vulkan
 `sparse-prefill` patch (issue #33836) was superseded by merged upstream `#34421`
-and dropped on 2026-12-18. Patch 8 of the `igpu-20261217` tag
-(`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18; the next rebuild will not
-carry either.
+and dropped on 2026-12-18. **PR #32741** (`9eb67f8fe`, sparse tile FA on
+RDNA2/3/4) is merged upstream and is not a series entry. Patch 8 of the old
+`igpu-20261217` tag (`hip-fa-sparse-quant-kv`, the rejected iter22 all-in-one
+version) is superseded by the corrected iter35 series entry 7; the next
+rebuild must include entry 7 and will not carry the old patch 8 or the
+superseded sparse-prefill patch.
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch

@@ -13,16 +13,20 @@ History: `bench/docs/HISTORY.md`. Numbers: `BENCHMARKS.md`.
 
 ## Headline numbers
 
-Overnight rebased 9-patch matrix, upstream base `98c03e148c`, same host, q8_0
-KV, `-fa on`, dual-backend binaries, 2026-12-17 (`ovn-20261216-{qwen,gemma}`,
-`-r 5`, clocks maxed 2986-3000 MHz; full tables/flags/dates in
-[BENCHMARKS.md](BENCHMARKS.md)). That published 9-patch matrix is the
-`igpu-20261217` tag; its HIP arms used the then-shipped gates
-(`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1 LLAMA_IDX_K_RAW=1`).
-Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18, and
-`sparse-prefill` was superseded by merged upstream `#34421`; both are dropped
-from the current 6-patch series, so the next release uses
-`GGML_CUDA_MMVQ_FQ=2 LLAMA_IDX_K_RAW=1` and needs a refreshed matrix.
+**Prior published tag `igpu-20261217`** — overnight rebased 9-patch matrix,
+upstream base `98c03e148c`, same host, q8_0 KV, `-fa on`, dual-backend binaries,
+2026-12-17 (`ovn-20261216-{qwen,gemma}`, `-r 5`, clocks maxed 2986-3000 MHz;
+full tables/flags/dates in [BENCHMARKS.md](BENCHMARKS.md)). That published
+9-patch matrix is the `igpu-20261217` tag; its HIP arms used the then-shipped
+gates (`GGML_CUDA_MMVQ_FQ=2 GGML_CUDA_FA_SPARSE_QUANT_KV=1
+LLAMA_IDX_K_RAW=1`). Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on
+2026-12-18, and `sparse-prefill` was superseded by merged upstream `#34421`;
+both were dropped from the then-current 6-patch series. The **corrected**
+q8_0 sparse-tile patch was accepted locally on 2026-12-21 as series entry 7
+(`hip-fa-sparse-quant-kv.patch`, gate `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, default
+off) on baseline `d830ee1d3`; it is **not pushed/tagged**, baseline build13526
+remains the 6-patch build until the next rebuild, and a refreshed suite is
+required for the next release. The reduced re-gate is summarized below.
 
 ### Qwen4-35B-A3B UD-IQ4_XS
 
@@ -75,6 +79,28 @@ the gated ours arm (Vulkan flat), and same-binary gate-off/on attribution at
 Full quality, Gemma ctx1536 KLD and `kvu` serving rows are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+### Accepted patch 7 (iter35 reduced re-gate, 2026-12-21 — not yet release-tagged)
+
+Series entry 7 (`hip-fa-sparse-quant-kv.patch`, ours, gate
+`GGML_CUDA_FA_SPARSE_QUANT_KV=1` default off) reads q8_0 K/V directly in the
+RDNA3.5 sparse decode tile via a separate appended TU, removing 20
+`dequantize_block_q8_0_f16` calls/token; it passed dense-isolation proof
+(28/28 dense gfx1152 device objects identical, baseline `.hip_fatbin` exact
+prefix) and was accepted under the owner Path-2 deterministic work-removal
+amendment plus reduced re-gate. Final candidate `libggml-hip.so.1.3.0` sha
+`148c6cb...` on base `d830ee1d3`. Not shipped/tagged; baseline build13526 and
+all published tables above remain prior-tag data until the next rebuild and
+refreshed suite. Evidence:
+`bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`.
+
+| check | reduced re-gate result |
+|---|---|
+| exactness | streaming decode PPL ctx8192 `7.3911 ± 0.29910`, ctx12288 `4.7690 ± 0.14651`, identical at 4 dp both gates; null KLD mean −0.000009 / max 1e-6 / top-p 100 %; Gemma KLD mean −0.000000 / max 5.1e-5 / top-p 100 % |
+| work removal (trace16) | gate0 243,277 kernels / 5,218.8 ms vs gate1 240,717 / 5,088.2 ms; conversion 2,560 calls / 140.6 ms → absent; q8 sparse tile 1,280 calls, 61.5 µs mean, LDS 13,312, VGPR 144 vs gate0 F16 tile 71.4 µs |
+| correctness | full `FLASH_ATTN_EXT --test` 4721/4721 both gates; targeted `n_kv_max=2051` 6/6 both; invalid-env probes clean |
+| wall-clock | Qwen 64K **+2.33 %** paired mean (21.18/21.33 vs 21.68/21.82 t/s); Qwen 16K −1.45 % mean (unresolved; no speed claim); Gemma 16K same-binary −0.11 % neutral; Gemma 64K baseline guard spot +0.35 % mean |
+| caveats | no OOM; no memory/capacity claim; full dense 128K/64K same-binary/F16/prefill/8K/GTT cells waived under reduced matrix on dense-proof (see result doc) |
+
 Depth curves (95 % CI error bars; SVG source `bench/docs/plots/`):
 
 ![Qwen4 prefill pp2048 by depth](bench/docs/plots/ovn-20261216-qwen4-depth-pp2048-v1.svg)
@@ -116,13 +142,20 @@ and are separate from `main`.
 6. `get-rows-raw-idx-k.patch` — generic `GGML_OP_GET_ROWS_RAW` + QSA pooled
    indexer K gather (decode **+6.4–7.8 % @64K**, +2.2 % mean @16K; PPL identical,
    KLD at control floor)
+7. `hip-fa-sparse-quant-kv.patch` — direct q8_0 K/V read in the RDNA3.5 sparse
+   tile (gate `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, default off; iter35 accepted
+   2026-12-21, pending next rebuild/tag; bit-exact PPL, 20 conversion
+   calls/token removed, Qwen 64K **+2.33 %** mean, 16K unresolved, FA
+   4721/4721 both gates)
 
 Merged upstream and no longer carried: the Vulkan dequant+transpose fast path
 (`51071835c`), the Vulkan sparse-prefill patch (superseded by `#34421`), and
 **PR #32741** (`9eb67f8fe`, sparse tile FA on RDNA2/3/4) as of the 2026-12-19
 rebase to upstream `075e6c75d9`. Patch 8 of the `igpu-20261217` tag
-(`hip-fa-sparse-quant-kv`) was rejected on 2026-12-18. None of them are carried
-in the current series.
+(`hip-fa-sparse-quant-kv`, the original rejected version) was rejected on
+2026-12-18; the corrected sparse-only version is series entry 7 above and is
+pending the next rebuild/tag. None of the merged/superseded patches are
+carried in the current series.
 
 ## Build
 
