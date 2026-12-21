@@ -579,6 +579,40 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
+- [ ] **Per-stream Gemma MTP on/off gate (one-way decay)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `gemma-mtp-per-stream-gate`
+
+  <details><summary>3 notes · 3 refs</summary>
+
+  **Notes**
+  - Gemma MTP n_max4 acceptance varies widely across streams: real-chat np1 0.842/mean len4.20, np4 0.566-0.842; synthetic low streams 0.0/0.018/0.267 vs high 0.92. np4 benefit limited by draft/verify compute (achieved BW ~49 vs 69 GB/s no-draft).
+  - Candidate generic per-seq gate: start request on at n_max4, smoothed accepted/round with slow/hysteretic decay 4->2->off (limit graph shapes), once off stay off until begin()/new request; no probe re-enable. Keep common_speculative_process active while drafting=false for shared Gemma KV/hidden state.
+  - Measure fixed widths 1/2/4/off and gate on high/low-acceptance prompts at np1/np4/np8: aggregate decode, p95 latency, graph reallocs, GTT, greedy digest exactness. Not part of iter34 (iter34 leaves MTP unchanged).
+
+  **Refs**
+  - `bench/results/DRAFT-BENEFIT-2026-12-19.md`
+  - `bench/results/PROFILING-GAPS-2026-12-20.md`
+  - `bench/HANDOFF.md`
+
+  </details>
+
+- [ ] **Evaluate conservative ngram spec configs complementing DFlash/MTP**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `ngram-complement-config`
+
+  <details><summary>4 notes · 2 refs</summary>
+
+  **Notes**
+  - Ngram has priority over DFlash/MTP and preempts it on non-empty draft; DFlash adaptive ignores is_other=true so ngram wins thin/condition EMA. Use short conservative m-grams and measure drafter-only / ngram-only / combined with impl_last attribution.
+  - Muse candidates (DFlash2 np2 384K, 931MiB headroom): ngram-map-k size_n12/size_m8 (per-key accepted-length cap avoids O(ctx) scan and default m48); optional ngram-mod retune n_match24/n_min8/n_max16 (16MiB shared across np2).
+  - Gemma candidates (MTP n_max4 np4): ngram-map-k4v size_n8/size_m4/min_hits2 (dominance guard, width matches MTP), fallback ngram-map-k m4; ngram-mod shared pool only if cross-worker repeats measured. Avoid ngram-cache at 128-384K and ngram-simple at long context.
+  - Gate: greedy digests, paired shallow/d16K/deep decode + prompt guard, graph reallocs, GTT/RSS; ngram state is per server process and lost across llama-swap switches/kills. Decide per-model config or leave ngram off.
+
+  **Refs**
+  - `bench/HANDOFF.md`
+  - `bench/results/DRAFT-BENEFIT-2026-12-19.md`
+
+  </details>
+
 - [ ] **Engram page-fault diagnostic**
   - **Priority:** `low` · **Area:** `model-experiments` · **ID:** `engram-page-faults`
 
