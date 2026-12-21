@@ -13,19 +13,23 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Active
 
-- [ ] **HIP flash_attn_ext_rows for unified KV**
-  - **Priority:** `high` · **Area:** `serving` · **ID:** `kvu-hip-kv-rows`
+- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
+  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
 
-  <details><summary>2 notes · 3 refs</summary>
+  <details><summary>3 notes · 6 refs</summary>
 
   **Notes**
-  - ROCm resolve_fused_ops assigns K/V rows to CPU and disables fused_kv_rows; unified decode falls back to dense mask over used span (cross-slot + holes).
-  - Enable/validate HIP vec decode + tile prefill rows paths for iq4_nl/q8_0/f16 GQA shapes (Muse/Gemma); then A/B np2 kvu vs np1/one-slot and run correctness tests.
+  - Active 2026-12-21 (resumed from prepared iter34 state): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
+  - Strix prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
+  - Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57-5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0-2.3x. Pair deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2x.
 
   **Refs**
-  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
-  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
-  - `bench/results/SERVING-KVU-2026-12-16.md`
+  - `bench/results/TUNING-PLAN-iter34.md`
+  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
+  - `bench/results/INFO-SWEEP-2026-12-20.md`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
+  - `bench/results/PROFILING-GAPS-2026-12-20.md`
 
   </details>
 
@@ -232,6 +236,22 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Backlog
 
+- [ ] **HIP flash_attn_ext_rows for unified KV**
+  - **Priority:** `high` · **Area:** `serving` · **ID:** `kvu-hip-kv-rows`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Paused to backlog 2026-12-21 while Muse DFlash adaptive draft length is active; resume after iter34 closes (ROCm resolve_fused_ops assigns K/V rows to CPU and disables fused_kv_rows).
+  - Enable/validate HIP vec decode + tile prefill rows paths for iq4_nl/q8_0/f16 GQA shapes (Muse/Gemma); then A/B np2 kvu vs np1/one-slot and run correctness tests.
+
+  **Refs**
+  - `bench/results/HYBRID-KV-SERVING-2026-12-21.md`
+  - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+  - `bench/results/SERVING-KVU-2026-12-16.md`
+
+  </details>
+
 - [ ] **Small-model multi-slot batching throughput ladder**
   - **Priority:** `high` · **Area:** `serving` · **ID:** `batch-serving-throughput`
 
@@ -349,26 +369,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   **Refs**
   - `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`
   - `bench/HANDOFF.md`
-
-  </details>
-
-- [ ] **Evaluate Muse DFlash adaptive draft length at long context**
-  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `muse-adaptive-draft-length`
-
-  <details><summary>3 notes · 6 refs</summary>
-
-  **Notes**
-  - Strix has prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.
-  - iter34 plan (`TUNING-PLAN-iter34.md`): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.
-  - Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57–5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0–2.3×. Need paired deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2×.
-
-  **Refs**
-  - `bench/results/TUNING-PLAN-iter34.md`
-  - `bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md`
-  - `bench/results/INFO-SWEEP-2026-12-20.md`
-  - `https://github.com/ggml-org/llama.cpp/issues/34109`
-  - `https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp`
-  - `bench/results/PROFILING-GAPS-2026-12-20.md`
 
   </details>
 
