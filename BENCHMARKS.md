@@ -4,14 +4,16 @@ Numbers that this fork actually stands behind. Every row names the command that
 produced it, the config it was measured under, and the binary's commit. If a
 number here disagrees with the code, the number is the bug (`AGENTS.md` rule 9).
 
-**Last updated: 2026-12-21** — added the accepted patch 7 (iter35) reduced
-re-gate note below; **the published matrix tables in this file remain the prior
+**Last updated: 2026-12-22** — added the accepted patch 8 (iter36) DFlash2
+full-block + adaptive verify evidence below (patch 7 iter35 reduced re-gate
+note retained); **the published matrix tables in this file remain the prior
 `igpu-20261217` tag record** (overnight rebased 9-patch matrix
 `ovn-20261216-{qwen,gemma}` on upstream `98c03e148c`, measured 2026-12-17;
 prior 2026-12-15 `cfg1215r5` / A1b rows retained below for the older
-`330962f16d` base). Patch 7 is accepted locally on the current baseline base
-`d830ee1d3` but is **not release-tagged or pushed**; a refreshed suite on the
-next rebuild is still required before these published tables are replaced.
+`330962f16d` base). Patches 7 and 8 are accepted locally on the current
+baseline base `d830ee1d3` but are **not release-tagged or pushed**; a refreshed
+suite on the next rebuild (including all 8 patches) is still required before
+these published tables are replaced.
 
 ## Host and shape
 
@@ -243,6 +245,44 @@ No OOM; no capacity/memory claim. Reduced-matrix waived cells (full dense Gemma
 rest on the dense device/fatbin proof above; see the result doc for the full
 waiver list and the guard-spot TuneD-daemon note.
 
+## Accepted patch 8 — iter36 DFlash2 full-block + adaptive verify (2026-12-22; not yet release-tagged)
+
+Series entry 8 (`dflash2-fullblock-adaptive-verify.patch`, ours, host/common,
+3 files +210/−11) keeps DFlash2's trained `block_size` draft geometry for the
+forward/lattice and truncates only the returned draft prefix to the effective
+verify width; default-off gates
+`LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`
+(adaptive reuses iter34 constants `alpha=0.25/init=1.0/floor=0.10/probe=0.25`
+unchanged). Accepted locally on base `d830ee1d3` (upstream `075e6c75d9` + 6
+patches, build13526) under **Path 2 (stackable micro-win)**: Path 1 (+5 % deep)
+was not met. Candidate `llama-server` sha256
+`e427d4ea2beb3211c2012da19596025a407dd32d9b329778bc357df0b43370aa`; diff
+sha256 `d01cf56a...`. **Not pushed/tagged; the 6-patch baseline build13526 and
+the tables above remain current until the next rebuild (which must include
+patches 7 and 8) and a refreshed suite.** Evidence:
+`bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
+`bench/results/TUNING-EVIDENCE-iter36.md`; raw runs
+`$BENCH_ROOT/results/runs/iter36-*`.
+
+| measured check | result |
+|---|---|
+| deep d64K decode block 1 (`iter36-t2-deep-*`, off,on,on,off) | off 5.90678 → on 6.05475 t/s (**+2.505 %**); dirs **+0.600 %/+4.410 %**; prompt_ms −0.118 %; digests identical `2e2f13fc...` |
+| deep d64K decode block 2 (`iter36-t2-deep2-*`) | off 5.93793 → on 6.16383 t/s (**+3.804 %**); dirs **+4.890 %/+2.733 %**; prompt_ms +0.023 %; digests identical |
+| combined blocks 1+2 | off 5.92235 → on 6.10929 t/s **+3.157 %**; combined dirs **+2.745 %/+3.572 %**; prompt_ms −0.047 %; all digests identical `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f` |
+| work removal (deep lv4) | `draft_n` 306→194, drafted/round 13.909→8.08–8.44, ~34 % fewer target verify rows; accepted 40→38/39, mean len 2.82→2.58–2.70, rounds 22→23/24; `dur_draft_ms` similar (full geometry compute unchanged); no new kernels; graph reuse 16/17–18, reallocs **0/0** |
+| memory | GTT p90 equal 22,044.5 MiB all deep arms; peaks off 22,814.6 vs on 22,110.4–22,814.6 MiB; no peak growth, no OOM; **no capacity claim** |
+| d16K fixed full-block (`FB=1 ADAPTIVE=0`) | `n_max 5`: 7.779 t/s **+15.3 %**, accepted **41 vs 40**, drafted/round 5.000; `n_max 7`: 7.710 t/s **+14.3 %**, accepted **41**, drafted/round 6.905; digests identical |
+| d16K adaptive full-block | off 6.7613 → on 7.0104 t/s **+3.68 %** (dirs +3.43/+3.94 %), drafted/round 13.909→8.522, accepted 40 both; Stage 2c prompt_ms +0.674 % owner-waived (option 2) as noise before deep |
+| shallow guard | summary value 10.555→10.590 **+0.33 %**, JSONL pps **−0.30 %** (both within 0.5 %); lv4 identical (326 drafts/162 accept, width 15 inactive); digests/counters identical; INFO lines only on on |
+| quality (Tier 0) | Gemma Q4_K_XL KLD baseline-vs-off/on and same-binary off-vs-on: mean **−0.000000**, max/99.9 % **0.000038**, top-p **100 %**, PPL **2409.272613**; E4B safe decode PPL **45.9449 ± 3.84970** both; Muse greedy digests equal baseline on shallow/d16K/d64K |
+
+No d128K/384K fills; 384K remains projected/headroom caution. Patches 7+8 were
+not measured together in a rebuilt binary yet; the next release suite must
+confirm the cumulative 8-patch stack. Stage 2c off-arm tag collision overwrote
+Stage 2b off sidecars (decision evidence in summary/JSONL) and the reviewer's
+non-blocking low notes (LiliCorr adaptive warning, slot-state EMA
+serialization, tail `dp.n_max`/`n_min` ordering) are recorded in the result doc.
+
 ## History
 
 | date | tag | base | shape | HIP 64K | Vulkan 64K | config |
@@ -273,8 +313,10 @@ release history, not as a reference point.
   `GGML_CUDA_FA_SPARSE_QUANT_KV=1` for the `cfg1215r5`/`igpu-20261217` rows;
   that gate belonged to the old patch 8, rejected 2026-12-18 and dropped;
   patch 7 restores a corrected sparse-quant gate accepted locally 2026-12-21,
+  and patch 8 adds default-off DFlash2 spec-decode flags accepted 2026-12-22,
   so the next refresh after rebuild enables `_fq=2`, A1b
-  `LLAMA_IDX_K_RAW=1` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1`): the prior-tag rows
+  `LLAMA_IDX_K_RAW=1` and `GGML_CUDA_FA_SPARSE_QUANT_KV=1` on the 8-patch
+  series): the prior-tag rows
   above show HIP leads Vulkan at every depth (+5.1 / +7.1 / +4.4 / +3.2 %).
 - **128K decode** (new row, `-r 5`): shipped-gate HIP 17.96 t/s vs upstream HIP
   12.39 (+45.0 %), Vulkan 17.40 vs 16.96 (+2.6 %). The 64K→128K drop is 12.3 %

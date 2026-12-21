@@ -1,11 +1,12 @@
 # igpu — rolling autobuild branch
 
 Status: **live**; last published tag **`igpu-20261217`** (base `98c03e148c`,
-prior 9-patch record, 2026-12-17). The accepted local series after iter35
-closeout is **7 patches** on the current baseline line (`d830ee1d3` =
-upstream `075e6c75d9` + 6 carried patches, plus the accepted patch 7 on
-2026-12-21); the next rebuild/release must include all 7 patches and refresh
-the matrix. **No push or tag since 2026-12-17.** `igpu` is not a frozen branch.
+prior 9-patch record, 2026-12-17). The accepted local series after iter35/iter36
+closeout is **8 patches** on the current baseline line (`d830ee1d3` =
+upstream `075e6c75d9` + 6 carried patches, plus accepted patch 7 on
+2026-12-21 and accepted patch 8 on 2026-12-22); the next rebuild/release must
+include all 8 patches and refresh the matrix. **No push or tag since
+2026-12-17.** `igpu` is not a frozen branch.
 It is rebuilt from **upstream master + `patches/series`** whenever upstream
 moves, and every build is tagged. Anything that needs a stable base pins the
 **tag**, never the branch.
@@ -36,6 +37,13 @@ The patch series (`patches/series` is the authoritative list, mirrored by
    2026-12-21 on base `d830ee1d3`, pending next rebuild/tag; bit-exact PPL,
    20 conversion calls/token removed, Qwen 64K +2.33 % paired mean, 16K
    unresolved, FA 4721/4721 both gates; no PR yet)
+8. `dflash2-fullblock-adaptive-verify.patch` — DFlash2 full-block draft
+   geometry + adaptive verify-prefix truncation
+   (`LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`,
+   default off; accepted iter36 2026-12-22 on base `d830ee1d3`, pending next
+   rebuild/tag; deep d64K paired two blocks +3.157 % decode mean, `draft_n`
+   306→194, greedy digests identical, Gemma KLD/E4B PPL at control floor; no
+   PR yet)
 
 The Vulkan dequant+transpose fast path merged upstream as `51071835c` and was
 removed from the series (`bench/docs/UPSTREAMED.md`). The Vulkan
@@ -43,9 +51,10 @@ removed from the series (`bench/docs/UPSTREAMED.md`). The Vulkan
 and dropped on 2026-12-18. **PR #32741** (`9eb67f8fe`, sparse tile FA on
 RDNA2/3/4) is merged upstream and is not a series entry. Patch 8 of the old
 `igpu-20261217` tag (`hip-fa-sparse-quant-kv`, the rejected iter22 all-in-one
-version) is superseded by the corrected iter35 series entry 7; the next
-rebuild must include entry 7 and will not carry the old patch 8 or the
-superseded sparse-prefill patch.
+version) is superseded by the corrected iter35 series entry 7, and iter36
+adds series entry 8 (`dflash2-fullblock-adaptive-verify`); the next rebuild
+must include entries 7 and 8 (8 patches) and will not carry the old patch 8 or
+the superseded sparse-prefill patch.
 
 A patch that no longer applies is a **stop**: the update script leaves `igpu`
 where it is and exits non-zero. Never "resolve" a conflict by dropping a patch

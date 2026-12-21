@@ -11,24 +11,6 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
-## Active
-
-- [ ] **Decouple DFlash2 full-block draft from adaptive verify width**
-  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `dflash2-fullblock-verify-truncation`
-
-  <details><summary>2 notes · 3 refs</summary>
-
-  **Notes**
-  - Root cause from iter34: adaptive shrink reduced DFlash2 n_block_tokens, collapsing draft acceptance at d64K (accepted 40->37, rounds 22->25, decode -5.14%) even though per-round time fell. Stage0 fixed5 showed the same block-width quality loss.
-  - Iter36 plan: keep DFlash2 full trained block (block_size=16 / n_block_tokens=n_max+1) for draft forward/lattice, truncate the returned draft prefix to adaptive/fixed verify width before target verification; EMA/last_draft must track the verified width. Stage -1 source/prior art; Stage0 p_min/proxy probe; Stage1 candidate; hard digest/KLD/PPL and shallow/d16K/d64K paired guards; default-off generic host/common code only.
-
-  **Refs**
-  - `bench/results/MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`
-  - `bench/results/TUNING-EVIDENCE-iter34.md`
-  - `bench/results/TUNING-PLAN-iter34.md`
-
-  </details>
-
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
@@ -478,8 +460,8 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 3 refs</summary>
 
   **Notes**
-  - Iter34 rejected 2026-12-21: d64K adaptive ON vs OFF decode -5.135% (both directions negative), draft_n306->194 but accepted40->37, rounds22->25; failure is shrink-induced acceptance/round loss, not only cold-start lag. Warm-up alone may worsen if width-quality coupling is the cause; evaluate only with width-stability/quality fix.
-  - Current iter34 constant alpha=0.25/init=1.0 needs ~9-16 rounds to shrink; Stage1b d16K ON +2.54% (width13.9->8.5) but deep regressed. Owner-directed priority high after iter34 failure; keep steady-state alpha=0.25/floor=0.10/probe=0.25; test early-fast sample-count/Bayesian schedule with hard digest/KLD/shallow/deep/GTT/graph gates and per-round width logging.
+  - iter36 accepted full-block geometry + adaptive verify-prefix truncation via Path 2 (+3.157% deep d64K combined, digests exact, guards/no graph/GTT growth). Warm-up/cooling schedule can now be evaluated on top of full-block geometry without the iter34 shrink-quality failure.
+  - Keep steady-state alpha=0.25/floor=0.10/probe=0.25; use faster early alpha or sample-count/Bayesian posterior for first few observations then clamp to defaults; evaluate shallow/d16K/d64K paired with per-round width logging and hard digest/KLD/prompt/GTT gates.
 
   **Refs**
   - `bench/results/TUNING-PLAN-iter34.md`
@@ -488,13 +470,13 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Gate-on KLD table for current 7-patch series**
+- [ ] **Gate-on KLD table for current 8-patch series**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `gate-on-kld-table`
 
   <details><summary>1 note · 1 ref</summary>
 
   **Notes**
-  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Current series has 7 patches (adds iter35 sparse q8 tile gate GGML_CUDA_FA_SPARSE_QUANT_KV=1).
+  - Rerun gate-on KLD at decode-gate shapes with KV fixed; use tools/kld-stream if needed. Current series has 8 patches (adds iter35 sparse q8 tile gate GGML_CUDA_FA_SPARSE_QUANT_KV=1 and iter36 DFlash2 full-block/adaptive verify width host-common patch; iter36 Tier0 Gemma KLD/E4B PPL at control floor).
 
   **Refs**
   - `bench/docs/METHOD.md`
@@ -504,16 +486,17 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Next igpu release rebuild/tag**
   - **Priority:** `medium` · **Area:** `release` · **ID:** `next-igpu-release`
 
-  <details><summary>2 notes · 3 refs</summary>
+  <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
-  - iter35 accepted patch #7 hip-fa-sparse-quant-kv.patch on base d830ee1d3 (6→7 patches); baseline build13526/igpu branch still 6 patches until rebuild. Rebuild/tag from d830ee1d3 with patch 7, refresh BENCHMARKS/README tables and charts with shipped gates; reduced re-gate caveats: Qwen 64K +2.33 %, 16K unresolved, 64K Gemma guard spot +0.35 %, dense device ELFs 28/28 identical, streaming PPL exactness ctx8192 7.3911 / ctx12288 4.7690 both gates.
-  - Run full release suite on tagged build (full matrix on final 7-patch lib) before publishing headline numbers.
+  - iter35 accepted patch #7 hip-fa-sparse-quant-kv.patch and iter36 accepted patch #8 dflash2-fullblock-adaptive-verify.patch on base d830ee1d3 (6->8 patches); baseline build13526/igpu branch still 6 patches until rebuild. Rebuild/tag from d830ee1d3 with patches 7+8, refresh BENCHMARKS/README tables/charts with shipped gates. Iter35 reduced re-gate caveats: Qwen 64K +2.33 %, 16K unresolved, 64K Gemma guard +0.35 %, dense ELFs 28/28 identical, streaming PPL ctx8192 7.3911/ctx12288 4.7690 both gates. Iter36 Path2 evidence: deep d64K two-block combined +3.157 % paired mean (dirs +2.745/+3.572 %), digests identical 2e2f13fc..., KLD/PPL floor, guards/GTT/graphs pass (Stage2c prompt +0.674 % owner-waived); default-off env gates FULL_BLOCK/ADAPTIVE.
+  - Run full release suite on tagged build (full matrix on final 8-patch lib) before publishing headline numbers; no PR/push/tag without owner approval.
 
   **Refs**
   - `bench/docs/RELEASE-igpu.md`
   - `bench/HANDOFF.md`
   - `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`
+  - `bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`
 
   </details>
 

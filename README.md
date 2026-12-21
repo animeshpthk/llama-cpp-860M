@@ -24,9 +24,13 @@ LLAMA_IDX_K_RAW=1`). Patch 8 (`hip-fa-sparse-quant-kv`) was rejected on
 both were dropped from the then-current 6-patch series. The **corrected**
 q8_0 sparse-tile patch was accepted locally on 2026-12-21 as series entry 7
 (`hip-fa-sparse-quant-kv.patch`, gate `GGML_CUDA_FA_SPARSE_QUANT_KV=1`, default
-off) on baseline `d830ee1d3`; it is **not pushed/tagged**, baseline build13526
-remains the 6-patch build until the next rebuild, and a refreshed suite is
-required for the next release. The reduced re-gate is summarized below.
+off) on baseline `d830ee1d3`, and iter36 added series entry 8
+(`dflash2-fullblock-adaptive-verify.patch`, default-off DFlash2 full-block
+geometry + adaptive verify prefix) on 2026-12-22; neither is
+**pushed/tagged**, baseline build13526 remains the 6-patch build until the
+next rebuild (which must include both patches, 8 total), and a refreshed suite
+is required for the next release. The reduced re-gate and patch 8 evidence are
+summarized below.
 
 ### Qwen4-35B-A3B UD-IQ4_XS
 
@@ -101,6 +105,30 @@ refreshed suite. Evidence:
 | wall-clock | Qwen 64K **+2.33 %** paired mean (21.18/21.33 vs 21.68/21.82 t/s); Qwen 16K −1.45 % mean (unresolved; no speed claim); Gemma 16K same-binary −0.11 % neutral; Gemma 64K baseline guard spot +0.35 % mean |
 | caveats | no OOM; no memory/capacity claim; full dense 128K/64K same-binary/F16/prefill/8K/GTT cells waived under reduced matrix on dense-proof (see result doc) |
 
+### Accepted patch 8 (iter36, 2026-12-22 — not yet release-tagged)
+
+Series entry 8 (`dflash2-fullblock-adaptive-verify.patch`, ours, host/common,
+gates `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`,
+both default off) keeps DFlash2's trained full-block draft geometry from
+`dflash.block_size` metadata and truncates only the returned verify prefix
+using the iter34 acceptance-EMA policy constants unchanged. Accepted locally on
+base `d830ee1d3` under Path 2 (stackable micro-win): deep d64K paired two-block
+mean **+3.157 %** (5.92235 → 6.10929 t/s; directions +2.745 % / +3.572 %),
+`draft_n` 306→194, drafted/round 13.909→8.08–8.44, greedy digests identical,
+graph reallocs 0/0, GTT p90 equal. Not shipped/tagged; baseline build13526 and
+all published tables above remain prior-tag data until the next rebuild and
+refreshed suite (must include patches 7 and 8). Evidence:
+`bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`.
+
+| check | iter36 result |
+|---|---|
+| deep d64K decode (paired two blocks) | off 5.92235 → on 6.10929 t/s **+3.157 %**; block 1 +2.505 % (dirs +0.600/+4.410), block 2 +3.804 % (dirs +4.890/+2.733); both combined directions positive |
+| less work | `draft_n` 306→194, drafted/round 13.909→8.08–8.44, ~34 % fewer target verify rows; full draft geometry compute unchanged; accepted 40→38/39, rounds 22→23/24 |
+| d16K screens | fixed full-block `n_max 5/7`: **+15.3 %/+14.3 %** decode, accepted **41 vs 40**; adaptive **+3.68 %**, drafted/round 13.909→8.522, accepted 40 both |
+| guards | shallow summary value +0.33 %, JSONL −0.30 % (within 0.5 %); deep `prompt_ms` −0.047 %; graph reallocs 0/0; GTT p90 equal/no peak growth; owner waived Stage 2c d16K prompt_ms +0.674 % as noise (option 2) before deep |
+| quality | Muse greedy digests identical off==on and baseline `2e2f13fc...` at shallow/d16K/d64K; Gemma KLD mean −0.000000 / max 0.000038 / top-p 100 % / PPL 2409.272613; E4B PPL 45.9449 both |
+| limits | Path 1 (+5 %) not met; no d128K/384K fills; patches 7+8 not yet measured together in a rebuilt binary (next release suite) |
+
 Depth curves (95 % CI error bars; SVG source `bench/docs/plots/`):
 
 ![Qwen4 prefill pp2048 by depth](bench/docs/plots/ovn-20261216-qwen4-depth-pp2048-v1.svg)
@@ -147,14 +175,21 @@ and are separate from `main`.
    2026-12-21, pending next rebuild/tag; bit-exact PPL, 20 conversion
    calls/token removed, Qwen 64K **+2.33 %** mean, 16K unresolved, FA
    4721/4721 both gates)
+8. `dflash2-fullblock-adaptive-verify.patch` — DFlash2 full-block draft
+   geometry + adaptive verify-prefix truncation (gates
+   `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`,
+   default off; iter36 accepted 2026-12-22, pending next rebuild/tag; deep d64K
+   paired two blocks **+3.157 %** decode mean, `draft_n` 306→194, greedy
+   digests identical, KLD/E4B PPL at control floor)
 
 Merged upstream and no longer carried: the Vulkan dequant+transpose fast path
 (`51071835c`), the Vulkan sparse-prefill patch (superseded by `#34421`), and
 **PR #32741** (`9eb67f8fe`, sparse tile FA on RDNA2/3/4) as of the 2026-12-19
-rebase to upstream `075e6c75d9`. Patch 8 of the `igpu-20261217` tag
-(`hip-fa-sparse-quant-kv`, the original rejected version) was rejected on
-2026-12-18; the corrected sparse-only version is series entry 7 above and is
-pending the next rebuild/tag. None of the merged/superseded patches are
+rebase to upstream `075e6c75d9`. The old `igpu-20261217` tag's patch 8
+(`hip-fa-sparse-quant-kv`, the rejected iter22 version) was rejected on
+2026-12-18; the corrected sparse-only version is series entry 7 above and
+iter36's DFlash2 host/common patch is series entry 8, both pending the next
+rebuild/tag (8 patches total). None of the merged/superseded patches are
 carried in the current series.
 
 ## Build

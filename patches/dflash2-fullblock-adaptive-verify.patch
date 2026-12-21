@@ -1,0 +1,422 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Animesh Pathak <68106810+animeshpthk@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:40:00 +0530
+Subject: [PATCH] common: DFlash2 full-block draft geometry with adaptive verify prefix
+
+Add default-off --spec-draft-full-block and --spec-draft-adaptive options for
+the DFlash2 drafter. With full_block enabled, DFlash2 computes its draft
+forward/lattice with the trained full block_size geometry from metadata and
+truncates only the returned draft prefix to the configured/adaptive verify
+width before target verification. The adaptive policy reuses the iter34
+per-position acceptance-EMA constants unchanged (alpha=0.25, init=1.0,
+floor=0.10, probe=0.25) and records the actual returned result.size() for EMA;
+p_min stays 0 in production arms and its existing early-stop remains inside
+the returned prefix. DFlash/DSpark/full-block non-DFlash2 combinations warn
+once; non-DFlash paths are unchanged when flags are off.
+
+Measured on base d830ee1d3/build13526 under gpu-first: deep d64K paired
+off/on/on/off two blocks +3.157% decode mean (+2.745%/+3.572% directions),
+draft_n 306->194, drafted/round 13.909->8.08-8.44, greedy digests identical,
+graph reallocs 0/0, GTT p90 equal; d16K fixed full-block n_max5/n_max7
++15.3%/+14.3% decode with accepted 41 vs 40; shallow guard within 0.5%;
+Gemma KLD and E4B PPL at control floor. No upstream PR yet.
+
+---
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 15c6fd6d9..6a1ccedbd 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -4326,6 +4326,20 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.speculative.draft.n_min = value;
+         }
+     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MIN"));
++    add_opt(common_arg(
++        {"--spec-draft-adaptive"},
++        "size each DFlash-family draft block from per-position measured acceptance rather than always drafting --spec-draft-n-max (only DFlash-family drafters; default: false)",
++        [](common_params & params) {
++            params.speculative.draft.adaptive = true;
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_ADAPTIVE"));
++    add_opt(common_arg(
++        {"--spec-draft-full-block"},
++        "DFlash2: compute the full trained draft block geometry and truncate only the returned draft prefix before target verification (only draft-dflash2; default: false)",
++        [](common_params & params) {
++            params.speculative.draft.full_block = true;
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK"));
+     add_opt(common_arg(
+         {"--spec-draft-n-ubatch"}, "N",
+         string_format("physical maximum batch size of the draft context, use a smaller value to spare VRAM (default: %d - same as --n-ubatch)", params.speculative.draft.n_ubatch),
+diff --git a/common/common.h b/common/common.h
+index 57c1e6f95..de97cc20d 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -351,6 +351,9 @@ struct common_params_speculative_draft {
+     int32_t n_max = 3; // maximum number of tokens to draft during speculative decoding
+     int32_t n_min = 0; // minimum number of draft tokens to use for speculative decoding
+ 
++    bool adaptive = false;   // size each draft from per-position measured acceptance (DFlash-family; default: off)
++    bool full_block = false; // DFlash2: compute the full trained block geometry and truncate only the returned draft prefix (default: off)
++
+     float p_split = 0.1f; // speculative decoding split probability
+     float p_min   = 0.0f; // minimum speculative decoding probability (greedy)
+ 
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index 79ca8d56b..2656416b7 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -1070,6 +1070,19 @@ protected:
+ 
+         mask_token_id = llama_vocab_mask(llama_model_get_vocab(model_dft));
+ 
++        // adaptive draft length applies to the block drafters; LiliCorr keeps its full-block scorer
++        adaptive_n = this->params.adaptive && type != COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
++
++        // full-block geometry only applies to DFlash2; other block drafters keep their baseline layout
++        if (this->params.full_block && type != COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2) {
++            LOG_WRN("%s: --spec-draft-full-block is only supported by the draft-dflash2 drafter; '%s' keeps its baseline block geometry\n",
++                    __func__, common_speculative_type_to_str(type).c_str());
++        }
++        if (type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 && adaptive_n && !this->params.full_block) {
++            LOG_WRN("%s: --spec-draft-adaptive without --spec-draft-full-block shrinks the DFlash2 draft block geometry as well as the returned prefix\n",
++                    __func__);
++        }
++
+         LOG_INF("%s: adding speculative implementation '%s'\n", __func__, common_speculative_type_to_str(type).c_str());
+         LOG_INF("%s: - n_max=%d, n_min=%d, p_min=%.2f\n", __func__, this->params.n_max, this->params.n_min, this->params.p_min);
+         LOG_INF("%s: - block_size=%d, mask_token_id=%d, n_extract=%u\n", __func__,
+@@ -1101,6 +1114,17 @@ protected:
+         }
+         this->n_max = this->params.n_max;
+ 
++        if (adaptive_n) {
++            acc_pos_rate.assign(n_seq, std::vector<float>(std::max(0, this->n_max), acc_pos_init));
++            last_draft.assign(n_seq, 0);
++            LOG_INF("%s: adaptive draft length: per-position EMA alpha=%.2f floor=%.2f probe=%.2f n_max=%d\n",
++                    __func__, (double) acc_pos_alpha, (double) acc_pos_floor, (double) acc_pos_probe, this->n_max);
++        }
++        if (this->params.full_block && type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2) {
++            LOG_INF("%s: full-block draft geometry: block_size=%d, returned prefix=%s\n",
++                    __func__, block_size, adaptive_n ? "adaptive" : "n_max");
++        }
++
+         batch        = common_batch(ctx_dft);
+         batch_inject = common_batch(ctx_dft);
+ 
+@@ -1169,6 +1193,76 @@ protected:
+         llama_set_causal_attn(ctx_dft, causal_attn); // DFlash needs non-causal attention unless the model says otherwise
+     }
+ 
++    // Adaptive draft length (--spec-draft-adaptive, default off).
++    // Per-sequence, per-position acceptance EMA sizes the next block: positions are kept
++    // while their rate is at or above the floor, stopping at the first below it. A full
++    // accept is censored at the returned draft width, so the next position is nudged up
++    // instead of averaged down. All drafting sequences share one policy width per batch so
++    // the draft graph's [block_size, n_seqs] reshape stays valid. LiliCorr keeps its
++    // full-block scorer. last_draft records the returned prefix length actually verified,
++    // not the nominal width or the DFlash2 full-block geometry.
++    static constexpr float acc_pos_alpha = 0.25f;
++    static constexpr float acc_pos_init  = 1.0f;
++    static constexpr float acc_pos_floor = 0.10f;
++    static constexpr float acc_pos_probe = 0.25f;
++
++    std::vector<std::vector<float>> acc_pos_rate; // [n_seq][n_max] per-position acceptance EMA
++    std::vector<int32_t>            last_draft;   // [n_seq] returned draft prefix of the last draft (0 = none)
++    bool                            adaptive_n = false;
++
++    void reset_acc_pos(llama_seq_id seq_id) {
++        if (!adaptive_n || seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
++            return;
++        }
++        auto & rates = acc_pos_rate[seq_id];
++        std::fill(rates.begin(), rates.end(), acc_pos_init);
++        last_draft[seq_id] = 0;
++    }
++
++    int32_t adaptive_width(llama_seq_id seq_id, int32_t n_cfg, int32_t n_min) const {
++        if (!adaptive_n || seq_id < 0 || seq_id >= (llama_seq_id) n_seq || n_cfg <= 0) {
++            return n_cfg;
++        }
++        const auto & rates = acc_pos_rate[seq_id];
++        const int32_t limit = std::min(n_cfg, (int32_t) rates.size());
++        int32_t prefix = 0;
++        while (prefix < limit && rates[prefix] >= acc_pos_floor) {
++            ++prefix;
++        }
++        const int32_t lo = std::min(n_cfg, std::max(1, n_min));
++        return std::max(lo, std::min(n_cfg, prefix));
++    }
++
++    int32_t draft_width(const common_speculative_draft_params_vec & dparams) const {
++        if (!adaptive_n) {
++            return params.n_max;
++        }
++        int32_t n_draft_batch = 0;
++        for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
++            if (!dparams[seq_id].drafting) {
++                continue;
++            }
++            n_draft_batch = std::max(n_draft_batch, adaptive_width(seq_id, params.n_max, params.n_min));
++        }
++        return n_draft_batch;
++    }
++
++    void clear_last_draft() {
++        if (adaptive_n) {
++            std::fill(last_draft.begin(), last_draft.end(), 0);
++        }
++    }
++
++    void record_last_draft(llama_seq_id seq_id, size_t n_returned, int32_t slot_n_max) {
++        if (!adaptive_n || seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
++            return;
++        }
++        if (slot_n_max > 0 && n_returned > (size_t) slot_n_max) {
++            n_returned = (size_t) slot_n_max;
++        }
++        last_draft[seq_id] = (int32_t) n_returned;
++    }
++
+     // LiliCorr and the Inkling2 DSpark keep context features from h_nextn; the other heads only need the KV cache
+     // called after the injection of a chunk, while h_nextn still holds the context features of batch_inject
+     virtual void store_context_features(llama_seq_id /*seq_id*/, int32_t /*n_chunk*/) {}
+@@ -1189,6 +1283,8 @@ public:
+     }
+ 
+     void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
++        reset_acc_pos(seq_id);
++
+         if (seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
+             return;
+         }
+@@ -1332,12 +1428,18 @@ public:
+         auto & ctx_dft = params.ctx_dft;
+ 
+         batch.clear();
++        clear_last_draft();
+ 
+         // build one batch holding every drafting sequence's noise block into a single decode
+         // record where each block starts and its size
+         std::vector<int32_t> i_block_beg(n_seq, -1);
+         std::vector<int32_t> n_block    (n_seq,  0);
+ 
++        const int32_t n_draft_batch = draft_width(dparams);
++        if (adaptive_n && n_draft_batch <= 0) {
++            return;
++        }
++
+         for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+             auto & dp = dparams[seq_id];
+             if (!dp.drafting) {
+@@ -1348,7 +1450,7 @@ public:
+ 
+             const int32_t n = (int32_t) dp.pos0;
+ 
+-            const int32_t n_draft = params.n_max;
++            const int32_t n_draft = n_draft_batch;
+             const int32_t n_block_tokens = n_draft + 1;
+             i_block_beg[seq_id] = batch.size();
+             n_block    [seq_id] = n_block_tokens;
+@@ -1407,11 +1509,29 @@ public:
+             if (result.size() < (size_t) params.n_min) {
+                 result.clear();
+             }
++
++            record_last_draft(seq_id, result.size(), dp.n_max);
+         }
+     }
+ 
+-    void accept(llama_seq_id /*seq_id*/, uint16_t /*n_accepted*/, bool /*is_other*/) override {
+-        // noop
++    void accept(llama_seq_id seq_id, uint16_t n_accepted, bool is_other) override {
++        if (!adaptive_n || is_other || seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
++            return;
++        }
++        const int32_t w = last_draft[seq_id];
++        if (w <= 0) {
++            return;
++        }
++        auto & rates = acc_pos_rate[seq_id];
++        const int32_t a     = std::min((int32_t) n_accepted, w);
++        const int32_t n_upd = std::min(w, (int32_t) rates.size());
++        for (int32_t i = 0; i < n_upd; ++i) {
++            rates[i] = (1.0f - acc_pos_alpha) * rates[i] + acc_pos_alpha * (i < a ? 1.0f : 0.0f);
++        }
++        if (a >= w && w < params.n_max && w < (int32_t) rates.size()) {
++            rates[w] = std::min(1.0f, rates[w] + acc_pos_probe);
++        }
++        last_draft[seq_id] = 0;
+     }
+ };
+ 
+@@ -1525,6 +1645,7 @@ public:
+         auto & ctx_dft = params.ctx_dft;
+ 
+         batch.clear();
++        clear_last_draft();
+ 
+         // build one batch holding every drafting sequence's noise block into a single decode
+         // record where each block starts and its size
+@@ -1534,6 +1655,11 @@ public:
+ 
+         block_state.clear();
+ 
++        const int32_t n_draft_batch = draft_width(dparams);
++        if (adaptive_n && n_draft_batch <= 0) {
++            return;
++        }
++
+         for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+             auto & dp = dparams[seq_id];
+             if (!dp.drafting) {
+@@ -1558,7 +1684,7 @@ public:
+ 
+             const int32_t n = (int32_t) dp.pos0;
+ 
+-            const int32_t n_draft = params.n_max;
++            const int32_t n_draft = n_draft_batch;
+             const int32_t n_block_tokens = n_draft + (sample_from_anchor ? 0 : 1);
+ 
+             // all blocks share one decode: a block that does not fit in the draft context fails every sequence's draft
+@@ -1637,6 +1763,7 @@ public:
+                     result.clear();
+                     dp.result_q->clear();
+                 }
++                record_last_draft(seq_id, result.size(), dp.n_max);
+                 continue;
+             } else if (has_markov_context) {
+                 // greedy drafts: the tokens the graph drew (argmax), read from h_nextn
+@@ -1648,6 +1775,7 @@ public:
+                 if (result.size() < (size_t) params.n_min) {
+                     result.clear();
+                 }
++                record_last_draft(seq_id, result.size(), dp.n_max);
+                 continue;
+             }
+ 
+@@ -1680,6 +1808,8 @@ public:
+             if (result.size() < (size_t) params.n_min) {
+                 result.clear();
+             }
++
++            record_last_draft(seq_id, result.size(), dp.n_max);
+         }
+     }
+ };
+@@ -1721,11 +1851,25 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
+         auto & ctx_dft = params.ctx_dft;
+ 
+         batch.clear();
++        clear_last_draft();
+ 
+         // build one batch holding every drafting sequence's noise block into a single decode
+         // record where each block starts and its size
+         std::vector<int32_t> i_block_beg(n_seq, -1);
+-        std::vector<int32_t> n_block    (n_seq,  0);
++        std::vector<int32_t> n_verify   (n_seq,  0);
++
++        const int32_t n_draft_batch = draft_width(dparams);
++        const bool use_full_block = this->params.full_block;
++        if (adaptive_n && n_draft_batch <= 0) {
++            return;
++        }
++
++        // full_block keeps the trained block geometry for the forward/lattice and only
++        // truncates the returned draft prefix; otherwise keep the baseline coupled width
++        const int32_t n_verify_max    = std::min(this->params.n_max, block_size - 1);
++        const int32_t n_verify_lo     = std::min(n_verify_max, std::max(1, this->params.n_min));
++        const int32_t n_verify_policy = std::max(n_verify_lo, std::min(n_verify_max, n_draft_batch));
++        const int32_t n_block_len     = use_full_block ? block_size : n_draft_batch + 1;
+ 
+         for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+             auto & dp = dparams[seq_id];
+@@ -1733,15 +1877,27 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
+                 continue;
+             }
+ 
++            if (use_full_block && (uint64_t) dp.pos0 + (uint64_t) block_size > (uint64_t) llama_n_ctx_seq(ctx_dft)) {
++                // the full block does not fit in the draft context: skip this sequence
++                continue;
++            }
++
+             common_sampler_reset(smpls[seq_id].get());
+ 
+             const int32_t n = (int32_t) dp.pos0;
+ 
+-            const int32_t n_draft = params.n_max;
+-            const int32_t n_block_tokens = n_draft + 1;
++            int32_t n_verify_eff = n_verify_policy;
++            if (dp.n_max > 0 && n_verify_eff > dp.n_max) {
++                n_verify_eff = dp.n_max;
++            }
++            if (!adaptive_n && !use_full_block) {
++                // default-off: baseline loop bound, the wrapper applies the per-slot cap
++                n_verify_eff = n_block_len - 1;
++            }
++            n_verify[seq_id] = n_verify_eff;
++
+             i_block_beg[seq_id] = batch.size();
+-            n_block    [seq_id] = n_block_tokens;
+-            for (int32_t i = 0; i < n_block_tokens; ++i) {
++            for (int32_t i = 0; i < n_block_len; ++i) {
+                 batch.add(i == 0 ? dp.id_last : mask_token_id, n + i, seq_id, false);
+             }
+         }
+@@ -1764,7 +1920,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
+             auto & dp = dparams[seq_id];
+ 
+             const int32_t beg            = i_block_beg[seq_id];
+-            const int32_t n_block_tokens = n_block[seq_id];
++            const int32_t n_verify_eff   = n_verify[seq_id];
+ 
+             auto & result = *dp.result;
+ 
+@@ -1787,7 +1943,7 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
+             std::vector<int32_t> sorted_idx;
+ 
+             int32_t predecessor = 0;
+-            for (int32_t i = 1; i < n_block_tokens; ++i) {
++            for (int32_t i = 1; i <= n_verify_eff; ++i) {
+                 const float * row = lattice + (size_t) (beg + i) * n_embd_dec;
+                 const int32_t top_k = selector_top_k;
+                 const float * scores = row + top_k + (size_t) predecessor * top_k;
+@@ -1842,6 +1998,8 @@ struct common_speculative_impl_draft_dflash2 final : public common_speculative_i
+                     dp.result_q->clear();
+                 }
+             }
++
++            record_last_draft(seq_id, result.size(), dp.n_max);
+         }
+     }
+ };
+@@ -3417,6 +3575,30 @@ common_speculative * common_speculative_init(common_params_speculative & params,
+ 
+     std::vector<std::unique_ptr<common_speculative_impl>> impls = {};
+ 
++    if (params.draft.adaptive || params.draft.full_block) {
++        for (const common_speculative_config & config : configs) {
++            const bool non_dflash = config.type == COMMON_SPECULATIVE_TYPE_DRAFT_SIMPLE ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_DRAFT_EAGLE3 ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP    ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K  ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_NGRAM_MOD    ||
++                                    config.type == COMMON_SPECULATIVE_TYPE_NGRAM_CACHE;
++            if (non_dflash) {
++                if (params.draft.adaptive) {
++                    LOG_WRN("%s: --spec-draft-adaptive is only supported by the DFlash-family drafters; '%s' keeps its fixed draft length\n",
++                            __func__, common_speculative_type_to_str(config.type).c_str());
++                }
++                if (params.draft.full_block) {
++                    LOG_WRN("%s: --spec-draft-full-block is only supported by the draft-dflash2 drafter; '%s' keeps its baseline block geometry\n",
++                            __func__, common_speculative_type_to_str(config.type).c_str());
++                }
++                break;
++            }
++        }
++    }
++
+     for (const common_speculative_config & config : configs) {
+         switch (config.type) {
+             case COMMON_SPECULATIVE_TYPE_NONE:

@@ -20,6 +20,7 @@ in `BENCHMARKS.md` and the evidence in `bench/results/`.
 | 5 | `hip-mmvq-fq-rdna35` | HIP | **halo-box/strix-llama.cpp** (port) | `GGML_CUDA_MMVQ_FQ=2` (0 off default) | decode +9.9 / +10.6 / +8.0 % | bit-exact (PPL 6.3359 both arms) | **no PR** (port of strix) |
 | 6 | `get-rows-raw-idx-k` | HIP | **ours** | `LLAMA_IDX_K_RAW=1` (0 off default) | decode **+6.4–7.8 % @64K**, +2.24 % mean @16K (5 rounds), +2.3 % trace kernel time; prefill +1.0/+1.2 %; 8K no regression | KLD control floor `−0.000009`, PPL ub1 `4.7690` identical | **no PR yet** (new generic core op) |
 | 7 | `hip-fa-sparse-quant-kv` | HIP | **ours** | `GGML_CUDA_FA_SPARSE_QUANT_KV=1` (0 off default) | direct q8_0 K/V in sparse tile: removes 20 conversion calls/token; q8 sparse tile 61.5 µs vs F16 71.4 µs; Qwen 64K **+2.33 %** mean, 16K −1.45 % unresolved; FA 4721/4721 both gates; Gemma 64K guard +0.35 %; **no memory claim** | bit-exact: PPL 7.3911/4.7690 identical both gates; null/Gemma KLD control floor | **no PR yet** (accepted locally iter35; reduced re-gate) |
+| 8 | `dflash2-fullblock-adaptive-verify` | host/common | **ours** | `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1` (both default off) | DFlash2 keeps full trained `block_size` draft geometry and truncates returned verify prefix; deep d64K paired two blocks **+3.157 %** mean (+2.745/+3.572 % dirs), `draft_n` 306→194, drafted/round 13.909→8.08–8.44, ~34 % fewer target verify rows; d16K fixed full-block n5/n7 +15.3/+14.3 % accepted 41 vs 40; shallow guard +0.33 %/−0.30 % | greedy digests identical shallow/d16K/d64K (`2e2f13fc...`); Gemma KLD control floor; E4B PPL 45.9449 both | **no PR yet** (accepted locally iter36 under Path-2; default-off) |
 
 Patch numbers are the 1-based position in `patches/series` (the authority for
 the list); merged work is not listed here, it lives in `UPSTREAMED.md`. Merged
@@ -31,10 +32,12 @@ RDNA2/3/4). On 2026-12-19 the 6-patch series was replayed against upstream maste
 vision/video #35153): all **6** carried patches apply cleanly after updating
 the `fattn.cu` heuristic and `llama-context.cpp` resolution contexts for the
 squashed upstream #32741 changes. iter35 accepted a 7th patch on that base on
-2026-12-21; the next rebuild/tag must include it.
+2026-12-21, and iter36 accepted an 8th (host/common) patch on 2026-12-22; the
+next rebuild/tag must include all 8 patches.
 
-Backend split (active): all **7** carried patches are HIP (entries 1–7). Six
-are device or kernel-shape work; one (entry 3: chunked GDN) is algorithmic.
+Backend split (active): **7** HIP patches (entries 1–7) plus **1** host/common
+patch (entry 8, DFlash2 full-block + adaptive verify); six are device or
+kernel-shape work and one (entry 3: chunked GDN) is algorithmic.
 
 **Dropped 2026-12-18, restored 2026-12-21:** `sparse-prefill` (formerly entry
 1) is superseded upstream by PR #34421; f0ld closed issue #33836 and dropped the
@@ -47,9 +50,10 @@ override, verified dense gfx1152 device code/metadata/link layout unchanged
 as series entry 7 on 2026-12-21 under the Path-2 deterministic work-removal
 amendment plus reduced re-gate. Tag `igpu-20261217` still physically contains
 the old rejected patch 8 and the superseded sparse-prefill patch; the next
-rebuild will carry the 7-patch series. Evidence:
+rebuild will carry the 8-patch series (entry 7 + iter36 entry 8). Evidence:
 `bench/results/TUNING-VERDICT-iter22-final.md`,
 `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+`bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
 `bench/results/FA-SPARSE-QUANT-KV-2026-12-14.md` (historical).
 
 ## 1. `hip-iter6-dsv4-hc-post` — ours, existing upstream op
@@ -186,6 +190,65 @@ rebuild will carry the 7-patch series. Evidence:
 - **Upstreamability**: generic sparse-only loader/TU; no upstream PR yet.
   Extends upstream #32741's sparse tile to q8_0 KV with the earlier #33682/
   #31234 direction; ask the #32741 author before proposing.
+
+## 8. `dflash2-fullblock-adaptive-verify` — ours, host/common DFlash2 draft geometry + verify prefix
+
+- **Files** (3 files, +210/−11): `common/common.h`, `common/arg.cpp`,
+  `common/speculative.cpp`; host/common only — no model, kernel, server, CMake,
+  harness or GGUF change.
+- **Mechanism**: default-off `--spec-draft-full-block` /
+  `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK` makes DFlash2 compute its draft forward and
+  lattice with the trained `block_size` geometry from `dflash.block_size`
+  metadata (16 tokens = anchor + 15 draft positions for Muse) and truncate only
+  the returned draft prefix to the effective verify width; the generic
+  `--spec-draft-adaptive` / `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE` policy sizes that
+  width from the iter34 per-sequence per-position acceptance EMA
+  (`alpha=0.25`, `init=1.0`, `floor=0.10`, `probe=0.25`, shared batch max
+  width) and records the actual returned `result.size()` in `last_draft`
+  (never the full-block geometry). The existing `p_min` early stop remains
+  inside the returned prefix (`p_min=0` skips the softmax as baseline). This
+  fixes iter34's shrink-induced acceptance/round loss by decoupling draft
+  block geometry from the target verify width.
+- **Gate**: `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`
+  (both default off); unset/`0` is baseline-identical with no new INFO/alloc/
+  work. Non-DFlash drafters warn once and are unchanged; `full_block` on
+  non-DFlash2 warns and keeps baseline geometry; DFlash2 adaptive without
+  full-block warns about the geometry-shrink coupling.
+- **Effect**: deep d64K paired `off,on,on,off` two blocks combined **5.92235 →
+  6.10929 t/s (+3.157 %)** (directions **+2.745 % / +3.572 %**); block 1
+  +2.505 % (dirs +0.600/+4.410), block 2 +3.804 % (dirs +4.890/+2.733);
+  `draft_n` **306 → 194**, drafted/round **13.909 → 8.08–8.44**, ~34 % fewer
+  target verify rows, full draft geometry compute unchanged (`dur_draft_ms`
+  similar), accepted 40→38/39, rounds 22→23/24. Deep `prompt_ms` guard −0.047 %
+  combined. d16K fixed full-block `n_max 5/7`: **+15.3 %/+14.3 %** decode with
+  accepted **41 vs 40**, drafted/round 5.000/6.905; d16K adaptive **+3.68 %**
+  with drafted/round 13.909→8.522, accepted 40 both. Shallow guard summary
+  value **+0.33 %**, JSONL **−0.30 %** (both within 0.5 %). Graph reallocs
+  0/0 all; GTT p90 equal 22,044.5 MiB, no peak growth/no OOM; **no capacity
+  claim**.
+- **Numerics**: Muse greedy `message_sha256` identical off==on and to baseline
+  `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f` on
+  shallow/d16K/d64K; generic Gemma Q4_K_XL KLD at control floor (mean
+  −0.000000, max/99.9 % 0.000038, top-p 100 %, PPL 2409.272613); E4B safe
+  decode PPL 45.9449 ± 3.84970 both. No KLD shape exercises Muse DFlash2;
+  greedy digest is the path exactness gate.
+- **Acceptance note**: accepted locally 2026-12-22 under Path 2 (stackable
+  micro-win) on cumulative stack `d830ee1d3` (upstream `075e6c75d9` + 6
+  patches, build13526); Path 1 (+5 % deep) not met. Owner-approved exception:
+  Stage 2c d16K `prompt_ms` paired mean +0.674 % (above the 0.5 % guard) was
+  waived as noise (option 2) before deep because the changed code runs only in
+  decode draft/accept. Candidate diff sha256
+  `d01cf56aec3680cedbefb99345906084ecad5cc02747241d05fc7bdda33d4de3`;
+  controlled `libggml-hip` path/CUID equivalence recorded with 174/174 object
+  proof. Evidence: `bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter36.md`. Not yet in the rebuilt baseline/
+  tag; next rebuild must include patches 7 and 8.
+- **Upstreamability**: generic host/common DFlash2 geometry option plus
+  adaptive verify policy; no upstream PR yet. Prior art: strix
+  `--spec-draft-adaptive` option/EMA/shared-width scaffold (not its
+  accepted-count EMA and not its coupled geometry), upstream issue #34109
+  (open adaptive draft-length feature request), #33429 (open ANS post-draft
+  pruning, different mechanism), #35371 (redundant DFlash2 copies, orthogonal).
 
 ## Rules this stack follows
 

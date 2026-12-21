@@ -1,10 +1,12 @@
 # HANDOFF — current state
 
-Updated **2026-12-21** after closing iter34 (Muse DFlash adaptive draft:
-REJECT at Tier-1 d64K, no production patch) and iter35: corrected q8_0
-sparse-KV tile accepted as series entry 7 (`hip-fa-sparse-quant-kv.patch`)
-under Path-2 deterministic work-removal + reduced re-gate; baseline/build
-unchanged until next rebuild.
+Updated **2026-12-22** after closing iter36 (DFlash2 full-block draft geometry
++ adaptive verify-prefix truncation accepted as series entry 8
+`dflash2-fullblock-adaptive-verify.patch` under Path 2 stackable micro-win)
+and iter35 (corrected q8_0 sparse-KV tile accepted as series entry 7
+`hip-fa-sparse-quant-kv.patch` under Path-2 deterministic work-removal +
+reduced re-gate); baseline/build unchanged (6 patches, build13526) until next
+rebuild, which must include all 8 patches.
 
 ## Live serving state — 2026-12-21 (latest)
 
@@ -36,18 +38,110 @@ unchanged until next rebuild.
   `$BENCH_ROOT/results/runs/{muse-smoke-hip-iq4nl-f16swa-perf,
   muse-ctx384k-iq4nl-f16swa-img4k,muse-smoke-hip-iq4nl-f16swa-np2-kvu-img4k,
   gemma-smoke-hip-iq4nl-f16swa-np4-512k}`.
-- **Checklist priority readout (2026-12-21, after iter34 close):** high =
+- **Checklist priority readout (2026-12-22, after iter36 close):** active/ongoing
+  = **none** (iter36 `dflash2-fullblock-verify-truncation` completed ACCEPT as
+  patch 8; orchestrator removes the item). High next =
   `kvu-hip-kv-rows` (prerequisite for unified and batched KV),
   `batch-serving-throughput` (small-model np ladder), and owner-directed
   `adaptive-draft-warmup-schedule` (moved high after iter34; caveat failure is
-  shrink-induced acceptance loss, not only cold-start lag); medium next =
-  `batch-vllm-scope`, `batch-scheduler-token-budget`,
+  shrink-induced acceptance loss, not only cold-start lag; evaluate only with
+  a width-stability/quality fix and unchanged steady-state constants); medium
+  next = `batch-vllm-scope`, `batch-scheduler-token-budget`,
   `batch-decode-graph-gemm`, `kvu-swa-cache-reuse`, `next-igpu-release`;
   low/backlog = `batch-paged-kv-prefix` (large cross-cutting scoping),
   `kvu-dense-compaction`, and parked areas; `muse-adaptive-draft-length`
-  closed REJECT at Tier-1 (no patch) and removed from checklist; removed stale
-  closed `gemma-d512-tile` and replaced `vllm-sglang` with the vLLM-informed
-  batched-inference items above.
+  closed REJECT at Tier-1 (no patch); removed stale closed `gemma-d512-tile`
+  and replaced `vllm-sglang` with the vLLM-informed batched-inference items
+  above. No active GPU job.
+
+## Completed task (2026-12-22) — iter36 ACCEPT, DFlash2 full-block + adaptive verify as patch 8
+
+- **Outcome:** iter36 `dflash2-fullblock-verify-truncation` **ACCEPT** under
+  **Path 2 (stackable micro-win)** for series entry **8**
+  `dflash2-fullblock-adaptive-verify.patch` (role `core` in
+  `patches/manifest.tsv`, `no-pr`, ours, host/common, default off). Path 1
+  (+5 % deep decode bar) was **not** met. Measured on base `d830ee1d3` =
+  upstream `075e6c75d9` + **6 patches**, build13526; accepted iter35 patch 7
+  was pending the next rebuild and not in the measured binary. Accepted patch 8
+  adds to the pending stack, so the **next rebuild/tag must include all 8
+  patches** (patch 7 + patch 8); baseline/build left untouched. Not pushed/
+  tagged, no upstream PR. Result doc:
+  `bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`; plan/evidence/
+  verdict `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter36.md`; raw runs
+  `$BENCH_ROOT/results/runs/iter36-*`.
+- **Change/mechanism:** 3 host/common files +210/−11 (`common/common.h`,
+  `common/arg.cpp`, `common/speculative.cpp`; diff sha256
+  `d01cf56aec3680cedbefb99345906084ecad5cc02747241d05fc7bdda33d4de3`);
+  candidate `llama-server` sha256 `e427d4ea...`; no model/kernel/server/CMake/
+  harness/GGUF change. Default-off `--spec-draft-full-block`
+  (`LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK`) makes DFlash2 compute the draft forward/
+  lattice with the trained `block_size` geometry from `dflash.block_size`
+  metadata (16 = anchor + 15 drafts for Muse; generic, no hardcoding) and
+  truncate only the returned prefix to effective verify width; adaptive reuses
+  iter34 per-position acceptance EMA scaffold/constants unchanged
+  (`alpha=0.25/init=1.0/floor=0.10/probe=0.25`, shared batch max width) and
+  records actual returned `result.size()` in `last_draft` (fixes iter34 verdict
+  finding 4). `p_min` early stop remains inside prefix; off path baseline-
+  identical, no new INFO/alloc/work; non-DFlash family and non-DFlash2
+  `full_block` warn once/keep baseline geometry; DFlash2 adaptive without
+  full-block warns about shrink coupling. Tier-0 static proof 174/174 objects,
+  164/164 device metadata/symbols/text (82 raw + 82 exact prefix-map, 0
+  CUID-layout exceptions), outer `.text` 174/174; literal `libggml-hip.so` SHA
+  difference (`dc542233...` vs baseline `1db9ef3d...`) recorded as metadata
+  path/CUID only under controlled equivalence.
+- **Prior art / Stage 0 proxy:** strix `--spec-draft-adaptive` option/EMA/
+  shared-width scaffold adopted, not its accepted-count EMA, and strix still
+  couples `n_block_tokens = n_draft + 1`; upstream #34109 open adaptive
+  DFlash-family length request; #33429 open ANS post-draft pruning; #35371
+  redundant DFlash2 copies orthogonal. Stage -1 source proof passed. Stage 0
+  baseline no-build `p_min` proxy (`n_max 15`): d16K p_min 0/.25/.50/.75 pps
+  6.74774/7.30610/7.36514/7.91240, draft_n 306/195/76/52, accepted
+  40/41/39/39, drafted/round 13.909/9.286/3.619/2.600, digests identical
+  `2e2f13fc...`; d64K p_min0 5.79785 (306/40, 13.909) vs p_min.75 6.62557
+  (+14.3 %, 40/35, 1.905), digests identical, prompt phase 2.6 % slower single
+  unpaired order (noted).
+- **Tier 0 / Stage 2a-c:** Gemma Q4_K_XL KLD off/on/same-binary all mean
+  −0.000000 / max 0.000038 / top-p 100 % / PPL 2409.272613; E4B PPL off/on
+  both 45.9449 ± 3.84970. Shallow `iter36-t2-shallow-*`: digests/lv4
+  identical (326 drafts/162 accept, mean drafted 12.074, width 15 inactive),
+  summary value +0.33 % / JSONL −0.30 % (within 0.5 %), GTT p90 equal. d16K
+  fixed full-block n_max5/n_max7: 7.779/7.710 vs off 6.745 t/s (+15.3 %/
+  +14.3 %), accepted **41 vs 40**, drafted/round 5.000/6.905, digests
+  identical, reallocs 0/0. d16K adaptive full-block: off 6.7613 → on 7.0104
+  (+3.68 %, dirs +3.43/+3.94 %), drafted/round 13.909→8.522, accepted 40 both,
+  mean len 2.82→2.74, digests identical, reuse 17/reallocs 0, GTT p90 equal
+  22,044.5 MiB. **Tag collision:** Stage 2c off arms reused Stage 2b
+  `iter36-t2-d16k-off-a/b`, overwriting gtt-trace/sys-server sidecars
+  (JSONL/logs/spec-profile intact; decision evidence in summary/JSONL).
+- **Owner-approved exception:** Stage 2c d16K `prompt_ms` paired mean **+0.674 %**
+  vs off (171,330→172,484 ms; on-a outlier +1.46 %, reverse on-b −0.11 %) was
+  above the 0.5 % guard. Owner waived it as noise (option 2) on 2026-12-21 and
+  proceeded directly to Stage 2d deep (no Stage 2c rerun) because changed code
+  runs only in decode draft/accept and prompt is unaffected by construction.
+  Recorded before deep.
+- **Stage 2d deep d64K paired (two blocks):** block 1 `iter36-t2-deep-*` off
+  mean 5.90678 → on 6.05475 t/s **+2.505 %** (dirs +0.600/+4.410), prompt
+  −0.118 %; block 2 `iter36-t2-deep2-*` off 5.93793 → on 6.16383
+  **+3.804 %** (dirs +4.890/+2.733), prompt +0.023 %. **Combined blocks 1+2:**
+  off 5.92235 → on 6.10929 t/s **+3.157 %**, combined directions **+2.745 %/
+  +3.572 %**, combined prompt **−0.047 %**. All prompt_n 65503; all digests
+  identical `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f`;
+  `draft_n` **306→194**, drafted/round **13.909→8.08–8.44**, accepted 40→38/39,
+  mean len 2.82→2.58–2.70, rounds 22→23/24, `dur_draft_ms` similar (full draft
+  geometry compute unchanged), ~34 % fewer target verify rows. Graph reallocs
+  0/0 all; GTT p90 equal 22,044.5 MiB, peaks no growth/no OOM (no capacity
+  claim). Path 2 conditions verified; measured incrementally on cumulative
+  `d830ee1d3` (patches 7+8 not yet run together in a rebuilt binary; release
+  suite must confirm).
+- **Disposition:** patch file/manifest/series entries added (entry 8, role
+  `core`, `no-pr`); worktree/branch `llama-iter36`/
+  `iter36-dflash2-fullblock-verify` removed after patch extraction; diff
+  `/tmp/opencode/iter36.diff`; raw runs retained. Baseline
+  `igpu-build` `d830ee1d3` and `build-igpu/bin` build13526 untouched.
+  Docs updated: `STACK.md` (overview + §8), `RELEASE-igpu.md`,
+  `BENCHMARKS.md`, `README.md`, `HISTORY.md`, this file. No active GPU job;
+  next high backlog `kvu-hip-kv-rows`, `batch-serving-throughput`,
+  `adaptive-draft-warmup-schedule`.
 
 ## Completed task (2026-12-21) — iter35 ACCEPT, q8_0 sparse KV tile as patch 7
 
@@ -283,17 +377,20 @@ unchanged until next rebuild.
 - **Repo:** local `main` includes PMU harness commit `c45dccc75`, PMU ceiling
   commit `fd5723b0e`, pure-read/write ceiling `77ef5804c`, profiling-gaps
   closeout `55607e897`, harness HEAD `0486a007a2eb` (prior PMU/profiling state
-  remains), and the iter35 closeout docs (patch 7 + manifest/series and commit
-  handled in the same closeout after scribe); **not pushed** (no stale untracked
-  files). Earlier local commits: host-stage profiling, info-sweep doc/checklist,
-  task-state. Local `upstream/master` was fetched to **`cd2112da8`**
-  (2026-12-20); baseline worktree remains `d830ee1d3` (upstream `075e6c75d9` +
-  6 patches; accepted patch 7 pending next rebuild) — no rebase yet.
+  remains), and the iter35/iter36 closeout docs (patch 7 + patch 8 +
+  manifest/series and commits handled in the same closeouts after scribe);
+  **not pushed** (no stale untracked files). Earlier local commits: host-stage
+  profiling, info-sweep doc/checklist, task-state. Local `upstream/master` was
+  fetched to **`cd2112da8`** (2026-12-20); baseline worktree remains
+  `d830ee1d3` (upstream `075e6c75d9` + 6 patches; accepted patches 7 and 8
+  pending next rebuild) — no rebase yet.
 - **Current baseline source/build (REBASED 2026-12-19):** source worktree
   `/var/home/fine/gitclones/igpu-build` branch `igpu-next` HEAD
   **`d830ee1d3`** = upstream `075e6c75d9` + **6-patch series** + CI workflow
-  (9 series commits). Accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) is
-  pending the next rebuild/tag; build13526 below remains the 6-patch build.
+  (9 series commits). Accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) and
+  patch 8 (`dflash2-fullblock-adaptive-verify.patch`) are pending the next
+  rebuild/tag; build13526 below remains the 6-patch build; the next release
+  rebuild must include all 8 patches.
   Build canonical dual succeeded in steambox with
   `SKIP_DEVICE_CHECK=1`, `JOBS=nproc` into this repo's
   `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin`:
@@ -331,9 +428,11 @@ unchanged until next rebuild.
       max **0.000038**, top-p 100%, PPL identical; base logits file sha
       `d75dcb8c...` identical in both runs. Old 98ab422e0 rows superseded.
 - **No GPU job is active.** No probe worktree left behind for closed
-  iterations (iter26–34 worktrees/branches deleted, including iter34
-  `llama-iter34`/branch `iter34-muse-adaptive-draft`; diff preserved at
-  `/tmp/opencode/iter34.diff`; raw runs retained). `host-stage-profile-method`
+  iterations (iter26–36 worktrees/branches deleted, including iter34
+  `llama-iter34`/branch `iter34-muse-adaptive-draft` and iter36
+  `llama-iter36`/branch `iter36-dflash2-fullblock-verify`; diffs preserved at
+  `/tmp/opencode/iter34.diff` and `/tmp/opencode/iter36.diff`; raw runs
+  retained). `host-stage-profile-method`
   completed 2026-12-20 (`HOST-STAGE-PROFILE-2026-12-20.md`): added
   `bench/run.py host` (rocprofv3 runtime/kernel/sys trace + target-only `/proc`
   sampler for CPU/faults/I/O/GGUF RSS/sclk), `bench/tools/host_profile.py`
@@ -714,13 +813,15 @@ a llama-swap-routed catalogue:
 
 ## Open checklist (source `bench/checklist.json` -> `CHECKLIST.md`)
 
-- **Active/ongoing:** none. iter34 `muse-adaptive-draft-length` closed
-  REJECT at Tier-1 d64K 2026-12-21 (no production patch; result
-  `MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`) and its checklist item removed.
-  Earlier same day iter35 `iter14-gemma-recovery-plan` completed: patch 7
-  `hip-fa-sparse-quant-kv.patch` accepted under Path-2 deterministic
-  work-removal + reduced re-gate; `FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`.
-  No GPU job active.
+- **Active/ongoing:** none. iter36 `dflash2-fullblock-verify-truncation`
+  completed ACCEPT as patch 8 on 2026-12-22 (result
+  `DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`); orchestrator removes the checklist
+  item. Earlier: iter34 `muse-adaptive-draft-length` closed REJECT at Tier-1
+  d64K 2026-12-21 (no production patch;
+  `MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`); iter35
+  `iter14-gemma-recovery-plan` completed patch 7 `hip-fa-sparse-quant-kv.patch`
+  under Path-2 deterministic work-removal + reduced re-gate
+  (`FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`). No GPU job active.
 - **Next queued high backlog:** `kvu-hip-kv-rows` (HIP `flash_attn_ext_rows`
   for unified KV; check PR watchlist #35400/#33992 first on gfx1152;
   prerequisite for unified/batched KV), `batch-serving-throughput` (small-model
@@ -730,7 +831,9 @@ a llama-swap-routed catalogue:
   with a width-stability/quality fix and keep steady-state
   `alpha=0.25`/`floor=0.10`/`probe=0.25`). Baseline `d830ee1d3` / build13526
   remains 6 patches until the next rebuild; accepted patch 7
-  (`hip-fa-sparse-quant-kv.patch`) must be included in that rebuild/tag.
+  (`hip-fa-sparse-quant-kv.patch`) and patch 8
+  (`dflash2-fullblock-adaptive-verify.patch`) must be included in that
+  rebuild/tag (8 patches total).
 - **Backlog medium:** `batch-vllm-scope`, `batch-scheduler-token-budget`,
   `batch-decode-graph-gemm` (upstreamable vLLM-informed pieces);
   `kvu-swa-cache-reuse`; `muse-dflash-depth-paired`;
@@ -742,7 +845,7 @@ a llama-swap-routed catalogue:
   `muse-image-384k-smoke` (now np2+kvu/iq4_nl/f16 SWA load-validated; actual
   image request pending); `llamaswap-timeslice-smoke` (switch path measured;
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
-  `gate-on-kld-table` (7-patch); `next-igpu-release`; `gemma-e4b-audio-role`.
+  `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`.
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
   comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
@@ -763,6 +866,32 @@ a llama-swap-routed catalogue:
 
 ## Key measured truth (do not relitigate)
 
+- **Muse DFlash2 full-block geometry + adaptive verify prefix — ACCEPTED as
+  patch 8 under Path 2** (`DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter36.md`): default-off host/common
+  `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` + `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`;
+  DFlash2 computes full trained `block_size`-token draft geometry and
+  truncates only the returned verify prefix using iter34 EMA constants
+  unchanged (`alpha=0.25/init=1.0/floor=0.10/probe=0.25`). Deep d64K paired
+  two blocks combined off **5.92235 → on 6.10929 t/s (+3.157 %)**, combined
+  directions **+2.745 %/+3.572 %** both positive (block 1 +2.505 % dirs
+  +0.600/+4.410; block 2 +3.804 % dirs +4.890/+2.733); `draft_n` 306→194,
+  drafted/round 13.909→8.08–8.44, accepted 40→38/39, rounds 22→23/24,
+  `dur_draft_ms` similar, ~34 % fewer target verify rows; all digests
+  identical `2e2f13fc...`, combined prompt −0.047 %. d16K fixed full-block
+  n5/n7 +15.3/+14.3 % with accepted **41 vs 40**; d16K adaptive +3.68 %,
+  drafted/round 13.909→8.522, accepted 40 both; shallow guard digests/counters
+  identical, value +0.33 % / JSONL −0.30 % (within 0.5 %); Tier0 Gemma KLD
+  control floor and E4B PPL 45.9449 passed. Graph reallocs 0/0, GTT p90 equal
+  22,044.5 MiB/no peak growth, no OOM. Path 1 (+5 %) not met. **Owner-approved
+  exception:** Stage 2c d16K `prompt_ms` paired mean +0.674 % (above 0.5 %
+  guard) waived as noise (option 2) before deep because changed code runs only
+  in decode draft/accept. Measured on cumulative `d830ee1d3` (upstream
+  `075e6c75d9` + 6 patches/build13526); pending patch 7 + new patch 8 => next
+  rebuild/tag must include all 8 patches. Candidate worktree/branch removed
+  after patch extraction; raw runs retained. Next high backlog
+  `kvu-hip-kv-rows`, `batch-serving-throughput`,
+  `adaptive-draft-warmup-schedule`.
 - **Muse DFlash adaptive draft length — REJECTED at Tier-1 d64K, no patch**
   (`MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`,
   `TUNING-{PLAN,EVIDENCE,VERDICT}-iter34.md`): default-off generic
@@ -961,27 +1090,40 @@ a llama-swap-routed catalogue:
 
 ## Compaction block — next moves for a fresh context
 
-**Latest (2026-12-21, after iter34 close):** iter34
-`muse-adaptive-draft-length` closed **REJECT / no production patch** at
-Tier-1 d64K. Result `bench/results/MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`;
-plan/evidence/verdict `TUNING-{PLAN,EVIDENCE,VERDICT}-iter34.md`; raw
-`iter34-*`; diff `/tmp/opencode/iter34.diff`. Stage 0 fixed15/5 d16K +12.4 %,
-d64K −0.27 % noise, digests identical; Stage 1a shallow inactive guard
-+1.04 %; Stage 1b d16K active width 13.909→8.500, `draft_n` 306→187,
-accepted 40 both, **+2.544 %** both directions, digest identical; Tier0
-KLD/PPL passed; Tier1 d64K ON **5.5172 vs OFF 5.8159 t/s (−5.135 %)**, both
-directions negative, prompt −2.15 %, digests identical, `draft_n` 194 vs 306,
-accepted 37 vs 40, rounds 25 vs 22, mean width 7.760 vs 13.909. Failure is
-**shrink-induced acceptance/round loss, not just cold-start lag**; Path 1/2
-failed; no second block; constants not tuned. Reviewer accepted code with
-controlled `libggml-hip` equivalence waiver before Stage 1. Probe
-worktree/branch removed after diff preserved (`/tmp/opencode/iter34.diff`);
-baseline `d830ee1d3`/build13526 unchanged; no active GPU job; checklist
-`muse-adaptive-draft-length` removed. Next high backlog: `kvu-hip-kv-rows`,
-`batch-serving-throughput`, plus owner-directed `adaptive-draft-warmup-schedule`
-(warm-up caveat above).
+**Latest (2026-12-22, after iter36 close):** iter36
+`dflash2-fullblock-verify-truncation` closed **ACCEPT** under Path 2 as series
+entry 8 `dflash2-fullblock-adaptive-verify.patch` (role `core`, `no-pr`, ours,
+host/common, default off `LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK=1` +
+`LLAMA_ARG_SPEC_DRAFT_ADAPTIVE=1`). Result
+`bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`; plan/evidence/verdict
+`TUNING-{PLAN,EVIDENCE,VERDICT}-iter36.md`; raw `iter36-*`; diff
+`/tmp/opencode/iter36.diff`. Mechanism: full trained `block_size` draft
+geometry + truncated returned verify prefix via iter34 EMA constants
+unchanged; `last_draft` records actual returned size. Deep d64K two paired
+blocks combined off **5.92235 → on 6.10929 t/s (+3.157 %)**, combined
+directions **+2.745/+3.572 %** both positive (block 1 +2.505 % dirs
++0.600/+4.410; block 2 +3.804 % dirs +4.890/+2.733), prompt −0.047 %;
+`draft_n` 306→194, drafted/round 13.909→8.08–8.44, accepted 40→38/39, rounds
+22→23/24, ~34 % fewer target verify rows; all digests identical `2e2f13fc...`;
+graph reallocs 0/0, GTT p90 equal/no peak growth. d16K fixed full-block n5/n7
++15.3/+14.3 % accepted 41 vs 40; d16K adaptive +3.68 % drafted/round
+13.909→8.522 accepted 40 both; shallow guard digests/counters identical, value
++0.33 % / JSONL −0.30 %. Tier0 KLD/PPL control floor passed. **Owner-approved
+exception:** Stage 2c d16K prompt_ms +0.674 % waived as noise (option 2)
+before deep. Path 1 (+5 %) not met; Path 2 passed. Measured on `d830ee1d3`
+(upstream `075e6c75d9` + 6 patches, build13526); pending patch 7 + new patch 8
+must be in the next rebuild/tag (8 patches). Worktree/branch removed after
+patch extraction; baseline/build untouched; no active GPU job; checklist item
+removed by orchestrator. Next high backlog `kvu-hip-kv-rows`,
+`batch-serving-throughput`, `adaptive-draft-warmup-schedule`.
 
-**Earlier same day:** iter35 closed **ACCEPT** — corrected q8_0 sparse-KV
+**Earlier (2026-12-21):** iter34 `muse-adaptive-draft-length` closed **REJECT /
+no production patch** at Tier-1 d64K
+(`MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`; Stage 1b d16K +2.544 %;
+Tier1 d64K ON 5.5172 vs OFF 5.8159 t/s −5.135 %, both directions negative,
+digests identical; shrink-induced acceptance/round loss, not just cold-start
+lag; constants not tuned; worktree/branch removed, diff
+`/tmp/opencode/iter34.diff`). iter35 closed **ACCEPT** — corrected q8_0 sparse-KV
 tile accepted as series entry 7 (`hip-fa-sparse-quant-kv.patch`, gate
 `GGML_CUDA_FA_SPARSE_QUANT_KV=1` default 0; diff sha `452f16bd...`; final
 candidate lib sha `148c6cb...` on base `d830ee1d3`; result
@@ -1187,8 +1329,10 @@ job.
    model refs see docs under `bench/results/`.
 10. **Release/upstream:** `next-igpu-release` still open; published tag stale
    9-patch `igpu-20261217`; accepted iter35 patch 7 (`hip-fa-sparse-quant-kv.patch`)
-   on baseline `d830ee1d3` is pending the next rebuild/tag and refreshed suite
-   (baseline build13526 remains 6 patches until then); PR #34900 open (no
+   and iter36 patch 8 (`dflash2-fullblock-adaptive-verify.patch`) on baseline
+   `d830ee1d3` are pending the next rebuild/tag and refreshed suite (baseline
+   build13526 remains 6 patches until then; next rebuild must include all 8
+   patches); PR #34900 open (no
    mutations without owner); Cascade-3 waiting for official GGUF; Mistral5
    dropped. Docs via `check_docs.py` and gated `commit` (no upstream PR/issue
    numbers in commit messages); commit/push changes before compaction end.
@@ -1196,6 +1340,7 @@ job.
    `bench/results/LLAMA-SWAP-SWITCH-2026-12-21.md`,
    `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`,
    `bench/results/FA-SPARSE-QUANT-KV-ITER35-2026-12-21.md`,
+   `bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
    `bench/results/MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`,
    `bench/tools/llama_swap_switch.py`,
    `bench/results/DECODE-WEIGHT-PREFETCH-iter33-2026-12-20.md`,
@@ -1207,22 +1352,23 @@ job.
    `bench/results/{MUSE-PREFILL-ATTN-2026-12-20.md,MUSE-PROFILE,MUSE-ISA,
    CAPACITY-ROLES,FIT-MUSE,FIT-QWEN,DRAFT-BENEFIT,GEMMA4-E4B-AUDIO,
    GEMMA4-NP2-CONTEXT}-2026-12-19.md`,
-   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31,32,33,34,35}.md`,
+   `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter{29,30,31,32,33,34,35,36}.md`,
    `bench/server_prompts.json`, raw runs
-   `$BENCH_ROOT/results/runs/{iter35f-*,iter35-*,iter34-*,iter33-*,iter32-*,
-   iter31-*,iter30-*,iter29-*,
+   `$BENCH_ROOT/results/runs/{iter36-*,iter35f-*,iter35-*,iter34-*,iter33-*,
+   iter32-*,iter31-*,iter30-*,iter29-*,
    muse-prof-*,smoke-*,baseline075e-*,gemma-*,muse-*,muse-fit-*,fit-*,
    hostprof-*}`, scratch
-   `/tmp/opencode/{iter35-tester,iter35e-proof,iter35.diff,iter34*,iter34.diff,
-   iter33*,iter32.diff,iter32*,iter31.diff,iter31-objcmp.txt,
-   iter31-remap/results.tsv,iter30*,iter29*,draft-benefit,fit-probe,muse-fit,
-   smoke,muse-isa-audit}`; backups under `/tmp/opencode/*.before-20261219*`.
+   `/tmp/opencode/{iter36*,iter36.diff,iter35-tester,iter35e-proof,iter35.diff,
+   iter34*,iter34.diff,iter33*,iter32.diff,iter32*,iter31.diff,
+   iter31-objcmp.txt,iter31-remap/results.tsv,iter30*,iter29*,draft-benefit,
+   fit-probe,muse-fit,smoke,muse-isa-audit}`; backups under
+   `/tmp/opencode/*.before-20261219*`.
 
 ## Trees
 
 | tree | role |
 |---|---|
-| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `075e6c75d9` + **6 patches** + CI workflow (9 series commits), branch `igpu-next` HEAD `d830ee1d3`, build13526; dual Vulkan+HIP gfx1152; includes merged #32741 and #35153; iter35 accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) pending next rebuild/tag |
+| `/var/home/fine/gitclones/igpu-build` -> build in `/var/home/fine/gitclones/llama-cpp-860M/build-igpu/bin` | current baseline source/build: upstream `075e6c75d9` + **6 patches** + CI workflow (9 series commits), branch `igpu-next` HEAD `d830ee1d3`, build13526; dual Vulkan+HIP gfx1152; includes merged #32741 and #35153; accepted patch 7 (`hip-fa-sparse-quant-kv.patch`) and patch 8 (`dflash2-fullblock-adaptive-verify.patch`) pending next rebuild/tag (8 patches total) |
 | `$BENCH_SRC/llama-upstream-dual` | stock reference: clean detached `98c03e148c`, dual build 2026-12-16 |
 | `$BENCH_SRC/llama-fork-dual` | prior `tools/kld-stream` worktree at `fca76e14b`; not the new baseline |
 | `$BENCH_SRC/llama-igpu` | old release worktree at `igpu-20261217` (`3bbb570ad9`, 9 patches); do not use for new measurements |

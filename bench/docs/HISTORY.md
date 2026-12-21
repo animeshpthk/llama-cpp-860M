@@ -3507,3 +3507,97 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   next high backlog `kvu-hip-kv-rows`, `batch-serving-throughput`, plus
   owner-directed high `adaptive-draft-warmup-schedule` (evaluate only with
   width-stability/quality fix; keep steady-state constants).
+
+## 2026-12-22 — iter36 closed: DFlash2 full-block + adaptive verify accepted as patch 8 (Path 2)
+
+- **Outcome:** iter36 `dflash2-fullblock-verify-truncation` **ACCEPT** under
+  Path 2 (stackable micro-win) for series entry **8**
+  `dflash2-fullblock-adaptive-verify.patch` (role `core`, manifest `no-pr`,
+  ours, host/common, default off). Path 1 (+5 % deep speed bar) was not met.
+  Measured cumulative stack: base `d830ee1d3` = upstream `075e6c75d9` + **6
+  patches**, build13526; accepted iter35 patch 7 was pending the next rebuild
+  and not in the measured binary. Final accepted patch adds entry 8, so the
+  **next rebuild/tag must include all 8 patches** (patch 7 + patch 8); baseline
+  `igpu-build` `d830ee1d3` and `build-igpu/bin` build13526 were left untouched.
+  Not pushed/tagged, no upstream PR. Result doc:
+  `bench/results/DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`.
+- **Change/mechanism:** `common/common.h`, `common/arg.cpp`,
+  `common/speculative.cpp` (+210/−11; diff sha256
+  `d01cf56aec3680cedbefb99345906084ecad5cc02747241d05fc7bdda33d4de3`; no
+  model/kernel/server/CMake/harness/GGUF change). Adds default-off
+  `--spec-draft-full-block` (`LLAMA_ARG_SPEC_DRAFT_FULL_BLOCK`) and
+  `--spec-draft-adaptive` (`LLAMA_ARG_SPEC_DRAFT_ADAPTIVE`). With `full_block`
+  DFlash2 computes its draft forward/lattice using trained `block_size` from
+  `dflash.block_size` metadata (16 = anchor + 15 draft positions; generic, no
+  model hardcoding) and truncates only the returned prefix to effective verify
+  width; adaptive reuses iter34 per-position acceptance-EMA scaffold/constants
+  unchanged (`alpha=0.25/init=1.0/floor=0.10/probe=0.25`, shared batch max
+  width) and records actual returned `result.size()` in `last_draft`. `p_min`
+  early stop remains inside the returned prefix; off/unset path baseline-
+  identical with no new INFO/alloc/work; non-DFlash family and non-DFlash2
+  `full_block` warn once and keep baseline geometry; DFlash2 adaptive without
+  full-block warns about the shrink coupling. Candidate `llama-server` sha256
+  `e427d4ea2beb3211c2012da19596025a407dd32d9b329778bc357df0b43370aa`; Tier-0
+  static proof 174/174 objects, 164/164 device metadata/symbols/text (82 raw +
+  82 exact prefix-map, 0 CUID-layout exceptions), outer `.text` 174/174; literal
+  `libggml-hip.so` sha difference (`dc542233...` vs baseline `1db9ef3d...`)
+  recorded as metadata path/CUID only under controlled equivalence.
+- **Prior art / Stage 0 proxy:** strix `--spec-draft-adaptive` option/EMA/
+  shared-width scaffold adopted, not its accepted-count EMA, and strix still
+  couples `n_block_tokens = n_draft + 1`; upstream #34109 open adaptive
+  DFlash-family length request, #33429 open ANS post-draft pruning, #35371
+  redundant DFlash2 copies (orthogonal). Stage -1 source proof passed
+  (DFlash2 `n_tokens/n_blocks` drives conv/selector geometry; `p_min` checked
+  after single full-block `llama_process`; host/common-only viable). Stage 0
+  baseline no-build `p_min` proxy (n_max15, baseline binary): d16K p_min 0 /
+  .25 / .50 / .75 pps 6.74774/7.30610/7.36514/7.91240, draft_n
+  306/195/76/52, accepted 40/41/39/39, drafted/round 13.909/9.286/3.619/2.600,
+  digests identical `2e2f13fc...`; d64K p_min0 5.79785 (306/40, drafted/round
+  13.909) vs p_min.75 6.62557 (+14.3 %, 40/35, 1.905), digests identical,
+  prompt phase 2.6 % slower single unpaired order (noted).
+- **Tier 0 / Stage 2a-c:** Gemma Q4_K_XL KLD baseline-vs-off/on and same-binary
+  off-vs-on all mean −0.000000 / max+99.9 % 0.000038 / top-p 100 % / PPL
+  2409.272613; E4B PPL off/on both 45.9449 ± 3.84970. Shallow guard
+  `iter36-t2-shallow-*`: digests/counters identical (lv4 326 drafts/162 accept,
+  mean drafted 12.074, width 15 inactive), summary value +0.33 %, JSONL
+  −0.30 % (within 0.5 %), GTT p90 equal. d16K fixed full-block (`n_max 5` /
+  `7`): 7.779 / 7.710 vs off 6.745 t/s (+15.3 %/+14.3 %), accepted **41 vs 40**,
+  mean len 2.95, drafted/round 5.000/6.905, digests identical, reallocs 0/0.
+  d16K adaptive full-block: off 6.7613 → on 7.0104 pps (+3.68 %, dirs
+  +3.43/+3.94 %), drafted/round 13.909→8.522, accepted 40 both, mean len
+  2.82→2.74, digests identical, reuse 17/reallocs 0, GTT p90 equal 22,044.5
+  MiB. **Known tag collision:** Stage 2c off arms reused Stage 2b
+  `iter36-t2-d16k-off-a/b`, overwriting gtt-trace/sys-server sidecars (JSONL/
+  logs/spec-profile intact; Stage 2b decision in summary/JSONL).
+- **Owner-approved exception:** Stage 2c d16K `prompt_ms` paired mean +0.674 %
+  vs off (171,330→172,484 ms; on-a outlier +1.46 %, reverse on-b −0.11 %) was
+  above the 0.5 % guard; owner waived it as noise (option 2) on 2026-12-21 and
+  proceeded directly to Stage 2d deep (no Stage 2c rerun), as changed code runs
+  only in decode draft/accept and prompt is unaffected by construction.
+- **Stage 2d deep d64K paired (two blocks):** first block
+  `iter36-t2-deep-{off,on}-{a,b}` off mean 5.90678 → on 6.05475 t/s
+  **+2.505 %** (dirs +0.600/+4.410); block 2 `iter36-t2-deep2-*` off 5.93793
+  → on 6.16383 **+3.804 %** (dirs +4.890/+2.733). **Combined blocks 1+2:**
+  off 5.92235 → on 6.10929 t/s **+3.157 %**, combined directions
+  **+2.745 %/+3.572 %** both positive; combined `prompt_ms` −0.047 %. All
+  prompt_n 65503, all digests identical
+  `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f`;
+  `draft_n` 306→194, drafted/round 13.909→8.08–8.44, accepted 40→38/39, mean
+  len 2.82→2.58–2.70, rounds 22→23/24, `dur_draft_ms` similar (full draft
+  geometry compute unchanged); ~34 % fewer target verify rows. Graph reallocs
+  0/0 all, GTT p90 equal 22,044.5 MiB, peaks no growth/no OOM (no capacity
+  claim). Path 2 conditions verified (exact greedy/KLD/PPL, both directions
+  positive combined, strict work removal, guards/GTT graphs, generic default-
+  off, measured on cumulative stack `d830ee1d3`).
+- **Disposition/docs:** patch added as `patches/dflash2-fullblock-adaptive-verify.patch`
+  with manifest role `core`/`no-pr` and series line 8; `STACK.md` (overview +
+  §8), `RELEASE-igpu.md` (8 patches), `BENCHMARKS.md` (accepted patch 8
+  section), `README.md` (headline/current payload 8), `HANDOFF.md` updated;
+  result `DFLASH2-FULLBLOCK-ITER36-2026-12-22.md`,
+  `TUNING-{PLAN,EVIDENCE,VERDICT}-iter36.md`. Candidate worktree/branch
+  (`llama-iter36`/`iter36-dflash2-fullblock-verify`) removed after patch
+  extraction; diff `/tmp/opencode/iter36.diff`; raw runs
+  `$BENCH_ROOT/results/runs/iter36-*` retained. No active GPU job; next high
+  backlog `kvu-hip-kv-rows`, `batch-serving-throughput`,
+  `adaptive-draft-warmup-schedule`; next rebuild/tag must include all 8
+  patches.
