@@ -1,4 +1,4 @@
-export const STATUSES = ["ongoing", "waiting-external", "blocked", "parked", "backlog"] as const
+export const STATUSES = ["ongoing", "waiting-external", "pr-watchlist", "blocked", "parked", "backlog"] as const
 export type ChecklistStatus = (typeof STATUSES)[number]
 
 export const PRIORITIES = ["urgent", "high", "medium", "low", "misc"] as const
@@ -25,6 +25,7 @@ const PRIORITY_ORDER: readonly ChecklistPriority[] = PRIORITIES
 const STATUS_HEADINGS: Record<ChecklistStatus, string> = {
   ongoing: "Active",
   "waiting-external": "Waiting on external review",
+  "pr-watchlist": "PR watchlist",
   blocked: "Blocked",
   parked: "Parked / deferred",
   backlog: "Backlog",

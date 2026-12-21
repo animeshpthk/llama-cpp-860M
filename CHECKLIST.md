@@ -61,6 +61,215 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
+## PR watchlist
+
+- [ ] **HIP kv_rows flash attention on RDNA3/RDNA4 (PR #35400)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `pr-watch-35400-hip-kv-rows`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Open; cleaner successor to #33992. Enables use_kv_rows on RDNA3/4 (head <=256); R9700 gfx1201 Qwen4 Q4_K_M q8_0/q8_0 tg128@64k +17.8%, d16k +2.1%, d0 -0.86%, prefill ~within 2%.
+  - Directly targets kvu-hip-kv-rows backlog; needs gfx1152/HIP validation and our iq4_nl/f16 shapes. Check before duplicating implementation.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35400`
+  - `https://github.com/ggml-org/llama.cpp/pull/33992`
+
+  </details>
+
+- [ ] **Server reuse live SWA state for prompt < n_swa (PR #35292)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `pr-watch-35292-swa-live-reuse`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; tested Muse Glimmer 1.5 30B with image. Repeated/follow-up short prompts reuse live SWA state instead of older checkpoint, avoiding image re-encode.
+  - Relevant to Muse/Gemma hybrid SWA and vision serving; verify short-prompt/image behavior and slot reuse.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35292`
+
+  </details>
+
+- [ ] **mtmd LRU RAM cache for image encoder outputs (PR #35364)**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `pr-watch-35364-mtmd-image-cache`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open opt-in --mtmd-embd-cache-mib; Muse Glimmer 1.5 30B + Q8 mmproj on Radeon 780M: warm hits -6.2s (1K image) / -20.1s (2K), parity diff 0.
+  - Repeated-image Muse vision win; default 0 keeps zero-copy path. Test Q4 mmproj, RSS/GTT and real image request.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35364`
+
+  </details>
+
+- [ ] **BF16 layer_inp_dev for DFlash feature buffer (PR #35373)**
+  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `pr-watch-35373-bf16-layer-inp-dev`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; backend-probed BF16 SET_ROWS/GET_ROWS halves layer_inp_dev (200->100 MiB example) and feature transfer bandwidth; SYCL measured without degradation.
+  - Relevant to Muse DFlash 384K headroom/proxy bytes; verify HIP BF16 op support, DFlash acceptance and KLD/exactness.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35373`
+
+  </details>
+
+- [ ] **Remove redundant DFlash2 copies and repeats (PR #35371)**
+  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `pr-watch-35371-dflash2-copies`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; replaces contiguous copies with strided views/broadcasting in DFlash2 draft path to cut temporary memory/traffic/launches. No benchmark in PR body.
+  - Muse DFlash2 draft overhead candidate; needs isolated exactness and A/B before considering.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35371`
+
+  </details>
+
+- [ ] **Experimental SoloSpec one-pass drafter for Muse Glimmer (PR #35316)**
+  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `pr-watch-35316-solospec-muse`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; LoRA self-drafter (~224 MiB vs ~2.8 GiB DFlash weights) claims ~1.6x stock Q8_0 on some prompts.
+  - Quality risk: exact-match tables show 6/8-8/8; requires hard greedy-digest/KLD gate and gfx1152/fit check before any interest.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35316`
+
+  </details>
+
+- [ ] **Upstream merges since baseline — verify on next rebase**
+  - **Priority:** `medium` · **Area:** `upstream` · **ID:** `pr-watch-merged-since-baseline`
+
+  <details><summary>2 notes · 7 refs</summary>
+
+  **Notes**
+  - Merged after 075e6c75d9: #35226 DFlash feature-buffer device check; #35055 mtmd direct batch_ext embeddings; #35142 MMVQ launch simplification; #33745 Vulkan fused MoE; #34011 Vulkan cmd-buffer reuse; #34878 Vulkan BF16; #35314 CUDA small-K matmul.
+  - Pick up on next rebase; expect mmvq.cu conflict with _fq patch and revalidate DFlash/multimodal paths.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35226`
+  - `https://github.com/ggml-org/llama.cpp/pull/35055`
+  - `https://github.com/ggml-org/llama.cpp/pull/35142`
+  - `https://github.com/ggml-org/llama.cpp/pull/33745`
+  - `https://github.com/ggml-org/llama.cpp/pull/34011`
+  - `https://github.com/ggml-org/llama.cpp/pull/34878`
+  - `https://github.com/ggml-org/llama.cpp/pull/35314`
+
+  </details>
+
+- [ ] **Preserve RoPE+SET_ROWS fusion through cache views (PR #35360)**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `pr-watch-35360-rope-setrows-fusion`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open CUDA/HIP graph matcher; gfx1151 +1.09-1.40%, gfx1153 +0.4-0.79%, gfx1150 near neutral; non-unified two-slot cache.
+  - Check applicability to our cache modes and gfx1152; verify exactness notes in PR.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35360`
+
+  </details>
+
+- [ ] **HIP 4-warp MMVQ for few-row matrices on RDNA3.5 (PR #34997)**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `pr-watch-34997-hip-mmvq-warps`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; gfx1151 Qwen4 35B Q8_0 tg128 41.08->41.63 t/s (~+1.3%), other models flat; Qwen4 perplexity shifts within noise.
+  - Candidate op-level probe on gfx1152; check quant/shape eligibility and exactness gate.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/34997`
+
+  </details>
+
+- [ ] **Experimental ngram-tree/suffix/skipgram + ngram PRs (PR #35200 et al.)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `pr-watch-35200-ngram-drafters`
+
+  <details><summary>2 notes · 4 refs</summary>
+
+  **Notes**
+  - Open #35200 experimental drafters; related #35095 shared acceptance traversal, #33856 ngram-mod lookup verify, #32990 ngram-map-k prompt compare fix.
+  - Preliminary Quokka results show no overall gain over ngram-simple and some non-byte-identical outputs; evaluate alongside ngram-complement-config.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35200`
+  - `https://github.com/ggml-org/llama.cpp/pull/35095`
+  - `https://github.com/ggml-org/llama.cpp/pull/33856`
+  - `https://github.com/ggml-org/llama.cpp/pull/32990`
+
+  </details>
+
+- [ ] **Vulkan batch expert uploads with tensor_set_n (PR #35389)**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `pr-watch-35389-vulkan-expert-uploads`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; Vulkan mmap MoE prefill R9700 pp2048 ~350->552 t/s in PR table; gathers expert uploads then calls tensor_set_n; supersedes #34454.
+  - Vulkan/MoE-specific; relevant only if Vulkan path benchmarked.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35389`
+
+  </details>
+
+- [ ] **HIP pad GQA6 to 8 columns at long context on RDNA3.5 (PR #35041)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `pr-watch-35041-hip-gqa6-pad`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open RDNA3.5; FA op 3.25x@32K / 4.36x@128K for GQA6 2-token; DFlash MAI-Code ms/cycle +3-8% at 32K-64K.
+  - Only useful if our model shapes use GQA6; verify gfx1152/head dims.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35041`
+
+  </details>
+
+- [ ] **Row-sparse FA long contexts without full-cache f16 conversion (PR #34480)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `pr-watch-34480-row-sparse-fa`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open CUDA; vec fallback avoids full KV f16 scratch for sparse attention long context, allowing 196K-327K loads where master OOMs; greedy matches at 4K/16K.
+  - Relevant Qwen4 sparse long context on small VRAM; not Muse/Gemma dense path, check APU/HIP applicability.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/34480`
+
+  </details>
+
+- [ ] **Vulkan graph/TOP_K correctness fixes (PR #35346, #35403)**
+  - **Priority:** `low` · **Area:** `upstreamables` · **ID:** `pr-watch-35346-vulkan-graph-fixes`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Open #35346 keeps ADD adjacent to consuming RMS_NORM in graph_optimize (fixes ADD_RMS_NORM fusion changing outputs); #35403 fallback for misaligned TOP_K views.
+  - Vulkan correctness fixes; relevant if Vulkan build is used for Gemma/Qwen.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35346`
+  - `https://github.com/ggml-org/llama.cpp/pull/35403`
+
+  </details>
+
 ## Blocked
 
 - [ ] **Dense re-quant to ~4.5 bpw — blocked**
