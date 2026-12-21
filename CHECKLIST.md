@@ -11,6 +11,24 @@ Delete items when done; edit via the `checklist_*` tools.
 Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 `BENCHMARKS.md`, `AGENTS.md` and `bench/results/*.md`.
 
+## Active
+
+- [ ] **Decouple DFlash2 full-block draft from adaptive verify width**
+  - **Priority:** `high` · **Area:** `muse-decode` · **ID:** `dflash2-fullblock-verify-truncation`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Root cause from iter34: adaptive shrink reduced DFlash2 n_block_tokens, collapsing draft acceptance at d64K (accepted 40->37, rounds 22->25, decode -5.14%) even though per-round time fell. Stage0 fixed5 showed the same block-width quality loss.
+  - Iter36 plan: keep DFlash2 full trained block (block_size=16 / n_block_tokens=n_max+1) for draft forward/lattice, truncate the returned draft prefix to adaptive/fixed verify width before target verification; EMA/last_draft must track the verified width. Stage -1 source/prior art; Stage0 p_min/proxy probe; Stage1 candidate; hard digest/KLD/PPL and shallow/d16K/d64K paired guards; default-off generic host/common code only.
+
+  **Refs**
+  - `bench/results/MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`
+  - `bench/results/TUNING-EVIDENCE-iter34.md`
+  - `bench/results/TUNING-PLAN-iter34.md`
+
+  </details>
+
 ## Waiting on external review
 
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
