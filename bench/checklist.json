@@ -354,26 +354,6 @@
       ]
     },
     {
-      "id": "muse-adaptive-draft-length",
-      "status": "ongoing",
-      "priority": "high",
-      "area": "muse-decode",
-      "title": "Evaluate Muse DFlash adaptive draft length at long context",
-      "notes": [
-        "Active 2026-12-21 (resumed from prepared iter34 state): default-off generic per-position acceptance-EMA adaptive DFlash width (not strix accepted-count EMA); Stage -1 source, Stage 0 fixed 15/5 d16K+d64K probe, Stage 1 shallow/d16K screens, Stage 2 exactness + shallow/d64K pairs; >=5% deep decode-phase or stackable >=0.5% path; worktree llama-iter34 prepared.",
-        "Strix prior-art `--spec-draft-adaptive` (per-seq acceptance EMA, probe-up on full accept); upstream issue #34109. Deep iter30 acceptance 39/321=12.15% (draft 10.9% of steady decode); shallow 43.5% must not regress.",
-        "Deep data sharpens/bounds upside: Muse no-draft 64K 5.03 t/s/16.137 GB/tok; one unpaired deep DFlash15 arm ~5.57-5.9 t/s (acceptance12.15%, draft10.9% wall, target verify87.2%); shallow 2.0-2.3x. Pair deep baseline curve first (muse-dflash-depth-paired); adaptive is a few-% deep gain, not 2x."
-      ],
-      "refs": [
-        "bench/results/TUNING-PLAN-iter34.md",
-        "bench/results/MUSE-DFLASH-PIPELINE-2026-12-20.md",
-        "bench/results/INFO-SWEEP-2026-12-20.md",
-        "https://github.com/ggml-org/llama.cpp/issues/34109",
-        "https://github.com/halo-box/strix-llama.cpp/blob/0d74e79f9a7c06806e15ae029ca9e3b841b21031/common/speculative.cpp",
-        "bench/results/PROFILING-GAPS-2026-12-20.md"
-      ]
-    },
-    {
       "id": "qwen4-shortrow-q8-matvec",
       "status": "backlog",
       "priority": "medium",
@@ -545,7 +525,7 @@
       "area": "serving",
       "title": "HIP flash_attn_ext_rows for unified KV",
       "notes": [
-        "Paused to backlog 2026-12-21 while Muse DFlash adaptive draft length is active; resume after iter34 closes (ROCm resolve_fused_ops assigns K/V rows to CPU and disables fused_kv_rows).",
+        "Resume after iter34 closed rejected (2026-12-21); PR watchlist #35400 (and older #33992) directly targets HIP kv_rows FA on RDNA3/4 and should be tested first on gfx1152.",
         "Enable/validate HIP vec decode + tile prefill rows paths for iq4_nl/q8_0/f16 GQA shapes (Muse/Gemma); then A/B np2 kvu vs np1/one-slot and run correctness tests."
       ],
       "refs": [
@@ -898,12 +878,12 @@
     {
       "id": "adaptive-draft-warmup-schedule",
       "status": "backlog",
-      "priority": "medium",
+      "priority": "high",
       "area": "muse-decode",
       "title": "Evaluate adaptive draft warm-up/cooling schedule",
       "notes": [
-        "Current iter34 constant alpha=0.25/init=1.0 needs ~9 rounds (true-zero tail) to ~16 rounds (near-floor) to shrink; Stage1b d16K on totals are consistent with ~9 early rounds at width15 then ~13 at ~4. Keep steady-state alpha=0.25/floor=0.10/probe=0.25; use faster early alpha or sample-count/Bayesian posterior for the first few observations, then clamp to current defaults.",
-        "Evaluate after iter34 Tier1: current vs early-fast schedule at shallow/d16K/d64K paired, with per-round width logging and hard digest/KLD/prompt/GTT gates. Risks: early noise/shallow 43.5% guard, DFlash2 width-quality coupling (Stage0 fixed5 d64K), graph shapes, and preserving non-monotonic probe-up recovery."
+        "Iter34 rejected 2026-12-21: d64K adaptive ON vs OFF decode -5.135% (both directions negative), draft_n306->194 but accepted40->37, rounds22->25; failure is shrink-induced acceptance/round loss, not only cold-start lag. Warm-up alone may worsen if width-quality coupling is the cause; evaluate only with width-stability/quality fix.",
+        "Current iter34 constant alpha=0.25/init=1.0 needs ~9-16 rounds to shrink; Stage1b d16K ON +2.54% (width13.9->8.5) but deep regressed. Owner-directed priority high after iter34 failure; keep steady-state alpha=0.25/floor=0.10/probe=0.25; test early-fast sample-count/Bayesian schedule with hard digest/KLD/shallow/deep/GTT/graph gates and per-round width logging."
       ],
       "refs": [
         "bench/results/TUNING-PLAN-iter34.md",

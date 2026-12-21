@@ -25,7 +25,7 @@ test("bench/checklist.json validates and renders deterministically", () => {
   const second = renderChecklist(parseChecklistData(serializeChecklistData(data)))
   assert.equal(first, second)
   assert.match(first, /GENERATED from bench\/checklist\.json/)
-  assert.match(first, /stable|## Active/)
+  assert.match(first, /Scratchpad of open work only|## Active/)
   assert.match(first, /- \[ \] \*\*.*\*\*\n  - \*\*Priority:\*\* `high`|`urgent`/)
   assert.match(first, /<details><summary>|Scratchpad of open work only/)
   assert.ok(checklistRead(data, { status: "ongoing" }).items.every((item) => item.status === "ongoing"))

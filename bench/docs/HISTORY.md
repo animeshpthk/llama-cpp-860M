@@ -3464,3 +3464,46 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   updated `gate-on-kld-table`, `llamaswap-timeslice-smoke`,
   `muse-image-384k-smoke`. Added tool row in `bench/README.md`; HANDOFF live
   state/priorities updated.
+
+## 2026-12-21 — iter34 Muse DFlash adaptive draft rejected at Tier-1 d64K, no patch
+
+- **Outcome:** iter34 `muse-adaptive-draft-length` closed **REJECT / no
+  production patch** at Tier-1 d64K. Result doc
+  `bench/results/MUSE-ADAPTIVE-DRAFT-ITER34-2026-12-21.md`; plan/evidence/
+  verdict `bench/results/TUNING-{PLAN,EVIDENCE,VERDICT}-iter34.md`; diff
+  `/tmp/opencode/iter34.diff` sha256 `6f8abf11...` (3 common files +135/−5:
+  `common/common.h`, `common/arg.cpp`, `common/speculative.cpp`); raw runs
+  `$BENCH_ROOT/results/runs/iter34-*`.
+- **Prior art/probe:** default-off generic per-sequence per-position
+  acceptance-EMA adaptive draft width (`alpha=0.25`, `init=1.0`, `floor=0.10`,
+  `probe=0.25`, DFlash/DSpark/DFlash2 shared batch width,
+  `--spec-draft-adaptive` / `LLAMA_ARG_SPEC_DRAFT_ADAPTIVE`), adopting strix
+  `--spec-draft-adaptive` option scaffold/shared-width mechanics but not its
+  accepted-count EMA; upstream #34109 open feature request, #33429 ANS and
+  #25726/#27210/#33352 MTP/ngram excluded. Reviewer accepted the code
+  implementation with a pre-Stage-1 controlled `libggml-hip` path/CUID
+  equivalence waiver (174/174 objects equal).
+- **Stage 0 (no build, base `d830ee1d3`):** fixed15 vs fixed5 d16K 6.91248 vs
+  7.77052 t/s (+12.4 %), d64K 5.99958 vs 5.98357 t/s (−0.27 %, noise); all
+  digests identical `2e2f13fc...`.
+- **Stage 1 screens:** shallow guard policy inactive (width 15), summary value
+  10.535→10.645 (+1.04 %), JSONL +0.68 %, digests/lv4 identical; d16K active
+  mean width 13.909→8.500, `draft_n` 306→187, accepted 40 both/digest
+  identical, paired decode **+2.544 %** both directions positive, prompt
+  +0.0275 %; Tier0 Gemma KLD at control floor (−0.000000/max 0.000038/top-p
+  100 %/PPL 2409.272613), E4B PPL 45.9449 both.
+- **Tier1 d64K FAIL:** adaptive ON decode **5.5172 vs OFF 5.8159 t/s
+  (−5.135 %)**, both directions negative (−4.957 %/−5.313 %), prompt −2.15 %,
+  digests identical `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f`;
+  ON `draft_n` 194 vs 306, accepted 37 vs 40, mean width 7.760 vs 13.909,
+  rounds 25 vs 22, per-round 492.4→456.8 ms but extra rounds/acceptance loss
+  dominated. No second block (not near threshold). Path1/Path2 both failed;
+  constants not tuned. **Failure is shrink-induced acceptance/round loss, not
+  just cold-start lag**; warm-up follow-up caveat recorded.
+- **Disposition:** no patch carried; baseline `build-igpu` build13526 /
+  `d830ee1d3` unchanged; probe worktree/branch
+  `llama-iter34`/`iter34-muse-adaptive-draft` to be removed after diff
+  preserved; raw runs retained. Checklist `muse-adaptive-draft-length` removed;
+  next high backlog `kvu-hip-kv-rows`, `batch-serving-throughput`, plus
+  owner-directed high `adaptive-draft-warmup-schedule` (evaluate only with
+  width-stability/quality fix; keep steady-state constants).
