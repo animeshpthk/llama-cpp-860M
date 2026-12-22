@@ -19,7 +19,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 3 refs</summary>
 
   **Notes**
-  - Open from fork branch pr/dflash2-fullblock commit 1bdd230b9 (issue #35501); no comments/actions/pushes without owner approval.
+  - Checked 2026-12-22: open, 0 comments/reviews; issue #35501 open, 0 comments. Branch pr/dflash2-fullblock commit 1bdd230b9; no comments/actions/pushes without owner approval.
   - Clean upstream 3432cc9a evidence: d64K n_max5/p_min0.25 paired decode +16.02% ROCm / +6.00% Vulkan, accepted 40 vs36 / 39 vs37, all 18 digests identical; d16K parity; unit test passes.
 
   **Refs**
@@ -35,7 +35,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>1 note · 1 ref</summary>
 
   **Notes**
-  - Open for review; no comments/actions/pushes without owner approval.
+  - Checked 2026-12-22: still open, 0 comments/reviews. No comments/actions/pushes without owner approval.
 
   **Refs**
   - `https://github.com/ggml-org/llama.cpp/pull/34900`
@@ -63,7 +63,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Open; cleaner successor to #33992. Enables use_kv_rows on RDNA3/4 (head <=256); R9700 gfx1201 Qwen4 Q4_K_M q8_0/q8_0 tg128@64k +17.8%, d16k +2.1%, d0 -0.86%, prefill ~within 2%.
+  - Open; cleaner successor to #33992 (both still open; #33992 has gfx1201/gfx1100 test reports and clarkbox posted #35400 as the cleaned-up replacement). Enables use_kv_rows on RDNA3/4 (head <=256); R9700 gfx1201 Qwen4 Q4_K_M q8_0/q8_0 tg128@64k +17.8%, d16k +2.1%, d0 -0.86%, prefill ~within 2%.
   - Directly targets kvu-hip-kv-rows backlog; needs gfx1152/HIP validation and our iq4_nl/f16 shapes. Check before duplicating implementation.
 
   **Refs**
@@ -114,28 +114,14 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Remove redundant DFlash2 copies and repeats (PR #35371)**
-  - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `pr-watch-35371-dflash2-copies`
-
-  <details><summary>2 notes · 1 ref</summary>
-
-  **Notes**
-  - Open; replaces contiguous copies with strided views/broadcasting in DFlash2 draft path to cut temporary memory/traffic/launches. No benchmark in PR body.
-  - Muse DFlash2 draft overhead candidate; needs isolated exactness and A/B before considering.
-
-  **Refs**
-  - `https://github.com/ggml-org/llama.cpp/pull/35371`
-
-  </details>
-
 - [ ] **Experimental SoloSpec one-pass drafter for Muse Glimmer (PR #35316)**
   - **Priority:** `medium` · **Area:** `muse-decode` · **ID:** `pr-watch-35316-solospec-muse`
 
   <details><summary>2 notes · 1 ref</summary>
 
   **Notes**
-  - Open; LoRA self-drafter (~224 MiB vs ~2.8 GiB DFlash weights) claims ~1.6x stock Q8_0 on some prompts.
-  - Quality risk: exact-match tables show 6/8-8/8; requires hard greedy-digest/KLD gate and gfx1152/fit check before any interest.
+  - Open (3 commits, 4 comments); official OneIron GGUF now linked (oneiron-dev/Muse-Glimmer-1.5-30B-SoloSpec-GGUF); OneIron's patch with custom CUDA kernels/ggml changes claims +10-33% over author's version on 3 prompts; LoRA ~224 MiB vs ~2.8 GiB DFlash weights.
+  - Quality risk: exact-match tables show 6/8-8/8; requires hard greedy-digest/KLD gate, base+LoRA match, and gfx1152/fit check before any interest.
 
   **Refs**
   - `https://github.com/ggml-org/llama.cpp/pull/35316`
@@ -145,11 +131,12 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 - [ ] **Upstream merges since baseline — verify on next rebase**
   - **Priority:** `medium` · **Area:** `upstream` · **ID:** `pr-watch-merged-since-baseline`
 
-  <details><summary>2 notes · 7 refs</summary>
+  <details><summary>3 notes · 15 refs</summary>
 
   **Notes**
   - Merged after 075e6c75d9: #35226 DFlash feature-buffer device check; #35055 mtmd direct batch_ext embeddings; #35142 MMVQ launch simplification; #33745 Vulkan fused MoE; #34011 Vulkan cmd-buffer reuse; #34878 Vulkan BF16; #35314 CUDA small-K matmul.
-  - Pick up on next rebase; expect mmvq.cu conflict with _fq patch and revalidate DFlash/multimodal paths.
+  - Newly merged at 2026-12-22 check: #35371 DFlash2 redundant copies/repeats; #35283 Muse Glimmer/spark token-aware parser; #34174 sparse-attention KV mapped file (--kv-offload-dir); #34386 CUDA tile ssm_conv_state fusion; #35356 mmproj VRAM with --moe-cache-fit/--fit off; #35244 Vulkan BF16 matmul CI fix; #35367 graph_optimize through meta backend; #35332 common_chat_dialect chat-parser refactor.
+  - Pick up on next rebase; expect mmvq.cu conflict with _fq patch and revalidate DFlash2 draft, Muse parser/routing, sparse-KV offload and GDN/SSM prefill.
 
   **Refs**
   - `https://github.com/ggml-org/llama.cpp/pull/35226`
@@ -159,6 +146,29 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   - `https://github.com/ggml-org/llama.cpp/pull/34011`
   - `https://github.com/ggml-org/llama.cpp/pull/34878`
   - `https://github.com/ggml-org/llama.cpp/pull/35314`
+  - `https://github.com/ggml-org/llama.cpp/pull/35371`
+  - `https://github.com/ggml-org/llama.cpp/pull/35283`
+  - `https://github.com/ggml-org/llama.cpp/pull/34174`
+  - `https://github.com/ggml-org/llama.cpp/pull/34386`
+  - `https://github.com/ggml-org/llama.cpp/pull/35356`
+  - `https://github.com/ggml-org/llama.cpp/pull/35244`
+  - `https://github.com/ggml-org/llama.cpp/pull/35367`
+  - `https://github.com/ggml-org/llama.cpp/pull/35332`
+
+  </details>
+
+- [ ] **Hybrid SWA KV cache types -ctks/-ctvs — PR #35154 and duplicate #35442**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `pr-watch-35154-35442-swa-kv-types`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Open #35154 (8 comments; live Muse/Gemma hybrid binaries are built on this patch) adds --cache-type-k-swa/v-swa; #35442 is a newer independent duplicate (gfx1201 Muse Glimmer 30B 131K test). Neither merged; upstream must pick one.
+  - Directly covers our live iq4_nl global + f16 SWA serving config; on pickup remove the PR #35154 dependency and revalidate Muse/Gemma fit and quality.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35154`
+  - `https://github.com/ggml-org/llama.cpp/pull/35442`
 
   </details>
 
@@ -196,7 +206,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 4 refs</summary>
 
   **Notes**
-  - Open #35200 experimental drafters; related #35095 shared acceptance traversal, #33856 ngram-mod lookup verify, #32990 ngram-map-k prompt compare fix.
+  - Open #35200 experimental ngram-tree/suffix/skipgram drafters; related #35095 shared acceptance traversal got am17an approval 2026-12-21 after review refactors (acceptance policy enum/replay split), with follow-up comments pending; #33856 ngram-mod lookup verify open with merge conflicts; #32990 ngram-map-k prompt compare fix open.
   - Preliminary Quokka results show no overall gain over ngram-simple and some non-byte-identical outputs; evaluate alongside ngram-complement-config.
 
   **Refs**
@@ -213,7 +223,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 1 ref</summary>
 
   **Notes**
-  - Open; Vulkan mmap MoE prefill R9700 pp2048 ~350->552 t/s in PR table; gathers expert uploads then calls tensor_set_n; supersedes #34454.
+  - Open (4 commits); Vulkan/CUDA reviewers positive after Metal/WebGPU findings addressed; Vulkan mmap MoE prefill R9700 pp2048 ~350->552 t/s in PR table; gathers expert uploads then calls tensor_set_n; supersedes #34454.
   - Vulkan/MoE-specific; relevant only if Vulkan path benchmarked.
 
   **Refs**
@@ -255,12 +265,70 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Open #35346 keeps ADD adjacent to consuming RMS_NORM in graph_optimize (fixes ADD_RMS_NORM fusion changing outputs); #35403 fallback for misaligned TOP_K views.
+  - Open #35346 keeps ADD adjacent to consuming RMS_NORM in graph_optimize (fixes ADD_RMS_NORM fusion changing outputs); #35403 updated to handle a_offset/d_offset for misaligned TOP_K views in shaders and removed CPU fallback; all 536 TOP_K tests passed on Arc 130T.
   - Vulkan correctness fixes; relevant if Vulkan build is used for Gemma/Qwen.
 
   **Refs**
   - `https://github.com/ggml-org/llama.cpp/pull/35346`
   - `https://github.com/ggml-org/llama.cpp/pull/35403`
+
+  </details>
+
+- [ ] **Server null draft-model deref with embd batch + draftless spec (PR #35475)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `pr-watch-35475-null-draft-deref`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Open bug fix: decode() dereferences model_dft for non-causal multimodal embd batches when spec type has no separate draft model (ngram-mod/simple, draft-mtp); crashes SIGSEGV (issue #35366).
+  - Relevant to Muse vision + draftless spec combinations; verify on next upstream pick/rebase or cherry-pick if hit.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35475`
+  - `https://github.com/ggml-org/llama.cpp/issues/35366`
+
+  </details>
+
+- [ ] **Server --min-checkpoint-tokens option (PR #35473)**
+  - **Priority:** `low` · **Area:** `serving` · **ID:** `pr-watch-35473-min-checkpoint-tokens`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open opt-in --min-checkpoint-tokens avoids early tiny checkpoints from role splitting; potentially reduces long-prompt checkpointing overhead and memory fragmentation.
+  - Relevant to 4x128K Gemma/Muse slot checkpointing; no benchmark/merge yet; verify behavior and GTT/checkpoint budget.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35473`
+
+  </details>
+
+- [ ] **Vulkan coopmat1 FA tile folding for small GQA batches (PR #35300)**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `pr-watch-35300-vulkan-gqa-fold`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Open; folds up to eight 16-row tiles (was two) for small GQA batches, targeting 16:1 GQA speculative verify 5-8 tokens so tokens do not reread the full KV cache.
+  - Relevant to Muse/Gemma Vulkan speculative verification; check gfx1152 RDNA3.5/coopmat1 support and exactness/prefill guard.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35300`
+
+  </details>
+
+- [ ] **CUDA mapped host-memory buffer for in-place kernels (PR #35383)**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `pr-watch-35383-cuda-mapped-host`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Open CUDA buffer type registering caller-owned host memory mapped to device so kernels use it in place (is_host/fit counts RAM, no copy); companion direction to merged #34174 sparse-KV mapped file.
+  - Relevant to Qwen4 sparse long-context KV offload and APU/GTT headroom; check HIP support/behavior and actual GTT/RAM savings.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35383`
+  - `https://github.com/ggml-org/llama.cpp/pull/34174`
 
   </details>
 
