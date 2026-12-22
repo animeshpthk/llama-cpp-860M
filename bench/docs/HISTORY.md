@@ -3621,3 +3621,12 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   JSON report. Validation: base vs base-ub128 mean KLD 0.011296 (matches the
   ~0.0114 re-batch floor), top-1 97.55 %, confident top-1 99.78 %, high-conf
   bucket KLD 0.000811. No GPU measurement, build, or release change.
+
+- **Second 2026-12-22 harness batch:** added `bench/tools/batch_sweep.py`
+  (sequential server np/prefix/draft-width sweep via `run.py server`, optional
+  real-text prompt slices, combined JSON/TSV); fixed shared-prefix handling of
+  `--prompts-file`; server JSONL now records `t0_mono`/`t1_mono` and sysfs JSON
+  records `started_mono`; `host_profile.py` integrates per-bin sensor means;
+  `bench/tools/phase_power.py` reports request/prompt/decode/idle power, clocks,
+  temperatures and CPU frequency (synthetic validation; diagnostic only, never
+  a normalization gate).

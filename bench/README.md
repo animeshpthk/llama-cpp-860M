@@ -67,8 +67,12 @@ sum(predicted_ms)`), `prefill_tps` (weighted prompt-phase
 `sum(prompt_n)*1000 / sum(prompt_ms)`), `draft_acceptance` (when drafting),
 legacy wall `prompt_tps` (`sum(prompt_n)/wall`), flags and the server log.
 Per-stream latency is the client request wall (mean/max per rep, in the
-log/jsonl). On deep prompts use `decode_tps` / JSONL `predicted_per_second`,
-not summary `value`.
+log/jsonl). JSONL rows also carry `t0_mono`/`t1_mono`, and `sys-server-*.json`
+carries `started_mono` so `tools/phase_power.py` can align power/clock/thermal
+samples to request/prompt/decode windows (diagnostic only). On deep prompts use
+`decode_tps` / JSONL `predicted_per_second`, not summary `value`. With
+`--prompts-file`, `--prefix shared` reuses the first prompt on every stream;
+`--prefix distinct` cycles the prompt list.
 
 By default prompts are deterministic rotated `SERVER_WORDS` prose on raw
 `/completion`. For draft-acceptance work pass `--prompts-file bench/server_prompts.json`
@@ -372,7 +376,9 @@ and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter reader (`PmuGroup`/`sample_idle`; `run.py --dram` + `host`/`server` timeline backend) |
 | `tools/vk_perf_query.cpp`, `tools/vk_stream.comp` | rootless `VK_KHR_performance_query` counter reader; compiled SPIR-V compute stream validates GPU-only VRAM/cache/cycle counters (build in `/tmp`; see source header) |
 | `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums trailing per-token bins; `--report` joins VGPR/SGPR/LDS/Scratch/grid/growth and optional `--targets` roofline (`--warmup-bins`, `--nkv-offset`) |
-| `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
+| `tools/batch_sweep.py` | sequential `run.py server` sweep over `--np`, shared/distinct prefixes and draft widths; combined sweep JSON/TSV |
+| `tools/phase_power.py` | aligns `started_mono` sysfs samples with `t0_mono`/`t1_mono` JSONL for request/prompt/decode/idle power, clocks, temperature and CPU frequency |
+| `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats; per-bin clock/PPT/temp/CPU frequency means when sampler sensors exist |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
 | `tools/llama_swap_switch.py` | times tiny requests through the live llama-swap router across a model sequence (cold load + switch walls; not a throughput benchmark) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |

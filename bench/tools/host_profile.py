@@ -262,6 +262,16 @@ def _sclk_summary(samples, lo, hi):
     }
 
 
+SENSOR_BIN_KEYS = (
+    "sclk_mhz",
+    "gpu_power_w",
+    "gpu_temp_c",
+    "cpu_temp_c",
+    "cpu_freq_mhz",
+    "cpu_freq_max_mhz",
+)
+
+
 SENSOR_KEYS = (
     ("sclk_mhz", "MHz"),
     ("mclk_mhz", "MHz"),
@@ -381,6 +391,16 @@ def _sampler_summary(sampler_path: str | None, lo_s: float | None, hi_s: float |
         "io_read_bytes": round(_integr_since(samples, "io_read_bytes", whole_lo, whole_hi)),
     }
     return out
+
+
+def _load_sensor_samples(sampler_path: str | None):
+    if not sampler_path or not os.path.exists(sampler_path):
+        return []
+    try:
+        data = json.loads(Path(sampler_path).read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    return sorted(data.get("sensors") or [], key=lambda s: _to_float(s.get("t")))
 
 
 def _dram_timeline_summary(
@@ -727,6 +747,19 @@ def main():
         )
 
     complete_kept = [b for b in kept if bins[b]["complete"]]
+    sensor_samples = _load_sensor_samples(a.sampler)
+    if sensor_samples:
+        for b in range(n_bins):
+            hi_ns = bounds[b + 1] if b + 1 < n_bins else None
+            if hi_ns is None or hi_ns <= bounds[b]:
+                continue
+            ss = _sensors_summary(sensor_samples, bounds[b] / 1e9, hi_ns / 1e9)
+            if not ss:
+                continue
+            for key in SENSOR_BIN_KEYS:
+                if key in ss:
+                    bins[b][key] = ss[key]["mean"]
+            bins[b]["sensor_n"] = max((v["n"] for v in ss.values()), default=0)
     summary = {
         "n_bins": n_bins,
         "n_kept": len(kept),
@@ -790,6 +823,13 @@ def main():
         summary["copy_directions"] = {
             d: ms / n / 1e6 for d, ms in sorted(dirs.items(), key=lambda kv: kv[1], reverse=True)
         }
+        sensor_summary = {}
+        for key in SENSOR_BIN_KEYS:
+            vals = [bins[b][key] for b in complete_kept if key in bins[b]]
+            if vals:
+                sensor_summary[key] = stats_line(vals)
+        if sensor_summary:
+            summary["measured"]["sensors"] = sensor_summary
 
     lo_s = hi_s = None
     if complete_kept:
@@ -841,6 +881,9 @@ def main():
             "copy_calls",
             "hip_api_calls",
         ]
+        sensor_cols = [k for k in SENSOR_BIN_KEYS if any(k in b for b in bins)]
+        if sensor_cols:
+            cols += (["sensor_n"] if any("sensor_n" in b for b in bins) else []) + sensor_cols
         if dram.get("available"):
             cols += [
                 "dram_raw_bytes",
@@ -900,6 +943,22 @@ def main():
             f"{m['idle_host_ms']['mean']:.2f} | kernels/bin {m['kernel_calls']['mean']:.1f} "
             f"| hip_api_calls/bin {m['hip_api_calls']['mean']:.1f}"
         )
+        if "sensors" in m:
+            bits = []
+            for key, label, nd in (
+                ("sclk_mhz", "sclk", 0),
+                ("gpu_power_w", "PPT", 1),
+                ("gpu_temp_c", "gpuT", 1),
+                ("cpu_temp_c", "cpuT", 1),
+                ("cpu_freq_mhz", "cpuF", 0),
+            ):
+                v = m["sensors"].get(key)
+                if v:
+                    bits.append(
+                        f"{label} mean {v['mean']:.{nd}f} ({v['min']:.{nd}f}-{v['max']:.{nd}f})"
+                    )
+            if bits:
+                print("  phase sensors/bin: " + " | ".join(bits))
         if s["kernel_classes"]:
             print(
                 "  kernel classes/bin ms: "

@@ -87,6 +87,18 @@ include all 8 patches.
   checklist `paired-results-report`, `trace-target-report`,
   `kld-confidence-buckets` removed. Artifacts are the three tools +
   `kld_gate.py`/`run.py`/README/HANDOFF changes.
+- **Second batch (same session):** added `bench/tools/batch_sweep.py`
+  (sequential `run.py server` sweep over `--np`, shared/distinct prefixes and
+  spec-draft widths; optional non-overlapping real-text `--prompts-source`
+  slices; combined JSON/TSV; dry-run verified); fixed `run.py server
+  --prefix shared` with `--prompts-file` to reuse the first prompt; added
+  `t0_mono`/`t1_mono` to server JSONL and `started_mono` to ClockSampler sysfs
+  metadata; extended `host_profile.py` with per-bin sclk/PPT/temp/CPU-frequency
+  sensor means and TSV columns; new `bench/tools/phase_power.py` aligns sysfs
+  samples to request/prompt/decode/idle windows (diagnostic only). Synthetic
+  phase-power and host-sensor fixtures pass; no GPU server run used to
+  validate real timestamps yet. Checklist `shared-prefix-batch-sweep` and
+  `phase-power-thermal-attribution` removed.
 ## Upstream PR state (2026-12-22)
 
 - **PR1 — OPEN #35503:** `spec : add optional full-block draft geometry for
@@ -934,7 +946,7 @@ a llama-swap-routed catalogue:
   `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
   measured; real llama-swap/uncached prefill/multi-media remain),
   `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
-  `op-warm-cold-l2-sweep`, `phase-power-thermal-attribution`,
+  `op-warm-cold-l2-sweep`,
   `video-audio-mmproj` (single-request vision/audio PMU deltas measured;
   repeated cached/multi-image/video remain), `longctx-prefill-384k-pmu`
   (parked: multi-hour fills/GTT; run only as guard).

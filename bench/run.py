@@ -349,6 +349,7 @@ class ClockSampler(threading.Thread):
         meta = {
             "started_wall": self.started_wall,
             "started_unix": self.started_unix,
+            "started_mono": self.started_mono,
             "interval_s": self.interval,
         }
         if extra:
@@ -3897,7 +3898,10 @@ def cmd_server(args) -> None:
 
     if args.depth_prompt is None:
         if raw_prompts is not None:
-            prompts = [raw_prompts[i % len(raw_prompts)] for i in range(args.np)]
+            if args.prefix == "shared":
+                prompts = [raw_prompts[0]] * args.np
+            else:
+                prompts = [raw_prompts[i % len(raw_prompts)] for i in range(args.np)]
         else:
             n_chars = max(64, int(args.pp * SERVER_CPT))
             prompts = [server_prompt(i, n_chars, args.prefix) for i in range(args.np)]
@@ -4032,6 +4036,7 @@ def cmd_server(args) -> None:
         def one(stream: int, barrier: threading.Barrier) -> dict:
             barrier.wait(timeout=120)
             t0 = time.perf_counter()
+            t0_mono = time.monotonic()
             endpoint = "/v1/chat/completions" if args.chat else "/completion"
             payload = _server_payload(args, args.chat, prompts[stream])
             req = urllib.request.Request(
@@ -4042,11 +4047,14 @@ def cmd_server(args) -> None:
             )
             with urllib.request.urlopen(req, timeout=7200) as r:
                 body = json.loads(r.read())
+            t1_mono = time.monotonic()
             wall = time.perf_counter() - t0
             t = body.get("timings") or {}
             row = {
                 "stream": stream,
                 "wall_s": round(wall, 4),
+                "t0_mono": round(t0_mono, 6),
+                "t1_mono": round(t1_mono, 6),
                 "prompt_n": t.get("prompt_n"),
                 "prompt_ms": t.get("prompt_ms"),
                 "prompt_per_second": t.get("prompt_per_second"),

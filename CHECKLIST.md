@@ -919,20 +919,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Add shared-prefix/distinct-row batch decode sweep to server harness**
-  - **Priority:** `medium` · **Area:** `serving` · **ID:** `shared-prefix-batch-sweep`
-
-  <details><summary>2 notes · 1 ref</summary>
-
-  **Notes**
-  - Add server batch sweep comparing rows sharing one long context (dedup prefix pages) vs distinct real-text rows (stride, no duplicate tokens); sweep batch 1/2/3/4/8/16/32, spec seqlens 1..4, decode reps mean/min-max (prior art: exllamav3 eval/perf.py -batched/-sd/-dr).
-  - Complements batch-serving-throughput np ladder and kvu-swa-cache-reuse; keep existing server summary columns unchanged.
-
-  **Refs**
-  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/perf.py`
-
-  </details>
-
 - [ ] **Add default-off server/source phase timeline for async attribution**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `server-phase-timeline`
 
@@ -1039,21 +1025,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   **Refs**
   - `https://github.com/turboderp-org/exllamav3/blob/master/tests/tools/bench_dsv4_attn_sweep.py`
-
-  </details>
-
-- [ ] **Add per-phase power/clock/thermal attribution to host/server profiles**
-  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `phase-power-thermal-attribution`
-
-  <details><summary>2 notes · 2 refs</summary>
-
-  **Notes**
-  - Current sysfs power/temp/clocks are whole-run diagnostics; align package PPT, edge temperature and DPM clocks to anchor bins/request phases so shared 65 W CPU/GPU throttling can be attributed by phase, not only run-to-run drift.
-  - Keep diagnostic-only (never a normalization gate); low priority until a tuning question depends on power/thermal limits.
-
-  **Refs**
-  - `bench/docs/PROFILING.md`
-  - `bench/docs/METHOD.md`
 
   </details>
 
