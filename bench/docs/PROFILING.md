@@ -64,9 +64,11 @@ Remaining gaps:
   0.5 ms time-resolved busy-vs-gap bytes for Qwen4/Gemma d0 decode (gap bytes
   still include CPU/PLE/page-cache/background and boundary blur). Depth host
   traces (d16K+; d64K needs `--allow-deep-trace`) and named CPU phase timers
-  are still absent; server async brackets need source timestamps/default-off
-  phase timers. Continuous llama-server/llama-swap request paths, tokenization,
-  scheduler, real concurrent slots and multi-image/video serving are unprofiled.
+  are still absent; server async brackets now have a default-off
+  `PHASE_TRACE` source probe (`tools/server_phase_timeline_probe.patch`,
+  `run.py server --phase-timeline`) plus `phase_power.py` and per-bin host
+  sensor means, but continuous llama-server/llama-swap request paths, real
+  concurrent slots and multi-image/video serving remain unprofiled.
 - **GPU-only/per-kernel counters:** `amd_df`/`amd_umc` and the rootless
   `vk_perf_query` path are available, but HIP per-kernel instruction/stall and
   DRAM counters still need debugfs/UMR/RGP (debugfs absent; integrated APU no
@@ -86,14 +88,15 @@ Remaining gaps:
   per model are measured (`PROFILING-GAPS-2026-12-20.md`); repeated cached
   media, multi-image/video, real-chat np4-vs-np1 across models and Gemma SWA
   decode q8_0 share / D256 WMMA spill targeted profiles remain.
-- **Power/thermal attribution:** timed runs now sample in-run sysfs clocks
+- **Power/thermal attribution:** timed runs sample in-run sysfs clocks
   (`sclk`/`mclk`/`fclk`/`socclk`/`dcefclk`), amdgpu edge temperature/PPT,
   k10temp CPU temperature and CPU scaling frequency at ~0.5 s into `sys-*.json`
-  (and `host` sampler `sensors`); these are diagnostic, not phase-decomposed
-  package attribution. Named phase power/temperature and clock-normalized or
-  per-phase throttling attribution are still absent; shared 65 W CPU/GPU
-  effects remain visible mainly as run-to-run drift and must be diagnosed from
-  the recorded series (or `amdgpu_top` separately).
+  (and `host` sampler `sensors`); `host_profile.py` now aggregates per-bin
+  sensor means and `phase_power.py` aligns request/prompt/decode/idle windows
+  using `started_mono`/`t0_mono`/`t1_mono` (diagnostic only, approximate phase
+  boundaries). Clock-normalized or precise per-kernel throttling attribution is
+  still absent; shared 65 W CPU/GPU effects remain visible mainly as drift and
+  must be diagnosed from the recorded series (or `amdgpu_top` separately).
 
 Useful docs/references: `HARDWARE-gfx1152.md`, `ROOFLINE.md`, `METHOD.md`,
 `RDNA35-ISA-ROOFLINE-2026-12-18.md`, `MODEL-ISA-AUDIT-2026-12-19.md`,

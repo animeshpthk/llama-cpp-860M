@@ -1968,6 +1968,88 @@ def cmd_host(args) -> None:
     )
 
 
+def cmd_opsweep(args) -> None:
+    """Cold/warm HIP op sweep with L2 flush and HIP event timing (diagnostic)."""
+    d = run_dir(args.tag)
+    log = os.path.join(d, f"op-sweep-{args.tag}.jsonl")
+    argv = [
+        args.bin,
+        "--reps",
+        str(args.reps),
+        "--warmup",
+        str(args.warmup),
+        "--warm-copies",
+        str(args.warm_copies),
+    ]
+    argv += ["--flush-mb", str(args.flush_mb)]
+    if args.cases:
+        argv += ["--cases", args.cases]
+    if args.roof_gbps:
+        argv += ["--roof-gbps", str(args.roof_gbps)]
+    if args.roof_tflops:
+        argv += ["--roof-tflops", str(args.roof_tflops)]
+    sampler = ClockSampler()
+    sampler.start()
+    rc = execute(log, argv, runtime_of(args), extra_env=list(args.env or []))
+    sampler.stop_flag.set()
+    sampler.join(timeout=2)
+    sampler.write_json(
+        os.path.join(d, f"sys-opsweep-{args.tag}.json"),
+        {
+            "tag": args.tag,
+            "shape": f"opsweep:{args.cases or 'all'}",
+            "binary": os.path.basename(args.bin),
+            "bin_path": args.bin,
+            "env": list(args.env or []),
+        },
+    )
+    sclk = sampler.result()
+    sys_note = sampler.sensor_note()
+    if rc != 0:
+        die(f"opsweep failed rc={rc}, see {log}")
+    text = Path(log).read_text(errors="ignore")
+    rows = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            print(line)
+    for row in rows:
+        if "skipped" in row:
+            print(f"{row.get('case')}: skipped ({row.get('skipped')})")
+        elif "warm_us" in row:
+            print(
+                f"{row.get('case')}: warm {row['warm_us']:.2f} us "
+                f"cold {row['cold_median_us']:.2f} us "
+                f"(cold/warm {row.get('cold_over_warm', 0):.3f}, "
+                f"warm {row.get('warm_gbps', 0):.1f} GB/s, cold {row.get('cold_gbps', 0):.1f} GB/s)"
+            )
+    append_summary(
+        d,
+        date=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        tag=args.tag,
+        kind="opsweep",
+        shape=f"opsweep:{args.cases or 'all'}",
+        device=args.dev,
+        reps=args.reps,
+        value=f"{len(rows)} cases",
+        sd="jsonl",
+        bin=os.path.basename(args.bin),
+        sha=bin_sha(args.bin),
+        sclk=sclk,
+        note=(
+            f"flush_mb={args.flush_mb} warmup={args.warmup} "
+            f"warm_copies={args.warm_copies} "
+            f"roof_gbps={args.roof_gbps} roof_tflops={args.roof_tflops} "
+            f"log={log}" + (f" {sys_note}" if sys_note != "sys=-" else "")
+        ),
+    )
+    print(f"opsweep JSONL: {log}")
+
+
 def cmd_op(args) -> None:
     """Op-level evidence.
 
@@ -3705,6 +3787,9 @@ def cmd_server(args) -> None:
       --spec-rounds   set LLAMA_TRACE=1 and include per-round accepted/window
                       trace in spec-profile + spec-rounds-<shape>-<stamp>.jsonl
                       (implies --spec-profile).
+      --phase-timeline set LLAMA_SERVER_PHASE_TIMELINE=1 and include PHASE_TRACE
+                      phase durations/events in spec-profile +
+                      phase-timeline-<shape>-<stamp>.jsonl (implies --spec-profile).
       --slot-dir DIR / --slot-cycle NAME
                       create DIR and forward `--slot-save-path` (default
                       `<run>/slots`, never a shared cache); drive POST
@@ -3918,6 +4003,10 @@ def cmd_server(args) -> None:
         e.startswith("LLAMA_TRACE=") for e in extra_env
     ):
         extra_env.append("LLAMA_TRACE=1")
+    if getattr(args, "phase_timeline", False) and not any(
+        e.startswith("LLAMA_SERVER_PHASE_TIMELINE=") for e in extra_env
+    ):
+        extra_env.append("LLAMA_SERVER_PHASE_TIMELINE=1")
     ctk, ctv = kv_types(args)
     argv = [
         args.bin,
@@ -4357,7 +4446,11 @@ def cmd_server(args) -> None:
 
     spec_path = None
     spec_info = None
-    if getattr(args, "spec_profile", False) or getattr(args, "spec_rounds", False):
+    if (
+        getattr(args, "spec_profile", False)
+        or getattr(args, "spec_rounds", False)
+        or getattr(args, "phase_timeline", False)
+    ):
         spec_path = os.path.join(d, f"spec-profile-{shape}-{stamp}.json")
         cmd = [
             sys.executable,
@@ -4384,6 +4477,10 @@ def cmd_server(args) -> None:
         if getattr(args, "spec_rounds", False):
             rounds_jsonl_path = os.path.join(d, f"spec-rounds-{shape}-{stamp}.jsonl")
             cmd += ["--rounds-jsonl", rounds_jsonl_path]
+        phase_jsonl_path = None
+        if getattr(args, "phase_timeline", False):
+            phase_jsonl_path = os.path.join(d, f"phase-timeline-{shape}-{stamp}.jsonl")
+            cmd += ["--phase-jsonl", phase_jsonl_path]
         p = subprocess.run(cmd, capture_output=True, text=True)
         if p.returncode != 0:
             detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
@@ -4432,6 +4529,11 @@ def cmd_server(args) -> None:
         )
         if rounds_jsonl_path:
             spec_note += f" spec_rounds_jsonl={rounds_jsonl_path}"
+        if phase_jsonl_path:
+            spec_note += (
+                f" phase_timeline={spec_info.get('phase_timeline_summary', {}).get('n_events', 0)}"
+                f" phase_jsonl={phase_jsonl_path}"
+            )
     slot_note = ""
     if slot_result is not None and slot_json_path:
         slot_note = (
@@ -4831,6 +4933,22 @@ def main() -> None:
     o.add_argument("--dev", default=DEV)
     o.add_argument("--env", action="append", metavar="K=V")
 
+    os_ = sub.add_parser("opsweep", help="cold/warm HIP op sweep (native op_sweep_hip)")
+    os_.add_argument("tag")
+    os_.add_argument("bin")
+    os_.add_argument("--reps", type=int, default=32)
+    os_.add_argument("--warmup", type=int, default=5)
+    os_.add_argument("--warm-copies", type=int, default=32)
+    os_.add_argument("--flush-mb", type=float, default=256.0)
+    os_.add_argument("--cases", default="", help="comma-separated case names (default all)")
+    os_.add_argument("--roof-gbps", type=float, default=0.0)
+    os_.add_argument("--roof-tflops", type=float, default=0.0)
+    os_.add_argument("--dev", default=DEV)
+    os_.add_argument("--env", action="append", metavar="K=V")
+    os_.add_argument("--host", action="store_true")
+    os_.add_argument("--container", action="store_true")
+    os_.add_argument("--bundle", action="store_true")
+
     lg = sub.add_parser("logits", help="save full-vocab logits for offline KLD pairs")
     lg.add_argument("tag")
     lg.add_argument("bin")
@@ -4960,6 +5078,11 @@ def main() -> None:
         help="set LLAMA_TRACE=1 and include per-round accepted/window trace in spec-profile",
     )
     sv.add_argument(
+        "--phase-timeline",
+        action="store_true",
+        help="set LLAMA_SERVER_PHASE_TIMELINE=1 and include PHASE_TRACE phase timeline",
+    )
+    sv.add_argument(
         "--slot-dir",
         help="forward --slot-save-path DIR (created); default <run>/slots for --slot-cycle",
     )
@@ -5060,6 +5183,8 @@ def main() -> None:
         cmd_host(a)
     elif a.cmd == "op":
         cmd_op(a)
+    elif a.cmd == "opsweep":
+        cmd_opsweep(a)
     elif a.cmd == "k":
         cmd_kld(a)
     elif a.cmd == "ppl":

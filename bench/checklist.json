@@ -978,36 +978,6 @@
         "https://github.com/ggml-org/llama.cpp/pull/35383",
         "https://github.com/ggml-org/llama.cpp/pull/34174"
       ]
-    },
-    {
-      "id": "op-warm-cold-l2-sweep",
-      "status": "backlog",
-      "priority": "low",
-      "area": "benchmarks",
-      "title": "Add cold/warm L2-thrash op sweep with analytic traffic ceiling",
-      "notes": [
-        "Add cold/warm op timing: event-timed warm loop vs cold after 256 MB L2-thrash flush; report GB/s and analytic bytes/FLOPs, flag non-monotonic grid or compile cells (prior art: exllamav3 tests/tools/bench_dsv4_attn_sweep.py).",
-        "Apply to isolated FA/GEMM/MoE op probes (D256 WMMA, MMVQ, FA tiles) when L2-vs-DRAM attribution matters; not e2e evidence."
-      ],
-      "refs": [
-        "https://github.com/turboderp-org/exllamav3/blob/master/tests/tools/bench_dsv4_attn_sweep.py"
-      ]
-    },
-    {
-      "id": "server-phase-timeline",
-      "status": "backlog",
-      "priority": "medium",
-      "area": "benchmarks",
-      "title": "Add default-off server/source phase timeline for async attribution",
-      "notes": [
-        "Instrument default-off monotonic timestamps around tokenization, queue/scheduler, prompt/checkpoint restore, target/draft extract+inject, verify/sync and finalize; emit JSONL aligned to request rows, --spec-profile and traces so async brackets are no longer reconciled manually.",
-        "Fill PROFILING.md host/async depth gap (including continuous llama-server/llama-swap and real slots); keep timers disabled in timed e2e runs unless explicitly profiling."
-      ],
-      "refs": [
-        "bench/docs/PROFILING.md",
-        "bench/docs/METHOD.md",
-        "bench/HANDOFF.md"
-      ]
     }
   ]
 }

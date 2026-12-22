@@ -56,6 +56,14 @@ X/Y draft tokens` lines into `spec_rounds` (slot/task/round/accepted/window/
 note/replay/effective_accepted/estimated generation position and line
 timestamp); `--rounds-jsonl` exports them as one JSON object per line. Run
 `run.py server --spec-rounds` to enable LLAMA_TRACE and auto-write the JSONL.
+
+`LLAMA_SERVER_PHASE_TIMELINE=1` (default-off source probe) emits
+`PHASE_TRACE t_us=... event=... slot=... task=...` lines for tokenization,
+task queue/defer/launch, checkpoint restore, pre-decode, target/spec process,
+decode batches, draft/verify/accept and finalize. `profile` normalizes these
+into `phase_timeline` + `phase_timeline_summary` (paired begin/end durations
+and per-task queue/launch/finalize waits); `--phase-jsonl` exports event lines.
+Use `run.py server --phase-timeline` to enable the env and auto-write JSONL.
 """
 
 from __future__ import annotations
@@ -75,6 +83,7 @@ KV_RE = re.compile(r'([A-Za-z_][\w.-]*)=(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
 # Actual probe emission is `<prefix> DFLASH_PROFILE req=...`; warning text
 # such as `invalid LLAMA_DFLASH_PROFILE='abc'` must never match.
 DFLASH_PROBE_RE = re.compile(r"(?<![A-Za-z0-9_])DFLASH_PROFILE\s+req=")
+PHASE_TRACE_RE = re.compile(r"(?<![A-Za-z0-9_])PHASE_TRACE\s+")
 STATS_RE = re.compile(r"statistics\s+(\S+?):\s*#calls\(b,g,a\)\s*=\s*(\d+)\s+(\d+)\s+(\d+)")
 DRAFT_RE = re.compile(
     r"draft acceptance = ([0-9.]+) \(\s*(\d+) accepted /\s*(\d+) generated\), "
@@ -85,6 +94,9 @@ SPEC_ROUND_RE = re.compile(
     r"accepted\s+(\d+)\s*/\s*(\d+)\s+draft tokens(?:\.*\s*\(([^)]*)\))?"
 )
 TASK_PROMPT_RE = re.compile(r"id\s+(\d+)\s*\|\s*task\s+(-?\d+)\s*\|.*?task\.n_tokens\s*=\s*(\d+)")
+PHASE_LAUNCH_PROMPT_RE = re.compile(
+    r"PHASE_TRACE\b.*?\bevent=slot_launch_end\b.*?\bslot=(\d+)\b.*?\btask=(-?\d+)\b.*?\bn_tokens=(\d+)"
+)
 TIMING_RE = re.compile(
     r"print_timing:.*?\|\s*(prompt eval time|eval time|total time)\s*=\s*([0-9.]+) ms"
 )
@@ -206,6 +218,10 @@ def parse_spec_rounds(log_text: str) -> list[dict]:
         m = TASK_PROMPT_RE.search(line)
         if m:
             task_prompt[(int(m.group(1)), int(m.group(2)))] = int(m.group(3))
+            continue
+        m = PHASE_LAUNCH_PROMPT_RE.search(line)
+        if m:
+            task_prompt[(int(m.group(1)), int(m.group(2)))] = int(m.group(3))
     next_pos: dict[tuple[int, int], int | None] = {}
     pending_replay: dict[tuple[int, int], bool] = {}
     round_no: dict[tuple[int, int], int] = collections.Counter()
@@ -280,6 +296,109 @@ def parse_dflash_profile(log_text: str) -> list[dict]:
             rec["duplicate_keys"] = duplicates
         out.append(rec)
     return out
+
+
+def parse_phase_timeline(log_text: str) -> list[dict]:
+    """Parse `PHASE_TRACE key=value ...` lines from LLAMA_SERVER_PHASE_TIMELINE=1."""
+    out: list[dict] = []
+    for line_no, line in enumerate(log_text.splitlines(), 1):
+        m = PHASE_TRACE_RE.search(line)
+        if not m:
+            continue
+        tail = line[m.end() :].strip()
+        fields: dict = {}
+        for kv in KV_RE.finditer(tail):
+            raw = (
+                kv.group(2)
+                if kv.group(2) is not None
+                else (kv.group(3) if kv.group(3) is not None else kv.group(4))
+            )
+            fields[kv.group(1)] = _coerce_value(raw)
+        if "event" not in fields:
+            continue
+        out.append(
+            {
+                "line": line_no,
+                "timestamp": parse_monotonic_timestamp(line),
+                "fields": fields,
+                "raw": line.strip(),
+            }
+        )
+    return out
+
+
+def _phase_stats(vals: list[float]) -> dict:
+    vals = sorted(vals)
+    if not vals:
+        return {"n": 0}
+    mid = len(vals) // 2
+    median = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+    return {
+        "n": len(vals),
+        "total_ms": round(sum(vals), 3),
+        "mean_ms": round(sum(vals) / len(vals), 3),
+        "median_ms": round(median, 3),
+        "min_ms": round(vals[0], 3),
+        "max_ms": round(vals[-1], 3),
+    }
+
+
+def summarize_phase_timeline(events: list[dict]) -> dict:
+    """Pair *_begin/*_end by (prefix, slot, task), plus queue/launch waits."""
+    open_events: dict[tuple[str, int, int], list[int]] = collections.defaultdict(list)
+    durations: dict[str, list[float]] = collections.defaultdict(list)
+    tasks: dict[str, dict] = {}
+    for rec in events:
+        f = rec["fields"]
+        ev = str(f.get("event"))
+        slot = int(f.get("slot", -1))
+        task = int(f.get("task", -1))
+        t_us = int(f.get("t_us", 0))
+        key = str(task)
+        task_rec = tasks.setdefault(
+            key,
+            {"task": task, "slots": [], "enters": 0, "defers": [], "events": []},
+        )
+        task_rec["events"].append(ev)
+        if slot >= 0 and slot not in task_rec["slots"]:
+            task_rec["slots"].append(slot)
+        if ev == "task_enter":
+            task_rec["enters"] += 1
+            task_rec["first_enter_us"] = min(task_rec.get("first_enter_us", t_us), t_us)
+            task_rec["last_enter_us"] = max(task_rec.get("last_enter_us", t_us), t_us)
+        elif ev == "task_defer":
+            task_rec["defers"].append(f.get("reason", "unknown"))
+        elif ev in ("slot_launch_end", "slot_finalize"):
+            task_rec[ev] = t_us
+        if ev.endswith("_begin"):
+            prefix = ev[: -len("_begin")]
+            open_events[(prefix, slot, task)].append(t_us)
+        elif ev.endswith("_end"):
+            prefix = ev[: -len("_end")]
+            st = open_events.get((prefix, slot, task))
+            if st:
+                t0 = st.pop()
+                durations[prefix].append((t_us - t0) / 1000.0)
+    for _key, task_rec in tasks.items():
+        if task_rec["task"] < 0:
+            continue
+        launch = task_rec.get("slot_launch_end")
+        if launch is not None and "first_enter_us" in task_rec:
+            task_rec["queue_first_enter_to_launch_ms"] = round(
+                (launch - task_rec["first_enter_us"]) / 1000.0, 3
+            )
+            task_rec["queue_last_enter_to_launch_ms"] = round(
+                (launch - task_rec["last_enter_us"]) / 1000.0, 3
+            )
+        fin = task_rec.get("slot_finalize")
+        if launch is not None and fin is not None:
+            task_rec["launch_to_finalize_ms"] = round((fin - launch) / 1000.0, 3)
+    return {
+        "n_events": len(events),
+        "n_tasks": sum(1 for t in tasks.values() if t["task"] >= 0),
+        "durations_ms": {k: _phase_stats(v) for k, v in sorted(durations.items())},
+        "tasks": {k: v for k, v in tasks.items() if v["task"] >= 0},
+    }
 
 
 def parse_dflash_features(log_text: str) -> list[dict]:
@@ -505,6 +624,8 @@ def build_spec_profile(
     draft_acceptance = parse_draft_acceptance(log_text)
     dflash_lines = parse_dflash_profile(log_text)
     dflash_features = parse_dflash_features(log_text)
+    phase_events = parse_phase_timeline(log_text)
+    phase_summary = summarize_phase_timeline(phase_events)
     spec_rounds = parse_spec_rounds(log_text)
     round_tasks: dict[str, list[dict]] = {}
     for rec in spec_rounds:
@@ -579,6 +700,10 @@ def build_spec_profile(
         notes.append(
             "LLAMA_TRACE=1 per-round accepted lines absent (use --spec-rounds or env LLAMA_TRACE=1)"
         )
+    if not phase_events:
+        notes.append(
+            "PHASE_TRACE lines absent (LLAMA_SERVER_PHASE_TIMELINE=1 probe not enabled/present)"
+        )
     for rec in dflash_lines:
         if rec.get("duplicate_keys"):
             notes.append(
@@ -607,6 +732,8 @@ def build_spec_profile(
         "draft_acceptance": draft_acceptance,
         "spec_rounds": spec_rounds,
         "spec_rounds_summary": spec_rounds_summary,
+        "phase_timeline": phase_events,
+        "phase_timeline_summary": phase_summary,
         "dflash_features": dflash_features,
         "dflash_profile": {
             "present": bool(dflash_lines),
@@ -646,6 +773,7 @@ def profile_summary(profile: dict) -> str:
         f"lv4_stats={len(profile.get('spec_stats', []))} "
         f"draft_accept_lines={len(profile.get('draft_acceptance', []))} "
         f"spec_rounds={profile.get('spec_rounds_summary', {}).get('n_rounds', 0)} "
+        f"phase_events={profile.get('phase_timeline_summary', {}).get('n_events', 0)} "
         f"dflash_lines={probe.get('n_lines', 0)} "
         f"probe={'present' if probe.get('present') else 'absent'} "
         f"stages={available}/{len(stages)} residual_warnings={warn} "
@@ -930,6 +1058,10 @@ def main() -> None:
         "--rounds-jsonl",
         help="write per-round accepted/window/position_est records as JSONL",
     )
+    pr.add_argument(
+        "--phase-jsonl",
+        help="write PHASE_TRACE event records as JSONL",
+    )
 
     tr = sub.add_parser("trace", help="summarize a rocprofv3 kernel-trace CSV")
     tr.add_argument("csv", help="rocprofv3 *_kernel_trace.csv")
@@ -957,6 +1089,13 @@ def main() -> None:
                 "".join(json.dumps(rec) + "\n" for rec in profile.get("spec_rounds", []))
             )
             profile.setdefault("meta", {})["rounds_jsonl"] = str(rpath)
+        if a.phase_jsonl:
+            ppath = Path(a.phase_jsonl)
+            ppath.parent.mkdir(parents=True, exist_ok=True)
+            ppath.write_text(
+                "".join(json.dumps(rec) + "\n" for rec in profile.get("phase_timeline", []))
+            )
+            profile.setdefault("meta", {})["phase_jsonl"] = str(ppath)
         if a.out:
             Path(a.out).write_text(json.dumps(profile, indent=1) + "\n")
             print(profile_summary(profile))

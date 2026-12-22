@@ -3639,3 +3639,15 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `run.py server --spec-rounds` enables `LLAMA_TRACE=1`, implies
   `--spec-profile`, and writes `spec-rounds-<shape>-<stamp>.jsonl`. Synthetic
   log checks cover normal/restore/replay/zero-accept rounds; GPU smoke not run.
+
+
+- **Fourth 2026-12-22 harness batch:** added default-off
+  `LLAMA_SERVER_PHASE_TIMELINE=1` source probe patch
+  (`bench/tools/server_phase_timeline_probe.patch`) emitting `PHASE_TRACE`
+  monotonic events; `run.py server --phase-timeline` + `server_profile.py`
+  phase timeline summary/JSONL. Tester smoke `harness-phase-smoke2` rc0:
+  132 events, 8 rounds, gen_pos 108->139. Added native
+  `bench/tools/op_sweep_hip.cpp`/build script and `run.py opsweep`; tester smoke
+  `harness-ops-sweep-smoke5` rc0 with 256 MB L2 flush and warm-copy batching:
+  cold/warm 1.99x-3.97x, no non-monotonic cells (short smoke clocks
+  881/998MHz, diagnostic only). Both checklist items removed.

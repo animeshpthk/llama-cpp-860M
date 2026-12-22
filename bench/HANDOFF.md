@@ -106,8 +106,33 @@ include all 8 patches.
   `--rounds-jsonl`; `run.py server --spec-rounds` sets `LLAMA_TRACE=1`, implies
   `--spec-profile`, and writes `spec-rounds-<shape>-<stamp>.jsonl`. Synthetic
   log validation passed (normal, restore-checkpoint, replay, zero-accept paths);
-  actual GPU run not used yet. Checklist `spec-round-acceptance-trace` removed;
+  actual GPU smoke `harness-phase-smoke2` later confirmed 8 rounds and
+  `gen_pos_est` 108->139. Checklist `spec-round-acceptance-trace` removed;
   prompt category/thinking metadata and plot remain optional follow-up.
+- **Fourth batch (same session):** completed `server-phase-timeline` and
+  `op-warm-cold-l2-sweep`.
+  - Source probe stored at `bench/tools/server_phase_timeline_probe.patch`
+    (baseline `d830ee1d3` scratch worktree only; not in `patches/series`), built
+    dual HIP/Vulkan `llama-server`; `PHASE_TRACE` emits absolute CLOCK_MONOTONIC
+    microseconds around tokenize/task enter/defer/launch/pre_decode/ckpt
+    restore/target-process/spec-process/draft/verify/accept/decode batch/finalize.
+    `run.py server --phase-timeline` sets `LLAMA_SERVER_PHASE_TIMELINE=1`, implies
+    `--spec-profile`, writes `phase-timeline-<shape>-<stamp>.jsonl`, and
+    `server_profile.py` parses paired durations + per-task wait summaries.
+    Tester smoke `harness-phase-smoke2` rc0 (Gemma E4B + MTP, np1 ctx4096 pp128
+    tg32): 132 PHASE_TRACE events, 8 spec rounds, gen_pos 108->139; no errors.
+    Scratch worktree removed after smoke.
+  - `bench/tools/op_sweep_hip.cpp` + `build_op_sweep.sh` (HIP event timing,
+    256 MB L2-thrash fill flush, 32 warm graph copies to amortize host dispatch)
+    and `run.py opsweep` wrapper with JSONL/summary/sysfs artifacts. Tester
+    smoke `harness-ops-sweep-smoke5` rc0: `matvec_q4_0` 8.09 warm vs 31.74 us
+    cold, `matvec_q8_0` 9.33 vs 34.81, `matvec_f16` 25.61 vs 50.93,
+    `matmul_f16_512x1024x8` 10.61 vs 36.02, `add_f32_65536` 7.55 vs 30.00 us,
+    all `non_monotonic=false`; 256 MB flush; short smoke sclk 881/998MHz
+    (diagnostic only, no e2e/roof claim). Both checklist items removed.
+- **Note:** `server_phase_timeline_probe.patch` is a local measurement probe,
+  not a production patch; no upstream comments/pushes/tags.
+
 ## Upstream PR state (2026-12-22)
 
 - **PR1 — OPEN #35503:** `spec : add optional full-block draft geometry for
@@ -942,8 +967,7 @@ a llama-swap-routed catalogue:
   `muse-image-384k-smoke` (now np2+kvu/iq4_nl/f16 SWA load-validated; actual
   image request pending); `llamaswap-timeslice-smoke` (switch path measured;
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
-  `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`;
-  `server-phase-timeline` (source/async timers).
+  `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`.
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,
   no comments/actions/pushes without owner approval),
@@ -954,7 +978,6 @@ a llama-swap-routed catalogue:
   `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
   measured; real llama-swap/uncached prefill/multi-media remain),
   `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
-  `op-warm-cold-l2-sweep`,
   `video-audio-mmproj` (single-request vision/audio PMU deltas measured;
   repeated cached/multi-image/video remain), `longctx-prefill-384k-pmu`
   (parked: multi-hour fills/GTT; run only as guard).

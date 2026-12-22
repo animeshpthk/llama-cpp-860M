@@ -1,0 +1,269 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 7907794b1..31025d13d 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -47,6 +47,25 @@
+ 
+ constexpr int HTTP_POLLING_SECONDS = 1;
+ 
++// Default-off measurement probe: LLAMA_SERVER_PHASE_TIMELINE=1 emits monotonic
++// PHASE_TRACE lines with absolute CLOCK_MONOTONIC microseconds so the harness can
++// align server phases with request timestamps/traces. Off leaves behavior unchanged.
++static bool server_phase_timeline_enabled() {
++    static const bool enabled = []() {
++        const char * v = getenv("LLAMA_SERVER_PHASE_TIMELINE");
++        return v && v[0] && strcmp(v, "0") != 0;
++    }();
++    return enabled;
++}
++
++static void server_phase_timeline(const char * event, int slot_id, int task_id, const char * detail = "") {
++    if (!server_phase_timeline_enabled()) {
++        return;
++    }
++    LOG_INF("PHASE_TRACE t_us=%lld event=%s slot=%d task=%d %s\n",
++            (long long) ggml_time_us(), event, slot_id, task_id, detail ? detail : "");
++}
++
+ static common_speculative_output_limits server_output_limits(const common_params & params) {
+     if (!params.mmproj.path.empty()) {
+         const auto mcaps = mtmd_get_cap_from_file(params.mmproj.path.c_str());
+@@ -2395,6 +2414,11 @@ private:
+         n_empty_consecutive = 0;
+ 
+         SLT_INF(slot, "processing task, is_child = %d\n", slot.task->is_child());
++        {
++            char detail[64];
++            snprintf(detail, sizeof(detail), "n_tokens=%d", slot.task ? (int) slot.task->n_tokens() : -1);
++            server_phase_timeline("slot_launch_end", slot.id, slot.task ? slot.task->id : -1, detail);
++        }
+         return true;
+     }
+ 
+@@ -3290,6 +3314,11 @@ private:
+             case SERVER_TASK_TYPE_TTS:
+             case SERVER_TASK_TYPE_DECISION:
+                 {
++                    {
++                        char detail[64];
++                        snprintf(detail, sizeof(detail), "n_tokens=%zu", task.tokens.size());
++                        server_phase_timeline("task_enter", -1, task.id, detail);
++                    }
+                     if (task.need_sampling() && !decision.can_generate()) {
+                         send_error(task, "This model is a decision model without text generation, use /v1/systemone", ERROR_TYPE_NOT_SUPPORTED);
+                         break;
+@@ -3316,6 +3345,7 @@ private:
+                     if (slot == nullptr) {
+                         // if no slot is available, we defer this task for processing later
+                         SRV_DBG("no slot is available, defer task, id_task = %d\n", id_task);
++                        server_phase_timeline("task_defer", -1, id_task, "reason=no_slot");
+                         queue_tasks.defer(std::move(task));
+                         break;
+                     }
+@@ -3323,6 +3353,7 @@ private:
+                     if (slot->is_processing()) {
+                         // if requested slot is unavailable, we defer this task for processing later
+                         SRV_DBG("requested slot is unavailable, defer task, id_task = %d\n", id_task);
++                        server_phase_timeline("task_defer", slot->id, id_task, "reason=slot_busy");
+                         queue_tasks.defer(std::move(task));
+                         break;
+                     }
+@@ -3334,6 +3365,7 @@ private:
+                         child_slots = get_free_slots(n_child_tasks, slot->id);
+                         if (child_slots.size() < n_child_tasks) {
+                             SRV_DBG("not enough free slots for child tasks, n_free = %zu, n_children = %zu, defer task, id_task = %d\n", child_slots.size(), n_child_tasks, id_task);
++                            server_phase_timeline("task_defer", slot->id, id_task, "reason=not_enough_child_slots");
+                             queue_tasks.defer(std::move(task));
+                             break;
+                         }
+@@ -3877,6 +3909,7 @@ private:
+             }
+         }
+ 
++        server_phase_timeline("pre_decode_begin", -1, -1, "");
+         try {
+             scoped_timer t(t_pre_decode, n_pre_decode);
+             pre_decode();
+@@ -3887,6 +3920,7 @@ private:
+             // the batch is half-built and not rendered, skip now to avoid UB
+             return;
+         }
++        server_phase_timeline("pre_decode_end", -1, -1, "");
+ 
+         // note: TTS slots bypass the shared batch entirely
+         try {
+@@ -3929,12 +3963,19 @@ private:
+         int32_t n_batch = llama_n_batch(ctx_tgt);
+         for (int32_t off = 0; off < batch.size(); off = off_next) {
+             const int32_t n_tokens = std::min(n_batch, batch.size() - off);
++            const int p_slot = batch.slot_batched ? batch.slot_batched->id : -1;
++            const int p_task = (batch.slot_batched && batch.slot_batched->task) ? batch.slot_batched->task->id : -1;
++            char decode_detail[128];
++            snprintf(decode_detail, sizeof(decode_detail), "n_tokens=%d off=%d batch=%d",
++                     n_tokens, off, (int) batch.size());
++            server_phase_timeline("decode_batch_begin", p_slot, p_task, decode_detail);
+             try {
+                 scoped_timer t(t_decode, n_decode);
+                 // TODO @ngxson : maybe handle n_batch == 1 here instead of inside decode()
+ 
+                 batch.render(off, n_tokens);
+                 bool ok = decode(n_batch, off);
++                server_phase_timeline("decode_batch_end", p_slot, p_task, "");
+ #ifdef DEBUG_TIMINGS
+                 llama_synchronize(ctx_tgt);
+ #endif
+@@ -4226,9 +4267,15 @@ private:
+ 
+         // generate the actual drafts (if any)
+         if (!drafting.empty()) {
++            for (auto * s : drafting) {
++                server_phase_timeline("spec_draft_begin", s->id, s->task ? s->task->id : -1, "");
++            }
+             queue_tasks.yield_to_queue([&]() {
+                 common_speculative_draft(spec.get());
+             });
++            for (auto * s : drafting) {
++                server_phase_timeline("spec_draft_end", s->id, s->task ? s->task->id : -1, "");
++            }
+         }
+ 
+         // make checkpoints if needed
+@@ -4588,6 +4635,11 @@ private:
+ 
+                                 if (reuse.ckpt) {
+                                     const auto & cur = *reuse.ckpt;
++                                    char detail[128];
++                                    snprintf(detail, sizeof(detail), "pos_min=%d pos_max=%d n_tokens=%lld",
++                                             cur.pos_min, cur.pos_max, (long long) cur.n_tokens);
++                                    server_phase_timeline("ckpt_restore_begin", slot.id,
++                                            slot.task ? slot.task->id : -1, detail);
+ 
+                                     // restore the context checkpoint
+                                     if (!cur.load_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) ||
+@@ -4604,6 +4656,8 @@ private:
+ 
+                                         SLT_TRC(slot, "restored context checkpoint (pos_min = %d, pos_max = %d, n_tokens = %" PRId64 ", n_past = %d, size = %.3f MiB)\n", cur.pos_min, cur.pos_max, cur.n_tokens, reuse.n_past, (float) cur.size() / 1024 / 1024);
+                                     }
++                                    server_phase_timeline("ckpt_restore_end", slot.id,
++                                            slot.task ? slot.task->id : -1, "");
+                                 }
+ 
+                                 if (reuse.n_past == 0 && !reuse.ckpt) {
+@@ -5095,12 +5149,21 @@ private:
+         // yield to the queue, so we can still handle metrics tasks while decoding
+         // note: the sync is done here too, so that the wait is also covered by the yield
+         int ret = 0;
+-        queue_tasks.yield_to_queue([&]() {
+-            ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
+-            if (ret == 0 && has_output) {
+-                llama_synchronize(ctx_tgt);
+-            }
+-        });
++        {
++            const int d_slot = batch.slot_batched ? batch.slot_batched->id : -1;
++            const int d_task = (batch.slot_batched && batch.slot_batched->task) ? batch.slot_batched->task->id : -1;
++            char detail[128];
++            snprintf(detail, sizeof(detail), "n_tokens=%d off=%d", (int) batch.view.size(), off);
++            server_phase_timeline("target_process_begin", d_slot, d_task, detail);
++            queue_tasks.yield_to_queue([&]() {
++                ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
++                if (ret == 0 && has_output) {
++                    llama_synchronize(ctx_tgt);
++                }
++            });
++            snprintf(detail, sizeof(detail), "ret=%d", ret);
++            server_phase_timeline("target_process_end", d_slot, d_task, detail);
++        }
+ 
+         if (ret != 0) {
+             // a failing batch is retried in halves, so with a single token the one at `off` is the one that cannot
+@@ -5172,9 +5235,13 @@ private:
+         //       ref: https://github.com/ggml-org/llama.cpp/pull/22728#issuecomment-4400925384
+         if (spec) {
+             bool ok = true;
++            const int sp_slot = batch.slot_batched ? batch.slot_batched->id : -1;
++            const int sp_task = (batch.slot_batched && batch.slot_batched->task) ? batch.slot_batched->task->id : -1;
++            server_phase_timeline("spec_process_begin", sp_slot, sp_task, "");
+             queue_tasks.yield_to_queue([&]() {
+                 ok = common_speculative_process(spec.get(), batch.view);
+             });
++            server_phase_timeline("spec_process_end", sp_slot, sp_task, ok ? "ok=1" : "ok=0");
+ 
+             if (!ok) {
+                 SRV_ERR("%s", "failed to process speculative batch\n");
+@@ -5324,6 +5391,8 @@ private:
+                 // release slot because of stop condition
+                 slot.print_timings();
+                 send_final_response(slot);
++                server_phase_timeline("slot_finalize", slot.id,
++                                      slot.task ? slot.task->id : -1, "");
+                 slot.release();
+ 
+                 return;
+@@ -5349,6 +5418,7 @@ private:
+ 
+             // verify and try to accept the draft
+             {
++                server_phase_timeline("spec_verify_begin", slot.id, slot.task ? slot.task->id : -1, "");
+                 common_sampler_ptr smpl_save(common_sampler_clone(slot.smpl.get()));
+ 
+                 GGML_ASSERT(spec_i_batch.size() == n_draft + 1);
+@@ -5373,6 +5443,13 @@ private:
+                 }
+ 
+                 GGML_ASSERT(accepted.size() >= 1);
++                {
++                    char detail[128];
++                    snprintf(detail, sizeof(detail), "accepted=%zu window=%zu",
++                             accepted.size() - 1, slot.spec_draft.size());
++                    server_phase_timeline("spec_verify_end", slot.id,
++                                          slot.task ? slot.task->id : -1, detail);
++                }
+ 
+                 const uint32_t n_rollback = slot.spec_draft.size() + 1 - accepted.size();
+ 
+@@ -5389,6 +5466,8 @@ private:
+                         }
+ 
+                         // partial acceptance is not supported by the context -> truncate the draft and restore the state
++                        server_phase_timeline("spec_ckpt_restore", slot.id,
++                                              slot.task ? slot.task->id : -1, "");
+                         slot.spec_is_replay = true;
+                         slot.spec_draft = std::move(accepted);
+ 
+@@ -5415,7 +5494,11 @@ private:
+                     SLT_INF(slot, "accepted %2zu/%2zu draft tokens\n", accepted.size() - 1, n_draft);
+                 }
+ 
++                server_phase_timeline("spec_accept_begin", slot.id,
++                                      slot.task ? slot.task->id : -1, "");
+                 common_speculative_accept(spec.get(), slot.id, accepted.size() - 1);
++                server_phase_timeline("spec_accept_end", slot.id,
++                                      slot.task ? slot.task->id : -1, "");
+ 
+                 slot.spec_draft = std::move(accepted);
+             }
+@@ -5778,6 +5861,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+ 
+         // process prompt
+         std::vector<server_tokens> inputs;
++        server_phase_timeline("tokenize_begin", -1, -1, "");
+ 
+         if (chat_session.has_template()) {
+             // OAI compatible chat path, the session holds the rendered prompt split into template and user input parts
+@@ -5789,6 +5873,15 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+             // Everything else, including multimodal completions.
+             inputs = tokenize_input_prompts(ctx_server.vocab, ctx_server.mctx, prompt, true, true, ctx_server.init_opt);
+         }
++        {
++            size_t n_tok = 0;
++            for (const auto & inp : inputs) {
++                n_tok += inp.size();
++            }
++            char detail[96];
++            snprintf(detail, sizeof(detail), "n_prompts=%zu n_tokens=%zu", inputs.size(), n_tok);
++            server_phase_timeline("tokenize_end", -1, -1, detail);
++        }
+ 
+         // tasks.reserve(inputs.size()); // TODO: this is inaccurate due to child tasks
+ 

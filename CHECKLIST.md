@@ -904,22 +904,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Add default-off server/source phase timeline for async attribution**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `server-phase-timeline`
-
-  <details><summary>2 notes · 3 refs</summary>
-
-  **Notes**
-  - Instrument default-off monotonic timestamps around tokenization, queue/scheduler, prompt/checkpoint restore, target/draft extract+inject, verify/sync and finalize; emit JSONL aligned to request rows, --spec-profile and traces so async brackets are no longer reconciled manually.
-  - Fill PROFILING.md host/async depth gap (including continuous llama-server/llama-swap and real slots); keep timers disabled in timed e2e runs unless explicitly profiling.
-
-  **Refs**
-  - `bench/docs/PROFILING.md`
-  - `bench/docs/METHOD.md`
-  - `bench/HANDOFF.md`
-
-  </details>
-
 - [ ] **Engram page-fault diagnostic**
   - **Priority:** `low` · **Area:** `model-experiments` · **ID:** `engram-page-faults`
 
@@ -996,20 +980,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   **Refs**
   - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
-
-  </details>
-
-- [ ] **Add cold/warm L2-thrash op sweep with analytic traffic ceiling**
-  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `op-warm-cold-l2-sweep`
-
-  <details><summary>2 notes · 1 ref</summary>
-
-  **Notes**
-  - Add cold/warm op timing: event-timed warm loop vs cold after 256 MB L2-thrash flush; report GB/s and analytic bytes/FLOPs, flag non-monotonic grid or compile cells (prior art: exllamav3 tests/tools/bench_dsv4_attn_sweep.py).
-  - Apply to isolated FA/GEMM/MoE op probes (D256 WMMA, MMVQ, FA tiles) when L2-vs-DRAM attribution matters; not e2e evidence.
-
-  **Refs**
-  - `https://github.com/turboderp-org/exllamav3/blob/master/tests/tools/bench_dsv4_attn_sweep.py`
 
   </details>
 

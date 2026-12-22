@@ -37,6 +37,7 @@ bench/run.py host   TAG BIN DEPTH [--tg N] [--ub N --batch N --trace-mode runtim
                                       # host-stage timeline: rocprof trace + /proc sampler + wall-vs-kernel report
                                       # optional PMU DRAM timeline aligned to anchor bins (busy vs gap bytes)
 bench/run.py op     TAG BIN OP [--case k=v,...]   # test-backend-ops perf
+bench/run.py opsweep TAG BIN [--reps N --warm-copies N --flush-mb N --cases a,b]  # cold/warm HIP op sweep
 bench/run.py k      TAG BASE TEST [--env-base K=V --env-test K=V] [--batch N] [--ub N]  # KLD gate
 bench/run.py ppl    TAG PERPLEXITY [--ctx N --batch N --ub 1]       # decode-shaped PPL
 bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shared --cache-prompt --ignore-eos
@@ -49,6 +50,7 @@ bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shar
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
                                     # --spec-profile: parse lv4 spec stats + DFLASH_PROFILE probe lines
                                     # --spec-rounds: LLAMA_TRACE=1 per-round accepted/window JSONL
+                                    # --phase-timeline: LLAMA_SERVER_PHASE_TIMELINE=1 PHASE_TRACE source phases
                                     # --slot-dir DIR / --slot-cycle NAME: slot save/erase/restore cycle test
                                     # --depth-prompt N [--prompt-source F]: deterministic prompt sized to N tokens
                                     # --trace [--allow-deep-trace]: rocprofv3 server kernel trace (shallow only)
@@ -107,6 +109,16 @@ unchanged, new artifacts are named in the note; each request row in
   `gen_pos_est` from prompt tokens + committed accepted+1 rounds, timestamp).
   Older builds without LLAMA_TRACE lines record `spec_rounds=0` and a note;
   prompt category/thinking metadata is not carried by the current prompt files.
+- `--phase-timeline` (implies `--spec-profile`) sets
+  `LLAMA_SERVER_PHASE_TIMELINE=1` on a probe build (apply
+  `tools/server_phase_timeline_probe.patch` to a baseline source worktree and
+  build `llama-server`) and parses `PHASE_TRACE` lines into `phase_timeline` +
+  `phase_timeline_summary` (paired begin/end durations for tokenization,
+  pre-decode, target/spec process, draft, verify, accept, decode batches;
+  per-task queue/defer/launch/finalize waits) and writes
+  `phase-timeline-<shape>-<stamp>.jsonl`. The baseline binary has no probe, so
+  it records `phase_events=0` + a note. `PHASE_TRACE t_us` is absolute
+  CLOCK_MONOTONIC microseconds, alignable with JSONL `t0_mono`/`t1_mono`.
 - `--spec-profile` parses `-lv 4` `common_speculative_print_stats` lines,
   per-request `draft acceptance` lines and the default-off probe's
   `DFLASH_PROFILE ... key=value ...` lines from the server log into
@@ -392,6 +404,8 @@ and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
+| `tools/op_sweep_hip.cpp`, `tools/build_op_sweep.sh` | cold/warm HIP op microbench with 256 MB L2-thrash flush + HIP event timing, batching 32 warm copies to amortize host dispatch (`run.py opsweep`; diagnostic only) |
+| `tools/server_phase_timeline_probe.patch` | default-off `LLAMA_SERVER_PHASE_TIMELINE=1` probe patch adding `PHASE_TRACE` events (`--phase-timeline`); apply to a baseline source worktree and build `llama-server` |
 | `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`, `--buckets` distribution report) |
 | `tools/kld_buckets.py` | confidence-bucketed per-token KLD + confident top-1 from `.kld` base/test/floor logits |
 | `tools/report_runs.py` | canonical paired-run report: decode/wall/prefill metrics, digest/GTT/sclk/realloc guards, JSON out |
