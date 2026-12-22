@@ -904,21 +904,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Record per-round draft acceptance trace in server spec-profile**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `spec-round-acceptance-trace`
-
-  <details><summary>2 notes · 2 refs</summary>
-
-  **Notes**
-  - Log per-round (generation position, draft window, accepted count, fired/blocked reason) from server/spec path; emit JSONL + position-vs-accepted/window plot and prompt-category/thinking breakdown (prior art: exllamav3 eval/spec_decode.py -dstats/-plot/-print).
-  - Supports adaptive-draft-warmup-schedule, ngram-complement-config and DFlash depth/adaptive tests; default-off and must not perturb server timing.
-
-  **Refs**
-  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/spec_decode.py`
-  - `bench/HANDOFF.md`
-
-  </details>
-
 - [ ] **Add default-off server/source phase timeline for async attribution**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `server-phase-timeline`
 

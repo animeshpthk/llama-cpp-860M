@@ -3702,6 +3702,9 @@ def cmd_server(args) -> None:
                       lines into `spec-profile-<shape>-<stamp>.json` (absent
                       probe lines recorded as `probe: absent`; final `srv_*`/
                       `spec_*` schema adds per-request reconciled stages).
+      --spec-rounds   set LLAMA_TRACE=1 and include per-round accepted/window
+                      trace in spec-profile + spec-rounds-<shape>-<stamp>.jsonl
+                      (implies --spec-profile).
       --slot-dir DIR / --slot-cycle NAME
                       create DIR and forward `--slot-save-path` (default
                       `<run>/slots`, never a shared cache); drive POST
@@ -3728,18 +3731,18 @@ def cmd_server(args) -> None:
                       invented target/draft attribution).
 
     Per rep (wall = client wall for the concurrent round):
-      aggregate decode t/s = sum(predicted_n) / wall
+      aggregate wall t/s = sum(predicted_n) / wall (includes prompt wait)
       aggregate prompt t/s = sum(prompt_n) / wall
       per-stream latency  = client request wall: mean and max
 
     summary.tsv row:
       kind  = "server"
       shape = np<N>-kvu<0|1>-cr<CACHE_REUSE>-<prefix>-ctx<N>-pp<N>-tg<N>
-      value = mean over reps of aggregate decode t/s
-      sd    = sample stdev over reps of aggregate decode t/s (round spread);
+      value = mean over reps of aggregate wall t/s
+      sd    = sample stdev over reps of aggregate wall t/s (round spread);
               0.00 with one rep
-      note  = aggregate prompt t/s, flags (kvu, cache-reuse, cache-prompt,
-              prefix), env and server log path
+      note  = aggregate prompt t/s, weighted decode_tps/prefill_tps and
+              draft_acceptance (phase timings), flags, env and server log path
 
     Not for: TTFT (add a streaming endpoint if that is the question) or quality;
     it measures serving throughput, not numerics.
@@ -3911,6 +3914,10 @@ def cmd_server(args) -> None:
     port = relay.port if relay is not None else free_port()
     base_url = f"http://127.0.0.1:{port}"
     extra_env = list(args.env or [])
+    if getattr(args, "spec_rounds", False) and not any(
+        e.startswith("LLAMA_TRACE=") for e in extra_env
+    ):
+        extra_env.append("LLAMA_TRACE=1")
     ctk, ctv = kv_types(args)
     argv = [
         args.bin,
@@ -4350,7 +4357,7 @@ def cmd_server(args) -> None:
 
     spec_path = None
     spec_info = None
-    if getattr(args, "spec_profile", False):
+    if getattr(args, "spec_profile", False) or getattr(args, "spec_rounds", False):
         spec_path = os.path.join(d, f"spec-profile-{shape}-{stamp}.json")
         cmd = [
             sys.executable,
@@ -4373,6 +4380,10 @@ def cmd_server(args) -> None:
             cmd += ["--meta", f"slot={slot_json_path}"]
         if trace_txt_path:
             cmd += ["--meta", f"trace={trace_txt_path}"]
+        rounds_jsonl_path = None
+        if getattr(args, "spec_rounds", False):
+            rounds_jsonl_path = os.path.join(d, f"spec-rounds-{shape}-{stamp}.jsonl")
+            cmd += ["--rounds-jsonl", rounds_jsonl_path]
         p = subprocess.run(cmd, capture_output=True, text=True)
         if p.returncode != 0:
             detail = (p.stderr or p.stdout or f"rc={p.returncode}").strip().splitlines()
@@ -4415,9 +4426,12 @@ def cmd_server(args) -> None:
         dflash_profile = spec_info.get("dflash_profile", {})
         spec_note = (
             f" spec_profile={spec_path} lv4_stats={len(spec_info.get('spec_stats', []))} "
+            f"spec_rounds={spec_info.get('spec_rounds_summary', {}).get('n_rounds', 0)} "
             f"dflash_lines={dflash_profile.get('n_lines', 0)} "
             f"probe={'present' if dflash_profile.get('present') else 'absent'}"
         )
+        if rounds_jsonl_path:
+            spec_note += f" spec_rounds_jsonl={rounds_jsonl_path}"
     slot_note = ""
     if slot_result is not None and slot_json_path:
         slot_note = (
@@ -4939,6 +4953,11 @@ def main() -> None:
         "--spec-profile",
         action="store_true",
         help="parse lv4 spec stats + DFLASH_PROFILE probe lines into spec-profile JSON",
+    )
+    sv.add_argument(
+        "--spec-rounds",
+        action="store_true",
+        help="set LLAMA_TRACE=1 and include per-round accepted/window trace in spec-profile",
     )
     sv.add_argument(
         "--slot-dir",

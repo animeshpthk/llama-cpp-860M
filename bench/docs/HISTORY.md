@@ -3630,3 +3630,12 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   `bench/tools/phase_power.py` reports request/prompt/decode/idle power, clocks,
   temperatures and CPU frequency (synthetic validation; diagnostic only, never
   a normalization gate).
+
+
+- **Third 2026-12-22 harness batch:** `server_profile.py` parses existing
+  `LLAMA_TRACE=1` per-round accepted/window lines into `spec_rounds` and
+  `spec_rounds_summary` (slot/task/round, note, replay, effective_accepted,
+  estimated generation position, timestamp), optionally exporting JSONL;
+  `run.py server --spec-rounds` enables `LLAMA_TRACE=1`, implies
+  `--spec-profile`, and writes `spec-rounds-<shape>-<stamp>.jsonl`. Synthetic
+  log checks cover normal/restore/replay/zero-accept rounds; GPU smoke not run.

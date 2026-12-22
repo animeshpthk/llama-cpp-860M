@@ -48,7 +48,14 @@ attributing request stages, and never use traced throughput as e2e evidence.
 
 Usage:
   server_profile.py profile --log LOG [--jsonl JSONL] [--out OUT.json]
+      [--rounds-jsonl ROUNDS.jsonl]
   server_profile.py trace CSV [--marker softcap_f32] [--marker-count 1] [--log LOG]
+
+`profile` also parses `LLAMA_TRACE=1` per-round `slot update_slots ... accepted
+X/Y draft tokens` lines into `spec_rounds` (slot/task/round/accepted/window/
+note/replay/effective_accepted/estimated generation position and line
+timestamp); `--rounds-jsonl` exports them as one JSON object per line. Run
+`run.py server --spec-rounds` to enable LLAMA_TRACE and auto-write the JSONL.
 """
 
 from __future__ import annotations
@@ -73,6 +80,11 @@ DRAFT_RE = re.compile(
     r"draft acceptance = ([0-9.]+) \(\s*(\d+) accepted /\s*(\d+) generated\), "
     r"mean len =\s*([0-9.]+)"
 )
+SPEC_ROUND_RE = re.compile(
+    r"\bslot\s+\S+:\s*id\s+(\d+)\s*\|\s*task\s+(-?\d+)\s*\|\s*"
+    r"accepted\s+(\d+)\s*/\s*(\d+)\s+draft tokens(?:\.*\s*\(([^)]*)\))?"
+)
+TASK_PROMPT_RE = re.compile(r"id\s+(\d+)\s*\|\s*task\s+(-?\d+)\s*\|.*?task\.n_tokens\s*=\s*(\d+)")
 TIMING_RE = re.compile(
     r"print_timing:.*?\|\s*(prompt eval time|eval time|total time)\s*=\s*([0-9.]+) ms"
 )
@@ -177,6 +189,63 @@ def parse_draft_acceptance(log_text: str) -> list[dict]:
             rec["slot"] = int(slot.group(1))
             rec["task"] = int(slot.group(2))
         out.append(rec)
+    return out
+
+
+def parse_spec_rounds(log_text: str) -> list[dict]:
+    """Per-round acceptance lines emitted when LLAMA_TRACE=1 (slot update_slots).
+
+    Position is estimated from the task's prompt token count plus committed tokens;
+    restore-checkpoint lines do not advance (the following normal line is marked
+    replay=true and its effective accepted count is reduced by one, matching the
+    server's replay accounting). Raw accepted/window are kept as logged.
+    """
+    lines = log_text.splitlines()
+    task_prompt: dict[tuple[int, int], int] = {}
+    for line in lines:
+        m = TASK_PROMPT_RE.search(line)
+        if m:
+            task_prompt[(int(m.group(1)), int(m.group(2)))] = int(m.group(3))
+    next_pos: dict[tuple[int, int], int | None] = {}
+    pending_replay: dict[tuple[int, int], bool] = {}
+    round_no: dict[tuple[int, int], int] = collections.Counter()
+    out: list[dict] = []
+    for line_no, line in enumerate(lines, 1):
+        m = SPEC_ROUND_RE.search(line)
+        if not m:
+            continue
+        slot, task = int(m.group(1)), int(m.group(2))
+        accepted, window = int(m.group(3)), int(m.group(4))
+        note = (m.group(5) or "").strip()
+        key = (slot, task)
+        if key not in next_pos:
+            next_pos[key] = task_prompt.get(key)
+        is_restore = "restore checkpoint" in note.lower()
+        replay = bool(pending_replay.pop(key, False)) and not is_restore
+        if is_restore:
+            pending_replay[key] = True
+        round_no[key] += 1
+        eff = max(0, accepted - (1 if replay else 0))
+        pos = next_pos.get(key)
+        if not is_restore and pos is not None:
+            next_pos[key] = pos + eff + 1
+        out.append(
+            {
+                "line": line_no,
+                "timestamp": parse_monotonic_timestamp(line),
+                "slot": slot,
+                "task": task,
+                "round": round_no[key],
+                "accepted": accepted,
+                "window": window,
+                "accepted_frac": (accepted / window) if window else None,
+                "note": note or None,
+                "replay": replay,
+                "effective_accepted": eff,
+                "gen_pos_est": pos,
+                "gen_pos_after_est": next_pos.get(key),
+            }
+        )
     return out
 
 
@@ -436,6 +505,28 @@ def build_spec_profile(
     draft_acceptance = parse_draft_acceptance(log_text)
     dflash_lines = parse_dflash_profile(log_text)
     dflash_features = parse_dflash_features(log_text)
+    spec_rounds = parse_spec_rounds(log_text)
+    round_tasks: dict[str, list[dict]] = {}
+    for rec in spec_rounds:
+        round_tasks.setdefault(f"{rec['slot']}:{rec['task']}", []).append(rec)
+    spec_rounds_summary = {
+        "n_rounds": len(spec_rounds),
+        "n_tasks": len(round_tasks),
+        "by_task": {
+            k: {
+                "n_rounds": len(recs),
+                "accepted_sum": sum(r["accepted"] for r in recs),
+                "window_sum": sum(r["window"] for r in recs),
+                "replay_rounds": sum(1 for r in recs if r["replay"]),
+                "restore_rounds": sum(
+                    1 for r in recs if r["note"] and "restore checkpoint" in r["note"].lower()
+                ),
+                "first_pos_est": recs[0].get("gen_pos_est"),
+                "last_pos_after_est": recs[-1].get("gen_pos_after_est"),
+            }
+            for k, recs in round_tasks.items()
+        },
+    }
 
     by_req: dict[str, list[dict]] = {}
     by_phase: dict[str, list[dict]] = collections.defaultdict(list)
@@ -484,6 +575,10 @@ def build_spec_profile(
         notes.append("lv4 common_speculative_print_stats lines absent (use -lv 4)")
     if not dflash_features:
         notes.append("no 'DFlash target features via' load line in log")
+    if not spec_rounds:
+        notes.append(
+            "LLAMA_TRACE=1 per-round accepted lines absent (use --spec-rounds or env LLAMA_TRACE=1)"
+        )
     for rec in dflash_lines:
         if rec.get("duplicate_keys"):
             notes.append(
@@ -510,6 +605,8 @@ def build_spec_profile(
         "spec_stats": spec_stats,
         "spec_stats_last": spec_stats[-1] if spec_stats else None,
         "draft_acceptance": draft_acceptance,
+        "spec_rounds": spec_rounds,
+        "spec_rounds_summary": spec_rounds_summary,
         "dflash_features": dflash_features,
         "dflash_profile": {
             "present": bool(dflash_lines),
@@ -548,6 +645,7 @@ def profile_summary(profile: dict) -> str:
     return (
         f"lv4_stats={len(profile.get('spec_stats', []))} "
         f"draft_accept_lines={len(profile.get('draft_acceptance', []))} "
+        f"spec_rounds={profile.get('spec_rounds_summary', {}).get('n_rounds', 0)} "
         f"dflash_lines={probe.get('n_lines', 0)} "
         f"probe={'present' if probe.get('present') else 'absent'} "
         f"stages={available}/{len(stages)} residual_warnings={warn} "
@@ -828,6 +926,10 @@ def main() -> None:
     pr.add_argument("--tag", default="")
     pr.add_argument("--shape", default="")
     pr.add_argument("--meta", action="append", metavar="K=V", help="extra metadata keys")
+    pr.add_argument(
+        "--rounds-jsonl",
+        help="write per-round accepted/window/position_est records as JSONL",
+    )
 
     tr = sub.add_parser("trace", help="summarize a rocprofv3 kernel-trace CSV")
     tr.add_argument("csv", help="rocprofv3 *_kernel_trace.csv")
@@ -848,6 +950,13 @@ def main() -> None:
             meta[key] = val
         profile = build_spec_profile(a.log, a.jsonl, meta)
         profile["meta"] = meta
+        if a.rounds_jsonl:
+            rpath = Path(a.rounds_jsonl)
+            rpath.parent.mkdir(parents=True, exist_ok=True)
+            rpath.write_text(
+                "".join(json.dumps(rec) + "\n" for rec in profile.get("spec_rounds", []))
+            )
+            profile.setdefault("meta", {})["rounds_jsonl"] = str(rpath)
         if a.out:
             Path(a.out).write_text(json.dumps(profile, indent=1) + "\n")
             print(profile_summary(profile))

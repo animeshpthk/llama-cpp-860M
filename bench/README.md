@@ -48,6 +48,7 @@ bench/run.py server TAG BIN [--np N --kvu --cache-reuse N --prefix distinct|shar
                                     # --gtt-trace / --hold-s N: sysfs GTT lifecycle sampling
                                     # --lv N: llama-server verbosity (4 logs buffer breakdown)
                                     # --spec-profile: parse lv4 spec stats + DFLASH_PROFILE probe lines
+                                    # --spec-rounds: LLAMA_TRACE=1 per-round accepted/window JSONL
                                     # --slot-dir DIR / --slot-cycle NAME: slot save/erase/restore cycle test
                                     # --depth-prompt N [--prompt-source F]: deterministic prompt sized to N tokens
                                     # --trace [--allow-deep-trace]: rocprofv3 server kernel trace (shallow only)
@@ -99,6 +100,13 @@ unchanged, new artifacts are named in the note; each request row in
 `server-<shape>-<stamp>.jsonl` also records `content_sha256`/`content_len` and
 `message_sha256` for chat or `tokens_sha256` when token ids are returned):
 
+- `--spec-rounds` (implies `--spec-profile`) sets `LLAMA_TRACE=1` and parses
+  per-round `slot update_slots ... accepted X/Y draft tokens` lines into
+  `spec_rounds` + `spec_rounds_summary` and `spec-rounds-<shape>-<stamp>.jsonl`
+  (slot/task/round, accepted/window, note, replay/effective_accepted, estimated
+  `gen_pos_est` from prompt tokens + committed accepted+1 rounds, timestamp).
+  Older builds without LLAMA_TRACE lines record `spec_rounds=0` and a note;
+  prompt category/thinking metadata is not carried by the current prompt files.
 - `--spec-profile` parses `-lv 4` `common_speculative_print_stats` lines,
   per-request `draft acceptance` lines and the default-off probe's
   `DFLASH_PROFILE ... key=value ...` lines from the server log into
@@ -379,7 +387,7 @@ and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 | `tools/batch_sweep.py` | sequential `run.py server` sweep over `--np`, shared/distinct prefixes and draft widths; combined sweep JSON/TSV |
 | `tools/phase_power.py` | aligns `started_mono` sysfs samples with `t0_mono`/`t1_mono` JSONL for request/prompt/decode/idle power, clocks, temperature and CPU frequency |
 | `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats; per-bin clock/PPT/temp/CPU frequency means when sampler sensors exist |
-| `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
+| `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual, optional `--rounds-jsonl`), summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
 | `tools/llama_swap_switch.py` | times tiny requests through the live llama-swap router across a model sequence (cold load + switch walls; not a throughput benchmark) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |

@@ -99,6 +99,15 @@ include all 8 patches.
   phase-power and host-sensor fixtures pass; no GPU server run used to
   validate real timestamps yet. Checklist `shared-prefix-batch-sweep` and
   `phase-power-thermal-attribution` removed.
+- **Third batch (same session):** `server_profile.py` now parses existing
+  `LLAMA_TRACE=1` per-round `accepted X/Y draft tokens` lines into
+  `spec_rounds`/`spec_rounds_summary` (slot/task/round, accepted/window, note,
+  replay/effective_accepted, estimated `gen_pos_est`, timestamp) with optional
+  `--rounds-jsonl`; `run.py server --spec-rounds` sets `LLAMA_TRACE=1`, implies
+  `--spec-profile`, and writes `spec-rounds-<shape>-<stamp>.jsonl`. Synthetic
+  log validation passed (normal, restore-checkpoint, replay, zero-accept paths);
+  actual GPU run not used yet. Checklist `spec-round-acceptance-trace` removed;
+  prompt category/thinking metadata and plot remain optional follow-up.
 ## Upstream PR state (2026-12-22)
 
 - **PR1 — OPEN #35503:** `spec : add optional full-block draft geometry for
@@ -934,7 +943,6 @@ a llama-swap-routed catalogue:
   image request pending); `llamaswap-timeslice-smoke` (switch path measured;
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
   `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`;
-  `spec-round-acceptance-trace`; `shared-prefix-batch-sweep`;
   `server-phase-timeline` (source/async timers).
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,

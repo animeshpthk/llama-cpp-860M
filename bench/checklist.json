@@ -980,21 +980,6 @@
       ]
     },
     {
-      "id": "spec-round-acceptance-trace",
-      "status": "backlog",
-      "priority": "medium",
-      "area": "benchmarks",
-      "title": "Record per-round draft acceptance trace in server spec-profile",
-      "notes": [
-        "Log per-round (generation position, draft window, accepted count, fired/blocked reason) from server/spec path; emit JSONL + position-vs-accepted/window plot and prompt-category/thinking breakdown (prior art: exllamav3 eval/spec_decode.py -dstats/-plot/-print).",
-        "Supports adaptive-draft-warmup-schedule, ngram-complement-config and DFlash depth/adaptive tests; default-off and must not perturb server timing."
-      ],
-      "refs": [
-        "https://github.com/turboderp-org/exllamav3/blob/master/eval/spec_decode.py",
-        "bench/HANDOFF.md"
-      ]
-    },
-    {
       "id": "op-warm-cold-l2-sweep",
       "status": "backlog",
       "priority": "low",
