@@ -42,19 +42,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Cascade-3 30B-A3B — await official GGUF**
-  - **Priority:** `medium` · **Area:** `model-experiments` · **ID:** `cascade-3-gguf-watch`
-
-  <details><summary>1 note · 1 ref</summary>
-
-  **Notes**
-  - No official GGUF yet; bring up only when weights appear and compare against Qwen4.
-
-  **Refs**
-  - `bench/HANDOFF.md`
-
-  </details>
-
 ## PR watchlist
 
 - [ ] **HIP kv_rows flash attention on RDNA3/RDNA4 (PR #35400)**
@@ -917,6 +904,50 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
+- [ ] **Add confidence-bucketed KLD + confident top-1 to quality gates**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `kld-confidence-buckets`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Borrow exllamav3 qbench/compare ideas: bucket per-token KLD by reference top-token confidence ([0-.25, .25-.5, .5-.75, .75-.95, .95-1]); report high-confidence mean/median and top-1 over top2 margin (>1.0) so near-tie tokens do not dominate; subtract same-binary/re-batch floor per token.
+  - Needs per-token KLD from full logits (postprocess base/test logits or sidecar); validate on iter36/quant pairs before using in kld_gate.
+
+  **Refs**
+  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/qbench/measure.py`
+  - `https://github.com/turboderp-org/exllamav3/blob/master/tests/testlib/compare.py`
+
+  </details>
+
+- [ ] **Record per-round draft acceptance trace in server spec-profile**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `spec-round-acceptance-trace`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Log per-round (generation position, draft window, accepted count, fired/blocked reason) from server/spec path; emit JSONL + position-vs-accepted/window plot and prompt-category/thinking breakdown (exllamav3 eval/spec_decode.py -dstats/-plot/-print).
+  - Supports adaptive-draft-warmup-schedule, ngram-complement-config and DFlash depth/adaptive tests; default-off and must not perturb server timing.
+
+  **Refs**
+  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/spec_decode.py`
+  - `bench/HANDOFF.md`
+
+  </details>
+
+- [ ] **Add shared-prefix/distinct-row batch decode sweep to server harness**
+  - **Priority:** `medium` · **Area:** `serving` · **ID:** `shared-prefix-batch-sweep`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Borrow exllamav3 eval/perf.py -batched/-sd/-dr: batch rows share one long context (dedup prefix pages) vs distinct real-text rows (stride, no duplicate tokens); sweep batch 1/2/3/4/8/16/32, spec seqlens 1..4, decode reps mean/min-max.
+  - Complements batch-serving-throughput np ladder and kvu-swa-cache-reuse; keep existing server summary columns unchanged.
+
+  **Refs**
+  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/perf.py`
+
+  </details>
+
 - [ ] **Engram page-fault diagnostic**
   - **Priority:** `low` · **Area:** `model-experiments` · **ID:** `engram-page-faults`
 
@@ -993,6 +1024,20 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   **Refs**
   - `bench/results/BATCH-SERVING-IDEAS-2026-12-21.md`
+
+  </details>
+
+- [ ] **Add cold/warm L2-thrash op sweep with analytic traffic ceiling**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `op-warm-cold-l2-sweep`
+
+  <details><summary>2 notes · 1 ref</summary>
+
+  **Notes**
+  - Borrow exllamav3 tests/tools/bench_dsv4_attn_sweep.py: event-timed warm loop vs cold after 256 MB L2-thrash flush; report GB/s and analytic bytes/FLOPs, flag non-monotonic grid or compile cells.
+  - Apply to isolated FA/GEMM/MoE op probes (D256 WMMA, MMVQ, FA tiles) when L2-vs-DRAM attribution matters; not e2e evidence.
+
+  **Refs**
+  - `https://github.com/turboderp-org/exllamav3/blob/master/tests/tools/bench_dsv4_attn_sweep.py`
 
   </details>
 

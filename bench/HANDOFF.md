@@ -42,7 +42,7 @@ include all 8 patches.
 - **Checklist priority readout (2026-12-22, after iter36 close):** waiting
   external = `dflash2-fullblock-pr` (PR #35503 open, issue #35501;
   clean-upstream evidence recorded; no comments/pushes without approval),
-  `streaming-perplexity-pr` (#34900), `cascade-3-gguf-watch`; active/ongoing
+  `streaming-perplexity-pr` (#34900); active/ongoing
   = **none** (iter36 `dflash2-fullblock-verify-truncation` completed ACCEPT as
   patch 8; orchestrator removes the item). High backlog =
   `kvu-hip-kv-rows` (prerequisite for unified and batched KV),
@@ -838,7 +838,7 @@ a llama-swap-routed catalogue:
   `agents.chat` uses `llama.cpp/QwenChat` variant `off` (casual no-tools).
   Backups `/tmp/opencode/{config.yaml,opencode.json}.before-qwen-shrink-20261219`;
   `describe_image.py` default model changed to `QwenVision`.
-- **Cascade-3 30B-A3B** (`cascade-3-gguf-watch`, waiting-external): **no GGUF
+- **Cascade-3 30B-A3B (dropped from checklist 2026-12-22):** **no GGUF
   yet** (owner 2026-12-19). 52 layers = 23 Mamba + 23 MoE (128 experts, 6+1
   shared, 3B active) + 6 attention; 1M context; Q4 expected ~16–18GB, tiny
   KV/state; baseline has `LLM_ARCH_NEMOTRON_H_MOE`/52-layer handling and
@@ -893,17 +893,20 @@ a llama-swap-routed catalogue:
   `muse-image-384k-smoke` (now np2+kvu/iq4_nl/f16 SWA load-validated; actual
   image request pending); `llamaswap-timeslice-smoke` (switch path measured;
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
-  `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`.
+  `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`;
+  `kld-confidence-buckets`; `spec-round-acceptance-trace`;
+  `shared-prefix-batch-sweep` (exllamav3 harness review).
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,
   no comments/actions/pushes without owner approval),
   `streaming-perplexity-pr` (PR #34900 open, no comments/actions/pushes without
-  owner approval), `cascade-3-gguf-watch`.
+  owner approval).
 - **Low:** `batch-paged-kv-prefix` (large cross-cutting vLLM-inspired
   PagedAttention/prefix-cache scoping), `kvu-dense-compaction`,
   `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
   measured; real llama-swap/uncached prefill/multi-media remain),
   `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
+  `op-warm-cold-l2-sweep`,
   `video-audio-mmproj` (single-request vision/audio PMU deltas measured;
   repeated cached/multi-image/video remain), `longctx-prefill-384k-pmu`
   (parked: multi-hour fills/GTT; run only as guard).
@@ -1383,7 +1386,7 @@ job.
    `d830ee1d3` are pending the next rebuild/tag and refreshed suite (baseline
    build13526 remains 6 patches until then; next rebuild must include all 8
    patches); PR #34900 open (no
-   mutations without owner); Cascade-3 waiting for official GGUF; Mistral5
+   mutations without owner); Cascade-3 dropped from checklist; Mistral5
    dropped. Docs via `check_docs.py` and gated `commit` (no upstream PR/issue
    numbers in commit messages); commit/push changes before compaction end.
 11. **Key artifacts:** `bench/results/HYBRID-KV-SERVING-2026-12-21.md`,
