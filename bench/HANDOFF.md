@@ -895,7 +895,9 @@ a llama-swap-routed catalogue:
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
   `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`;
   `kld-confidence-buckets`; `spec-round-acceptance-trace`;
-  `shared-prefix-batch-sweep` (exllamav3 harness review).
+  `shared-prefix-batch-sweep`; `server-phase-timeline` (source/async timers);
+  `trace-target-report` (kernel metadata + roofline target ranking);
+  `paired-results-report` (paired CI/guards over summary.tsv).
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,
   no comments/actions/pushes without owner approval),
@@ -906,7 +908,7 @@ a llama-swap-routed catalogue:
   `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
   measured; real llama-swap/uncached prefill/multi-media remain),
   `isa-cache-policy-probe`, `engram-page-faults`, `shallow-nonmatmul-overhead`,
-  `op-warm-cold-l2-sweep`,
+  `op-warm-cold-l2-sweep`, `phase-power-thermal-attribution`,
   `video-audio-mmproj` (single-request vision/audio PMU deltas measured;
   repeated cached/multi-image/video remain), `longctx-prefill-384k-pmu`
   (parked: multi-hour fills/GTT; run only as guard).

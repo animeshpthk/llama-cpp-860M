@@ -910,7 +910,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Borrow exllamav3 qbench/compare ideas: bucket per-token KLD by reference top-token confidence ([0-.25, .25-.5, .5-.75, .75-.95, .95-1]); report high-confidence mean/median and top-1 over top2 margin (>1.0) so near-tie tokens do not dominate; subtract same-binary/re-batch floor per token.
+  - Bucket per-token KLD by reference top-token confidence ([0-.25, .25-.5, .5-.75, .75-.95, .95-1]); report high-confidence mean/median and top-1 over top2 margin (>1.0) so near-tie tokens do not dominate; subtract same-binary/re-batch floor per token (prior art: exllamav3 qbench/measure.py, tests/testlib/compare.py).
   - Needs per-token KLD from full logits (postprocess base/test logits or sidecar); validate on iter36/quant pairs before using in kld_gate.
 
   **Refs**
@@ -925,7 +925,7 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 2 refs</summary>
 
   **Notes**
-  - Log per-round (generation position, draft window, accepted count, fired/blocked reason) from server/spec path; emit JSONL + position-vs-accepted/window plot and prompt-category/thinking breakdown (exllamav3 eval/spec_decode.py -dstats/-plot/-print).
+  - Log per-round (generation position, draft window, accepted count, fired/blocked reason) from server/spec path; emit JSONL + position-vs-accepted/window plot and prompt-category/thinking breakdown (prior art: exllamav3 eval/spec_decode.py -dstats/-plot/-print).
   - Supports adaptive-draft-warmup-schedule, ngram-complement-config and DFlash depth/adaptive tests; default-off and must not perturb server timing.
 
   **Refs**
@@ -940,11 +940,59 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 1 ref</summary>
 
   **Notes**
-  - Borrow exllamav3 eval/perf.py -batched/-sd/-dr: batch rows share one long context (dedup prefix pages) vs distinct real-text rows (stride, no duplicate tokens); sweep batch 1/2/3/4/8/16/32, spec seqlens 1..4, decode reps mean/min-max.
+  - Add server batch sweep comparing rows sharing one long context (dedup prefix pages) vs distinct real-text rows (stride, no duplicate tokens); sweep batch 1/2/3/4/8/16/32, spec seqlens 1..4, decode reps mean/min-max (prior art: exllamav3 eval/perf.py -batched/-sd/-dr).
   - Complements batch-serving-throughput np ladder and kvu-swa-cache-reuse; keep existing server summary columns unchanged.
 
   **Refs**
   - `https://github.com/turboderp-org/exllamav3/blob/master/eval/perf.py`
+
+  </details>
+
+- [ ] **Add default-off server/source phase timeline for async attribution**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `server-phase-timeline`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Instrument default-off monotonic timestamps around tokenization, queue/scheduler, prompt/checkpoint restore, target/draft extract+inject, verify/sync and finalize; emit JSONL aligned to request rows, --spec-profile and traces so async brackets are no longer reconciled manually.
+  - Fill PROFILING.md host/async depth gap (including continuous llama-server/llama-swap and real slots); keep timers disabled in timed e2e runs unless explicitly profiling.
+
+  **Refs**
+  - `bench/docs/PROFILING.md`
+  - `bench/docs/METHOD.md`
+  - `bench/HANDOFF.md`
+
+  </details>
+
+- [ ] **Join trace bins with kernel metadata and roofline targets**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `trace-target-report`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Extend trace_bins.py/run.py p toward a target report: per-kernel/class time + launch count + depth slope, static VGPR/SGPR/LDS/spills/occupancy from the fatbin/objdump audit, and known bytes/FLOPs + measured roof where shape is available.
+  - Fix/flag known report traps (48-char kernel truncation, classifier false positives, warmup bin/n_kv offset) so top deficits are ranked from one reproducible artifact.
+
+  **Refs**
+  - `bench/tools/trace_bins.py`
+  - `bench/docs/PROFILING.md`
+  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
+
+  </details>
+
+- [ ] **Canonical paired-run report with guards and CIs**
+  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `paired-results-report`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Add a bench/tools report script over summary.tsv/JSONL/docs runs: paired directions, mean/median/min-max, confidence interval or spread, and auto-guards for digest mismatch, missing reallocs=0, GTT/headroom, sclk ramp/drift, sysfs power/temp outliers and missing arms.
+  - Replace hand-built result tables and catch noise traps before a plan claims a delta; no GPU.
+
+  **Refs**
+  - `bench/README.md`
+  - `bench/run.py`
+  - `bench/HANDOFF.md`
 
   </details>
 
@@ -1033,11 +1081,26 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   <details><summary>2 notes · 1 ref</summary>
 
   **Notes**
-  - Borrow exllamav3 tests/tools/bench_dsv4_attn_sweep.py: event-timed warm loop vs cold after 256 MB L2-thrash flush; report GB/s and analytic bytes/FLOPs, flag non-monotonic grid or compile cells.
+  - Add cold/warm op timing: event-timed warm loop vs cold after 256 MB L2-thrash flush; report GB/s and analytic bytes/FLOPs, flag non-monotonic grid or compile cells (prior art: exllamav3 tests/tools/bench_dsv4_attn_sweep.py).
   - Apply to isolated FA/GEMM/MoE op probes (D256 WMMA, MMVQ, FA tiles) when L2-vs-DRAM attribution matters; not e2e evidence.
 
   **Refs**
   - `https://github.com/turboderp-org/exllamav3/blob/master/tests/tools/bench_dsv4_attn_sweep.py`
+
+  </details>
+
+- [ ] **Add per-phase power/clock/thermal attribution to host/server profiles**
+  - **Priority:** `low` · **Area:** `benchmarks` · **ID:** `phase-power-thermal-attribution`
+
+  <details><summary>2 notes · 2 refs</summary>
+
+  **Notes**
+  - Current sysfs power/temp/clocks are whole-run diagnostics; align package PPT, edge temperature and DPM clocks to anchor bins/request phases so shared 65 W CPU/GPU throttling can be attributed by phase, not only run-to-run drift.
+  - Keep diagnostic-only (never a normalization gate); low priority until a tuning question depends on power/thermal limits.
+
+  **Refs**
+  - `bench/docs/PROFILING.md`
+  - `bench/docs/METHOD.md`
 
   </details>
 
