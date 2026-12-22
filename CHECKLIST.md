@@ -13,6 +13,22 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
 ## Waiting on external review
 
+- [ ] **DFlash2 full-block upstream PR #35503 — await review**
+  - **Priority:** `high` · **Area:** `upstream` · **ID:** `dflash2-fullblock-pr`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Open from fork branch pr/dflash2-fullblock commit 1bdd230b9 (issue #35501); no comments/actions/pushes without owner approval.
+  - Clean upstream 3432cc9a evidence: d64K n_max5/p_min0.25 paired decode +16.02% ROCm / +6.00% Vulkan, accepted 40 vs36 / 39 vs37, all 18 digests identical; d16K parity; unit test passes.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35503`
+  - `https://github.com/ggml-org/llama.cpp/issues/35501`
+  - `bench/HANDOFF.md`
+
+  </details>
+
 - [ ] **Streaming perplexity upstream PR #34900 — await review**
   - **Priority:** `medium` · **Area:** `upstream` · **ID:** `streaming-perplexity-pr`
 
@@ -814,6 +830,22 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   **Refs**
   - `bench/HANDOFF.md`
   - `bench/results/DRAFT-BENEFIT-2026-12-19.md`
+
+  </details>
+
+- [ ] **DFlash2 adaptive draft length PR2 — held pending scope/tests**
+  - **Priority:** `medium` · **Area:** `upstream` · **ID:** `dflash2-adaptive-pr2`
+
+  <details><summary>2 notes · 3 refs</summary>
+
+  **Notes**
+  - Draft only, not committed/pushed: worktree llama-pr-dflash2-adaptive branch pr/dflash2-adaptive (diff sha cf87c43f...); PR1 feedback/merge first; do not post yet.
+  - Before opening: clean-upstream standalone/combined runs, settle DFlash/DSpark/LiliCorr coverage, fix checkpoint-replay accepted-count accounting and add integration tests; link #34109 and companion PR #35503.
+
+  **Refs**
+  - `https://github.com/ggml-org/llama.cpp/pull/35503`
+  - `https://github.com/ggml-org/llama.cpp/issues/34109`
+  - `bench/HANDOFF.md`
 
   </details>
 

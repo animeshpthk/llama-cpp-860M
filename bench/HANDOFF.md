@@ -2,11 +2,12 @@
 
 Updated **2026-12-22** after closing iter36 (DFlash2 full-block draft geometry
 + adaptive verify-prefix truncation accepted as series entry 8
-`dflash2-fullblock-adaptive-verify.patch` under Path 2 stackable micro-win)
-and iter35 (corrected q8_0 sparse-KV tile accepted as series entry 7
+`dflash2-fullblock-adaptive-verify.patch` under Path 2 stackable micro-win),
+iter35 (corrected q8_0 sparse-KV tile accepted as series entry 7
 `hip-fa-sparse-quant-kv.patch` under Path-2 deterministic work-removal +
-reduced re-gate); baseline/build unchanged (6 patches, build13526) until next
-rebuild, which must include all 8 patches.
+reduced re-gate), and opening clean-upstream PR1 #35503 (issue #35501);
+baseline/build unchanged (6 patches, build13526) until next rebuild, which must
+include all 8 patches.
 
 ## Live serving state — 2026-12-21 (latest)
 
@@ -38,21 +39,68 @@ rebuild, which must include all 8 patches.
   `$BENCH_ROOT/results/runs/{muse-smoke-hip-iq4nl-f16swa-perf,
   muse-ctx384k-iq4nl-f16swa-img4k,muse-smoke-hip-iq4nl-f16swa-np2-kvu-img4k,
   gemma-smoke-hip-iq4nl-f16swa-np4-512k}`.
-- **Checklist priority readout (2026-12-22, after iter36 close):** active/ongoing
+- **Checklist priority readout (2026-12-22, after iter36 close):** waiting
+  external = `dflash2-fullblock-pr` (PR #35503 open, issue #35501;
+  clean-upstream evidence recorded; no comments/pushes without approval),
+  `streaming-perplexity-pr` (#34900), `cascade-3-gguf-watch`; active/ongoing
   = **none** (iter36 `dflash2-fullblock-verify-truncation` completed ACCEPT as
-  patch 8; orchestrator removes the item). High next =
+  patch 8; orchestrator removes the item). High backlog =
   `kvu-hip-kv-rows` (prerequisite for unified and batched KV),
   `batch-serving-throughput` (small-model np ladder), and owner-directed
   `adaptive-draft-warmup-schedule` (moved high after iter34; caveat failure is
   shrink-induced acceptance loss, not only cold-start lag; evaluate only with
   a width-stability/quality fix and unchanged steady-state constants); medium
-  next = `batch-vllm-scope`, `batch-scheduler-token-budget`,
-  `batch-decode-graph-gemm`, `kvu-swa-cache-reuse`, `next-igpu-release`;
-  low/backlog = `batch-paged-kv-prefix` (large cross-cutting scoping),
+  backlog = `batch-vllm-scope`, `batch-scheduler-token-budget`,
+  `batch-decode-graph-gemm`, `kvu-swa-cache-reuse`, `next-igpu-release`,
+  `dflash2-adaptive-pr2` (held PR2 draft); low/backlog =
+  `batch-paged-kv-prefix` (large cross-cutting scoping),
   `kvu-dense-compaction`, and parked areas; `muse-adaptive-draft-length`
   closed REJECT at Tier-1 (no patch); removed stale closed `gemma-d512-tile`
   and replaced `vllm-sglang` with the vLLM-informed batched-inference items
   above. No active GPU job.
+
+## Upstream PR state (2026-12-22)
+
+- **PR1 — OPEN #35503:** `spec : add optional full-block draft geometry for
+  DFlash2`, base `master`, head `animeshpthk:pr/dflash2-fullblock`, commit
+  `1bdd230b9bf98f70ef87a7aa3bfa3cc4cdc6e3f2`, 6 files +142/−8, `Fixes #35501`;
+  0 comments/reviews at check. Issue #35501 open (owner-created
+  `Feature Request: Optional full-block draft geometry for DFlash2 verify
+  prefixes less than block_size - 1`). Branch pushed to owner fork `origin`
+  only; no upstream push/comments by agent.
+- **PR1 clean-upstream evidence** (base `3432cc9afa7624e8ce6bf6d6da65f7cf05a40f41`,
+  clean dual-backend HIP gfx1152 + Vulkan Release builds, Muse Glimmer 1.5 30B
+  Q4_K_XL + Q4_K_M mmproj + DFlash2 Q4_K_M, `--spec-type draft-dflash2
+  --spec-draft-n-max 5 --spec-draft-p-min 0.25`, q8_0/q8_0 KV, ctx393216,
+  np1, greedy tg64, no fork gates; all 18 arms rc0, digests identical
+  `2e2f13fc45c4be4bee74d4842962da4c664086f3dd112c88bfb4c65f03cb722f`,
+  graph reallocs 0/0, GTT p90 equal, no OOM):
+  - **d64K paired mirror:** ROCm0 master 5.863, PR1 off mean 5.877 -> on
+    **6.818 t/s (+16.02 %, dirs +13.14/+18.90 %)**, accepted 40 vs36,
+    draft_n 102 vs126, acc/draft .392 vs .286; Vulkan0 master 4.564, off
+    mean 4.510 -> on **4.780 t/s (+6.00 %, dirs +7.44/+4.58 %)**, accepted
+    39 vs37, draft_n 112 vs120, acc/draft .348 vs .308.
+  - **d16K guard:** full-block matches master short-width within single-arm
+    noise (ROCm 6.834 vs6.862 −0.4 %, Vulkan 5.360 vs5.360 0.0 %), same
+    digest/accepted counts; depth-driven effect.
+  - Binaries master sha `640bebb5...`, PR1 sha `05b7d0d9...`, PR1 diff sha
+    `51094414688f...`; CPU `test-arg-parser` pass. Raw tester record
+    `/var/home/fine/llama-swap/pr-drafts/pr1-clean-upstream-evidence-2026-12-22.md`,
+    matrix `pr1-clean-upstream-matrix.md`.
+- **PR2 adaptive draft length — HELD, not committed/pushed/open:** worktree
+  `/var/home/fine/llama-swap/pr-worktrees/llama-pr-dflash2-adaptive` branch
+  `pr/dflash2-adaptive` (uncommitted diff sha `cf87c43f...`, 6 files +238/−2);
+  draft body marked HOLD. Blocked on PR1 feedback/merge, clean-upstream
+  standalone/composite measurements, DFlash/DSpark/LiliCorr scope/coverage,
+  checkpoint-replay accepted-count fix and integration/state tests; link #34109
+  and companion #35503.
+- Worktrees: `/var/home/fine/llama-swap/pr-worktrees/llama-pr-dflash2-fullblock`
+  (PR1, clean build-dual at `build/`), `.../llama-pr-dflash2-master` (clean
+  upstream master `3432cc9a` dual build for PR1 evidence), `.../
+  llama-pr-dflash2-adaptive` (held PR2). Drafts/evidence scratch:
+  `/var/home/fine/llama-swap/pr-drafts/` (`dflash2-fullblock-issue.md`,
+  `pr1-dflash2-fullblock-body.md`, `pr2-dflash-adaptive-body.md`,
+  `dflash2-upstream-research-2026-12-22.md`, clean evidence/matrix files).
 
 ## Completed task (2026-12-22) — iter36 ACCEPT, DFlash2 full-block + adaptive verify as patch 8
 
@@ -847,8 +895,10 @@ a llama-swap-routed catalogue:
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
   `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`.
   PR watchlist medium items are tracked in `CHECKLIST.md`.
-- **Waiting external:** `streaming-perplexity-pr` (PR #34900 open, no
-  comments/actions/pushes without owner approval), `cascade-3-gguf-watch`.
+- **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,
+  no comments/actions/pushes without owner approval),
+  `streaming-perplexity-pr` (PR #34900 open, no comments/actions/pushes without
+  owner approval), `cascade-3-gguf-watch`.
 - **Low:** `batch-paged-kv-prefix` (large cross-cutting vLLM-inspired
   PagedAttention/prefix-cache scoping), `kvu-dense-compaction`,
   `gemma4-draft-cost-benefit`, `gemma-serving-uncached` (np4/np1 PMU now
@@ -1375,6 +1425,9 @@ job.
 | `$BENCH_SRC/llama-strix` | `halo-box/strix-llama.cpp` reference |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-perplexity` | PR #34900 branch `pr/perplexity-stream` at `ef35ec7d8`; open, no comments/actions without owner approval |
 | `/var/home/fine/llama-swap/pr-worktrees/llama-pr-mmvq-fq` | `_fq` fork branch `pr/mmvq-fq-rdna35` at `7d1bce3b3`; paused while PR #34900 is open |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-dflash2-fullblock` | PR #35503 branch `pr/dflash2-fullblock` at `1bdd230b9` (upstream `3432cc9a` base), pushed to owner fork; dual HIP+Vulkan `build/` |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-dflash2-master` | detached clean upstream `3432cc9a` reference + dual HIP+Vulkan `build/` for PR1 evidence |
+| `/var/home/fine/llama-swap/pr-worktrees/llama-pr-dflash2-adaptive` | held PR2 draft branch `pr/dflash2-adaptive` (uncommitted diff sha `cf87c43f...`); do not post yet |
 
 ## Traps worth carrying into a fresh context
 
