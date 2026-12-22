@@ -3601,3 +3601,23 @@ scratchpad in `CHECKLIST.md` no longer carries a closed section):
   backlog `kvu-hip-kv-rows`, `batch-serving-throughput`,
   `adaptive-draft-warmup-schedule`; next rebuild/tag must include all 8
   patches.
+
+
+## 2026-12-22 — harness reporting and distribution tools
+
+- Added `bench/tools/report_runs.py`: canonical `show`/`pair` reporting over
+  `summary.tsv` and server artifacts (weighted `decode_tps` vs wall `value`,
+  paired direction deltas/spread, digest/GTT/realloc/OOM/sysfs guards,
+  `--strict` and JSON output). Fixed server summary note fields
+  (`decode_tps`, `prefill_tps`, `draft_acceptance`) while retaining `value`
+  wall-throughput compatibility; README clarified the deep-prompt trap.
+- Extended `trace_bins.py` with `--report` target table: full kernel names,
+  VGPR/SGPR/LDS/Scratch/workgroup/grid from the trace CSV, call/time/share/
+  growth, spill flags, warmup-bin exclusion, `n_kv` offset correction, and
+  optional analytic `--targets` JSON roofline join.
+- Added `kld_buckets.py` (PEP 723 numpy) for confidence-bucketed per-token KLD,
+  confident top-1 agreement and optional per-token floor subtraction from
+  `.kld` files, plus `kld_gate.py --buckets` integration saving test logits and
+  JSON report. Validation: base vs base-ub128 mean KLD 0.011296 (matches the
+  ~0.0114 re-batch floor), top-1 97.55 %, confident top-1 99.78 %, high-conf
+  bucket KLD 0.000811. No GPU measurement, build, or release change.

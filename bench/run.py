@@ -4428,6 +4428,24 @@ def cmd_server(args) -> None:
     mean_dec = statistics.mean(round_dec)
     sd_dec = statistics.stdev(round_dec) if len(round_dec) > 1 else 0.0
     mean_pp = statistics.mean(round_prompt)
+    pred_n_total = sum(r.get("predicted_n") or 0 for r in all_rows)
+    pred_ms_total = sum(
+        r.get("predicted_ms") or 0.0
+        for r in all_rows
+        if isinstance(r.get("predicted_ms"), (int, float))
+    )
+    decode_tps_phase = 1000.0 * pred_n_total / pred_ms_total if pred_ms_total > 0 else 0.0
+    prompt_n_total = sum(r.get("prompt_n") or 0 for r in all_rows)
+    prompt_ms_total = sum(
+        r.get("prompt_ms") or 0.0 for r in all_rows if isinstance(r.get("prompt_ms"), (int, float))
+    )
+    prefill_tps_phase = 1000.0 * prompt_n_total / prompt_ms_total if prompt_ms_total > 0 else 0.0
+    draft_n_total = sum(r.get("draft_n") or 0 for r in all_rows)
+    draft_acc_total = sum(r.get("draft_n_accepted") or 0 for r in all_rows)
+    draft_acc_ratio = draft_acc_total / draft_n_total if draft_n_total else None
+    phase_note = f"decode_tps={decode_tps_phase:.2f} prefill_tps={prefill_tps_phase:.2f}" + (
+        f" draft_acceptance={draft_acc_ratio:.4f}" if draft_acc_ratio is not None else ""
+    )
     print(
         f"{args.tag} server {shape} {args.dev} reps={args.reps} {sampler.result()} -> "
         f"decode {mean_dec:.2f} ± {sd_dec:.2f} t/s  prompt {mean_pp:.2f} t/s  "
@@ -4478,7 +4496,8 @@ def cmd_server(args) -> None:
         bin=os.path.basename(args.bin),
         sha=bin_sha(args.bin),
         sclk=sampler.result(),
-        note=f"prompt_tps={mean_pp:.2f} {flags}" + (f" {args.note}" if args.note else ""),
+        note=f"prompt_tps={mean_pp:.2f} {phase_note} {flags}"
+        + (f" {args.note}" if args.note else ""),
     )
 
 

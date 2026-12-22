@@ -59,6 +59,34 @@ include all 8 patches.
   and replaced `vllm-sglang` with the vLLM-informed batched-inference items
   above. No active GPU job.
 
+## Completed harness tooling (2026-12-22)
+
+- **Outcome:** host-side benchmark reporting improvements, no GPU run/build/
+  tag/PR. New `bench/tools/report_runs.py` (`show`/`pair`) reads summary.tsv +
+  server JSONL/spec-profile/GTT/log artifacts, selects `decode_tps` vs
+  `wall_tps`, reports paired directions/mean/spread, and guards digest, GTT,
+  graph reallocs, OOM and sysfs fields (`--strict`, `--json-out`).
+  `bench/tools/trace_bins.py` gained `--report` (full names, class/calls/us/
+  total/share/growth, VGPR/SGPR/LDS/Scratch/workgroup/grid metadata from the
+  trace CSV, spill/LDS flags, optional `--targets` JSON roofline join,
+  `--warmup-bins`, `--nkv-offset`, `--sort deficit`).
+  New `bench/tools/kld_buckets.py` computes confidence-bucketed per-token KLD,
+  high-confidence mean/median and confident top-1 from `.kld` base/test/floor
+  files; `kld_gate.py --buckets` saves test logits and runs it; server summary
+  note now records weighted `decode_tps`, `prefill_tps` and `draft_acceptance`
+  while `value` remains wall throughput (README clarified).
+- **Validation:** `report_runs.py` on the PR1 clean-upstream deep ROCm tags
+  reproduces direction deltas +13.14 %/+18.90 %, mean +16.02 %, digest
+  `2e2f13fc...`, GTT/reallocs guards; synthetic fixture trips digest mismatch,
+  GTT-over-total, nonzero reallocs and strict exit. `trace_bins.py --report`
+  verified on `iter35f-trace16-g1` decode and `iter32-s0-pp2048-rt-adv2`
+  prefill traces (warmup/offset/JSON/targets). `kld_buckets.py` on
+  `base.kld` vs `base-ub128.kld` gives mean 0.011296 (known ~0.0114 re-batch
+  floor), top-1 97.55 %, confident top-1 99.78 %, high-confidence bucket KLD
+  0.000811. `uvx ruff check/format`, `py_compile`, `check_docs.py` pass;
+  checklist `paired-results-report`, `trace-target-report`,
+  `kld-confidence-buckets` removed. Artifacts are the three tools +
+  `kld_gate.py`/`run.py`/README/HANDOFF changes.
 ## Upstream PR state (2026-12-22)
 
 - **PR1 — OPEN #35503:** `spec : add optional full-block draft geometry for
@@ -894,10 +922,8 @@ a llama-swap-routed catalogue:
   image request pending); `llamaswap-timeslice-smoke` (switch path measured;
   disk slot restore >512 tokens pending); `wmma-d256-spill-probe`;
   `gate-on-kld-table` (8-patch); `next-igpu-release`; `gemma-e4b-audio-role`;
-  `kld-confidence-buckets`; `spec-round-acceptance-trace`;
-  `shared-prefix-batch-sweep`; `server-phase-timeline` (source/async timers);
-  `trace-target-report` (kernel metadata + roofline target ranking);
-  `paired-results-report` (paired CI/guards over summary.tsv).
+  `spec-round-acceptance-trace`; `shared-prefix-batch-sweep`;
+  `server-phase-timeline` (source/async timers).
   PR watchlist medium items are tracked in `CHECKLIST.md`.
 - **Waiting external:** `dflash2-fullblock-pr` (PR #35503 open, issue #35501,
   no comments/actions/pushes without owner approval),

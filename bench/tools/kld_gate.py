@@ -19,6 +19,12 @@ Usage:
     --floor also measures `--ub-base` vs `--ub-test` on the same binary, which is
     the re-batching floor the gate compares against (~1e-2 mean KLD).
 
+    --buckets additionally saves the test arm's full logits and runs
+    tools/kld_buckets.py for confidence-bucketed per-token KLD and confident
+    top-1 (with per-token floor subtraction when --floor is set). It adds one
+    test logits run (plus one base-ub-test control run with --floor) and a JSON
+    report at results/kld-<tag>-buckets.json.
+
 Not for: throughput numbers, and not a substitute for the same-binary control
 (the floor arm is that control).
 """
@@ -28,6 +34,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -103,6 +110,15 @@ def main() -> int:
     ap.add_argument("--model", default=str(runner.MODEL))
     ap.add_argument("--force", action="store_true", help="regenerate the base logits")
     ap.add_argument("--floor", action="store_true", help="also measure the re-batching floor")
+    ap.add_argument(
+        "--buckets",
+        action="store_true",
+        help="also save test logits and report confidence-bucketed KLD/confident top-1",
+    )
+    ap.add_argument(
+        "--buckets-json",
+        help="path for --buckets JSON report (default results/kld-<tag>-buckets.json)",
+    )
     a = ap.parse_args()
 
     base, test = resolve(a.base), resolve(a.test)
@@ -190,6 +206,61 @@ def main() -> int:
             env_list(a.env_base),
         )
         print("\n".join("floor: " + ln for ln in stats(Path(floor_out).read_text())))
+
+    if a.buckets:
+        test_logits = os.path.join(results, f"kld-test-{a.tag}.kld")
+        if a.force or not os.path.exists(test_logits):
+            print(f"=== save test logits ({a.tag})", flush=True)
+            rc = go(
+                "kld-test.log",
+                [
+                    test,
+                    *common_flags(a, a.ctk_test),
+                    "-ub",
+                    str(a.ub_test),
+                    "--save-all-logits",
+                    test_logits,
+                ],
+                env_list(a.env_test),
+            )
+            if rc != 0:
+                sys.exit("test logits failed")
+        bucket_cmd = [
+            "uv",
+            "run",
+            "--quiet",
+            str(Path(__file__).with_name("kld_buckets.py")),
+            kld,
+            test_logits,
+            "--json-out",
+            a.buckets_json or os.path.join(results, f"kld-{a.tag}-buckets.json"),
+        ]
+        if a.floor:
+            floor_test_logits = os.path.join(results, f"kld-floor-test-{a.tag}.kld")
+            if a.force or not os.path.exists(floor_test_logits):
+                print(f"=== save floor test logits ({a.tag})", flush=True)
+                rc = go(
+                    "kld-floor-test.log",
+                    [
+                        base,
+                        *common_flags(a, a.ctk_base),
+                        "-ub",
+                        str(a.ub_test),
+                        "--save-all-logits",
+                        floor_test_logits,
+                    ],
+                    env_list(a.env_base),
+                )
+                if rc != 0:
+                    sys.exit("floor test logits failed")
+            bucket_cmd += ["--floor", floor_test_logits]
+        print(f"=== confidence buckets ({a.tag})", flush=True)
+        proc = subprocess.run(bucket_cmd, capture_output=True, text=True)
+        if proc.stdout:
+            print(proc.stdout, end="" if proc.stdout.endswith("\n") else "\n")
+        if proc.returncode != 0:
+            print(proc.stderr or "kld_buckets failed", file=sys.stderr)
+            return proc.returncode
     print(f"full output: {out}")
     return 0
 

@@ -904,21 +904,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
 
   </details>
 
-- [ ] **Add confidence-bucketed KLD + confident top-1 to quality gates**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `kld-confidence-buckets`
-
-  <details><summary>2 notes · 2 refs</summary>
-
-  **Notes**
-  - Bucket per-token KLD by reference top-token confidence ([0-.25, .25-.5, .5-.75, .75-.95, .95-1]); report high-confidence mean/median and top-1 over top2 margin (>1.0) so near-tie tokens do not dominate; subtract same-binary/re-batch floor per token (prior art: exllamav3 qbench/measure.py, tests/testlib/compare.py).
-  - Needs per-token KLD from full logits (postprocess base/test logits or sidecar); validate on iter36/quant pairs before using in kld_gate.
-
-  **Refs**
-  - `https://github.com/turboderp-org/exllamav3/blob/master/eval/qbench/measure.py`
-  - `https://github.com/turboderp-org/exllamav3/blob/master/tests/testlib/compare.py`
-
-  </details>
-
 - [ ] **Record per-round draft acceptance trace in server spec-profile**
   - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `spec-round-acceptance-trace`
 
@@ -960,38 +945,6 @@ Durable facts live in `bench/docs/HISTORY.md`, `bench/HANDOFF.md`,
   **Refs**
   - `bench/docs/PROFILING.md`
   - `bench/docs/METHOD.md`
-  - `bench/HANDOFF.md`
-
-  </details>
-
-- [ ] **Join trace bins with kernel metadata and roofline targets**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `trace-target-report`
-
-  <details><summary>2 notes · 3 refs</summary>
-
-  **Notes**
-  - Extend trace_bins.py/run.py p toward a target report: per-kernel/class time + launch count + depth slope, static VGPR/SGPR/LDS/spills/occupancy from the fatbin/objdump audit, and known bytes/FLOPs + measured roof where shape is available.
-  - Fix/flag known report traps (48-char kernel truncation, classifier false positives, warmup bin/n_kv offset) so top deficits are ranked from one reproducible artifact.
-
-  **Refs**
-  - `bench/tools/trace_bins.py`
-  - `bench/docs/PROFILING.md`
-  - `bench/results/RDNA35-ISA-ROOFLINE-2026-12-18.md`
-
-  </details>
-
-- [ ] **Canonical paired-run report with guards and CIs**
-  - **Priority:** `medium` · **Area:** `benchmarks` · **ID:** `paired-results-report`
-
-  <details><summary>2 notes · 3 refs</summary>
-
-  **Notes**
-  - Add a bench/tools report script over summary.tsv/JSONL/docs runs: paired directions, mean/median/min-max, confidence interval or spread, and auto-guards for digest mismatch, missing reallocs=0, GTT/headroom, sclk ramp/drift, sysfs power/temp outliers and missing arms.
-  - Replace hand-built result tables and catch noise traps before a plan claims a delta; no GPU.
-
-  **Refs**
-  - `bench/README.md`
-  - `bench/run.py`
   - `bench/HANDOFF.md`
 
   </details>

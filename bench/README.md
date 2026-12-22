@@ -60,10 +60,15 @@ optional `--kv-unified`, `--cache-reuse N`), sends `--np` concurrent
 `ignore_eos` from `--ignore-eos` to force `--tg` tokens per stream), and writes
 `server-<shape>-<stamp>.jsonl` (full per-request timings and client wall; also
 `draft_n`/`draft_n_accepted` when speculative decoding reports them) plus a
-`summary.tsv` row: `value` = mean aggregate decode t/s (`sum(predicted_n)/round
-wall`), `sd` = spread of that value across reps, and the note carries aggregate
-prompt t/s (`sum(prompt_n)/wall`), flags and the server log. Per-stream latency
-is the client request wall (mean/max per rep, in the log/jsonl).
+`summary.tsv` row: `value` = mean wall throughput (`sum(predicted_n)/round
+wall`, includes prompt wait), `sd` = spread of that value across reps. The note
+also records `decode_tps` (weighted decode-phase `sum(predicted_n)*1000 /
+sum(predicted_ms)`), `prefill_tps` (weighted prompt-phase
+`sum(prompt_n)*1000 / sum(prompt_ms)`), `draft_acceptance` (when drafting),
+legacy wall `prompt_tps` (`sum(prompt_n)/wall`), flags and the server log.
+Per-stream latency is the client request wall (mean/max per rep, in the
+log/jsonl). On deep prompts use `decode_tps` / JSONL `predicted_per_second`,
+not summary `value`.
 
 By default prompts are deterministic rotated `SERVER_WORDS` prose on raw
 `/completion`. For draft-acceptance work pass `--prompts-file bench/server_prompts.json`
@@ -366,14 +371,16 @@ and the amdgpu/k10temp hwmon entries; unavailable domains are omitted.
 | `parse_vk_perf.py` | legacy result-log parser (current per-op helper: `tools/vk_perf.py`) |
 | `tools/gpu_first.py`, `tools/dram_counters.py` | host profile helper, DRAM counter reader (`PmuGroup`/`sample_idle`; `run.py --dram` + `host`/`server` timeline backend) |
 | `tools/vk_perf_query.cpp`, `tools/vk_stream.comp` | rootless `VK_KHR_performance_query` counter reader; compiled SPIR-V compute stream validates GPU-only VRAM/cache/cycle counters (build in `/tmp`; see source header) |
-| `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums the trailing per-token bins |
+| `tools/trace_bins.py` | bins a trace by ubatch; `--decode` sums trailing per-token bins; `--report` joins VGPR/SGPR/LDS/Scratch/grid/growth and optional `--targets` roofline (`--warmup-bins`, `--nkv-offset`) |
 | `tools/host_profile.py` | parses `run.py host` runtime trace + /proc sampler into wall-vs-kernel bins and host-window stats |
 | `tools/server_profile.py` | parses llama-server speculative/DFlash logs into `spec-profile-*.json` (`srv_*`/`spec_*` stages + residual) and summarizes rocprofv3 server traces (inventory + `set_rows`/marker windows; attribution manual with source timers) |
 | `tools/llama_swap_switch.py` | times tiny requests through the live llama-swap router across a model sequence (cold load + switch walls; not a throughput benchmark) |
 | `mmproj.py` | `llama-mtmd-cli` vision path under the one-owner guard; parses image encode/decode + perf timings; `--warmup-images N` measures the last image after N warmup copies, `--clock-trace` writes timestamped sclk JSON, `--gtt-trace` samples sysfs GTT |
 | `tools/vk_perf.py` | per-op timing from a `GGML_VK_PERF_LOGGER=1` log (`--steps N`) |
 | `tools/hip_perop.py`, `tools/ixbench/` | per-kernel/per-op microbenchmarks |
-| `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`) |
+| `tools/kld_gate.py` | the release KLD gate (base logits reused, `--floor`, `--buckets` distribution report) |
+| `tools/kld_buckets.py` | confidence-bucketed per-token KLD + confident top-1 from `.kld` base/test/floor logits |
+| `tools/report_runs.py` | canonical paired-run report: decode/wall/prefill metrics, digest/GTT/sclk/realloc guards, JSON out |
 | `tools/check_docs.py` | doc-drift check: README headline values vs BENCHMARKS.md, patch list vs series/manifest/STACK |
 | `build_igpu.sh` | authoritative dual-backend build (also mirrored in CI) |
 | `igpu_update.sh` | rebuild the `igpu` branch (thin gate) |
